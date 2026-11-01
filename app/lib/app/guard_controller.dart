@@ -23,6 +23,7 @@ import '../tts/speech_service.dart';
 import '../vision/detector.dart';
 import '../vision/frame_source.dart';
 import '../vision/preprocess.dart';
+import 'self_trace.dart';
 import 'settings_store.dart';
 
 enum GuardPhase { idle, booting, starting, running, stopped, failed }
@@ -62,7 +63,15 @@ class GuardController extends ChangeNotifier {
   int lastFrameMs = 0;
   int lastInferenceMs = 0;
   int alertsSpoken = 0;
+
+  /// Cảnh báo ĐÃ SINH RA mà không nói được (tắt tiếng, hàng đầy, giọng chưa nạp,
+  /// giọng đã hỏng). Người dùng phải được rung thay lời, nên bộ đếm này là đường
+  /// liên lạc cuối cùng, không phải số thống kê.
   int alertsDropped = 0;
+
+  /// Hộp quá nhỏ bị AlertEngine bỏ qua để khỏi lải nhải. `dropped` trong engine là
+  /// số LŨY KẾ từ đầu ca (chỉ reset khi `reset()`), nên phải gán chứ không cộng.
+  int boxesIgnored = 0;
   double fps = 0;
 
   List<TrackedObject> lastObjects = const [];
@@ -75,19 +84,37 @@ class GuardController extends ChangeNotifier {
   bool _busy = false;
   bool _describePending = false;
 
-  /// true khi người dùng bấm Dừng trong lúc camera đang mở: `startGuard` phải
-  /// tự đóng nguồn sau khi mở xong, nếu không luồng camera chạy ngầm mãi (tốn
-  /// pin, nóng máy) và `stopGuard` thì đã abort sớm vì phase chưa phải running.
-  bool _stopRequested = false;
+  /// Số hiệu ca trực. Mỗi lần mở hoặc dừng đều tăng số, nên bất kỳ điểm `await`
+  /// nào cũng nhận ra "ca mình đang mở đã bị người dùng hủy" và tự dọn.
+  ///
+  /// Cờ boolean kiểu trước đây (`_stopRequested`) không đủ: `startGuard` từng
+  /// `await boot()` (nạp model + giọng 63 MB, vài giây) rồi MỚI xóa cờ, nên bấm
+  /// Dừng trong lúc nạp là lệnh dừng bị quên -> camera chạy ngầm trên màn hình
+  /// Home, wakelock giữ sáng mãi, tốn pin và nóng máy.
+  int _shift = 0;
+
+  bool _disposed = false;
   final Stopwatch _clock = Stopwatch();
   final Stopwatch _fpsWindow = Stopwatch();
   int _framesInWindow = 0;
   Timer? _describeTimer;
+
+  /// Đồng hồ trông camera: AlertEngine chỉ kịp "nhịp vẫn đang quét" khi còn khung
+  /// hình gửi về. Camera ngừng trả hình (app khác chiếm, HAL treo, bị nền hóa) thì
+  /// app im lặng tuyệt đối, mà người mù hiểu im lặng là "đường thoáng".
+  Timer? _watchdog;
+  int _watchdogFrames = 0;
+  int _watchdogStalls = 0;
   DateTime? _since;
 
   bool get isRunning => phase == GuardPhase.running;
 
   /// Nạp model YOLO + giọng nói + cài đặt. Chậm, chỉ chạy một lần khi mở app.
+  ///
+  /// Mỗi bước đều có trần thời gian: nếu một plugin kẹt (isolate sherpa không bao
+  /// giờ trả lời, ONNX kẹt lúc giải nén asset) thì app phải BÁO THẤT BẠI chứ
+  /// không đứng im vĩnh viễn ở màn "Đang chuẩn bị..." - người dùng không nhìn
+  /// thấy spinner, chỉ thấy thiết bị câm.
   Future<void> boot() async {
     if (phase != GuardPhase.idle && phase != GuardPhase.failed) return;
     phase = GuardPhase.booting;
@@ -97,13 +124,21 @@ class GuardController extends ChangeNotifier {
       settings = store.loadGuardSettings();
       speech.speed = store.speechSpeed;
       speech.setMuted(store.muted);
+      selfTrace('boot: cai dat xong, muted=${store.muted}');
 
-      detector ??= await YoloDetector.load();
+      detector ??= await YoloDetector.load().timeout(const Duration(seconds: 60));
+      selfTrace('boot: yolo nap xong');
       // TTS cất tiếng được thì mới nói lời từ chối - nên nạp giọng trước khi mở ca trực
-      await speech.boot();
+      await speech.boot(
+        onStageProgress: (done, total) {
+          if (done == total || done % 5 == 0) selfTrace('boot: stage $done/$total');
+        },
+      ).timeout(const Duration(minutes: 3));
+      selfTrace('boot: giong xong, phase=${speech.phase.name}');
       statusMessage = 'Sẵn sàng';
       phase = GuardPhase.stopped;
     } catch (e) {
+      selfTrace('boot THAT BAI: $e');
       phase = GuardPhase.failed;
       statusMessage = 'Không chuẩn bị được: $e';
       debugPrint('boot failed: $e');
@@ -118,12 +153,14 @@ class GuardController extends ChangeNotifier {
         phase == GuardPhase.starting) {
       return;
     }
+    final shift = ++_shift;
+    if (_disposed) return;
     if (detector == null) await boot();
+    if (_shift != shift || _disposed) return; // người dùng đã thoát màn hình
     if (phase == GuardPhase.failed || detector == null) {
       await _failAndSay(statusMessage ?? 'không nạp được model');
       return;
     }
-    _stopRequested = false;
     phase = GuardPhase.starting;
     statusMessage = 'Đang mở camera...';
     notifyListeners();
@@ -135,30 +172,44 @@ class GuardController extends ChangeNotifier {
     framesSkipped = 0;
     alertsSpoken = 0;
     alertsDropped = 0;
+    boxesIgnored = 0;
+
+    // Nguồn cũ phải đóng TRƯỚC khi gán nguồn mới: CameraController cũ vẫn giữ
+    // phiên CameraX, mở lần hai trên nhiều máy trả lỗi vĩnh viễn tới khi khởi
+    // động lại app.
+    await _closeSource();
+    if (_shift != shift || _disposed) return;
 
     source = await _pickSource();
     try {
       await source!.start(_onFrame);
-    } on Exception catch (e) {
-      // camera hỏng mà còn chế độ phát lại thì đừng bỏ người dùng giữa đường
-      if (source is! ReplayFrameSource) {
+    } catch (e) {
+      final broken = source;
+      source = null;
+      await _shutSource(broken);
+      if (broken is! ReplayFrameSource && !_disposed) {
+        // camera hỏng mà còn chế độ phát lại thì đừng bỏ người dùng giữa đường
         statusMessage = 'Camera lỗi ($e), chuyển sang ảnh mẫu.';
         speech.announce(statusMessage!);
         source = _replaySource();
-        await source!.start(_onFrame);
+        try {
+          await source!.start(_onFrame);
+        } catch (e2) {
+          await _closeSource();
+          await _failAndSay('không mở được nguồn khung hình: $e2');
+          return;
+        }
       } else {
-        phase = GuardPhase.failed;
-        notifyListeners();
-        rethrow;
+        await _failAndSay('không mở được nguồn khung hình: $e');
+        return;
       }
     }
 
-    if (_stopRequested) {
+    if (_shift != shift || _disposed) {
       // màn hình đã bị đóng trong lúc mở nguồn: dọn sạch rồi mới về stopped
-      await source?.stop();
-      await source?.dispose();
-      source = null;
+      await _closeSource();
       engine?.reset();
+      _clock.stop();
       phase = GuardPhase.stopped;
       statusMessage = 'Đã dừng.';
       notifyListeners();
@@ -175,26 +226,73 @@ class GuardController extends ChangeNotifier {
     phase = GuardPhase.running;
     await WakelockPlus.enable();
     _startDescribeTimer();
+    _startWatchdog();
     statusMessage = 'Đang quét: ${source!.label}';
     notifyListeners();
   }
 
   Future<void> stopGuard() async {
-    _stopRequested = true;
-    if (phase != GuardPhase.running) return;
+    _shift++; // hủy mọi `startGuard` đang dở, nó sẽ tự dọn phần nó đã mở
+    if (phase == GuardPhase.idle) return;
+    final wasRunning = phase == GuardPhase.running;
     _describeTimer?.cancel();
     _describeTimer = null;
-    await source?.stop();
-    await source?.dispose();
-    source = null;
+    _watchdog?.cancel();
+    _watchdog = null;
+    await _closeSource();
     engine?.reset();
     _clock.stop();
     phase = GuardPhase.stopped;
     await WakelockPlus.disable();
     await speech.silence();
     statusMessage = 'Đã dừng.';
-    speech.announce('Đã dừng canh đường.');
+    if (wasRunning) speech.announce('Đã dừng canh đường.');
     notifyListeners();
+  }
+
+  Future<void> _shutSource(FrameSource? s) async {
+    if (s == null) return;
+    try {
+      await s.stop();
+    } catch (e) {
+      debugPrint('source.stop: $e');
+    }
+    try {
+      await s.dispose();
+    } catch (e) {
+      debugPrint('source.dispose: $e');
+    }
+  }
+
+  Future<void> _closeSource() async {
+    final s = source;
+    source = null;
+    await _shutSource(s);
+  }
+
+  void _startWatchdog() {
+    _watchdog?.cancel();
+    _watchdogFrames = framesProcessed;
+    _watchdogStalls = 0;
+    _watchdog = Timer.periodic(const Duration(seconds: 3), (_) {
+      if (_disposed || phase != GuardPhase.running) return;
+      if (framesProcessed > _watchdogFrames) {
+        _watchdogFrames = framesProcessed;
+        _watchdogStalls = 0;
+        return;
+      }
+      // 3 nhịp liên tiếp (9 s) không có khung nào: nói ra + rung, không để người
+      // dùng tưởng im lặng nghĩa là an toàn.
+      _watchdogStalls++;
+      if (_watchdogStalls == 1) {
+        HapticFeedback.heavyImpact();
+        speech.announce('Không nhận được hình nào. App đang không nhìn thấy đường.');
+        statusMessage = 'Không nhận được khung hình.';
+        notifyListeners();
+      } else if (_watchdogStalls >= 3) {
+        unawaited(_failAndSay('camera ngừng gửi khung hình'));
+      }
+    });
   }
 
   /// Người dùng bấm "nói cho tôi biết trước mặt có gì".
@@ -304,10 +402,10 @@ class GuardController extends ChangeNotifier {
       lastFrameMs = result.totalMs;
       lastInferenceMs = result.inferenceMs;
       framesProcessed++;
-      alertsDropped += frameResult.dropped;
+      boxesIgnored = frameResult.dropped;
       _countFps();
 
-      _emit(frameResult.alerts);
+      emitAlerts(frameResult.alerts);
       if (frameResult.heartbeat) {
         // nhịp "vẫn đang quét": chạm nhẹ, không tốn ngân sách lời nói
         HapticFeedback.lightImpact();
@@ -320,14 +418,25 @@ class GuardController extends ChangeNotifier {
     }
   }
 
-  void _emit(List<Alert> alerts) {
+  /// Đưa một loạt cảnh báo ra hai kênh: rung thì luôn, tiếng khi nói được.
+  ///
+  /// Công khai (chỉ để test) vì đây là chỗ chứa bất biến an toàn quan trọng nhất
+  /// của app: tắt tiếng không được phép tắt luôn cả rung.
+  @visibleForTesting
+  void emitAlerts(List<Alert> alerts) {
     for (final a in alerts) {
+      // Rung là KÊNH ĐỘC LẬP với tiếng, không phải phần thưởng khi nói thành
+      // công. Để `_hapticFor` bên trong `if (accepted)` nghĩa là bật Im lặng sẽ
+      // mất LUÔN cả rung - người dùng bấm Im lặng vì ồn rồi đứng trước xe đang
+      // tới mà không thấy gì. Engine đã quyết định cảnh báo này đáng báo.
+      _hapticFor(a.tier);
       final accepted = speech.enqueue(Utterance(a.text, preempt: a.preempt, tag: a.kind));
       if (accepted) {
         alertsSpoken++;
         log.insert(0, AlertLine(text: a.text, tier: a.tier, kind: a.kind, at: DateTime.now()));
         if (log.length > 8) log.removeLast();
-        _hapticFor(a.tier);
+      } else {
+        alertsDropped++;
       }
     }
   }
@@ -376,11 +485,21 @@ class GuardController extends ChangeNotifier {
     }
   }
 
+  /// Dừng mọi thứ rồi báo bằng lời. Thứ tự quan trọng: phải TẮT camera/wakelock
+  /// trước, vì `speech.silence()` trong `stopGuard` xóa hàng đợi - nếu nói trước
+  /// rồi mới dừng thì câu báo lỗi bị xóa mất, người dùng chỉ thấy app im lặng rồi
+  /// camera vẫn sáng.
   Future<void> _failAndSay(String why) async {
-    phase = GuardPhase.failed;
-    statusMessage = why;
     debugPrint('guard failed: $why');
-    speech.announce('Ứng dụng gặp sự cố. $why');
+    statusMessage = why;
+    await stopGuard();
+    if (_disposed) return;
+    phase = GuardPhase.failed;
+    final said = speech.announce('Ứng dụng gặp sự cố. $why');
+    if (!said) {
+      // mất giọng rồi thì rung là kênh cuối cùng còn lại
+      HapticFeedback.heavyImpact();
+    }
     notifyListeners();
   }
 
@@ -393,9 +512,17 @@ class GuardController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
+    _shift++; // mọi await đang dở trong startGuard/_process sẽ tự hủy
     _describeTimer?.cancel();
+    _watchdog?.cancel();
     unawaited(source?.dispose());
+    source = null;
     unawaited(detector?.dispose());
+    detector = null;
+    // SpeechService giữ isolate sherpa (~63 MB) + AudioPlayer: không đóng là
+    // isolate còn sống mãi sau khi widget bị hủy.
+    unawaited(speech.dispose());
     super.dispose();
   }
 }

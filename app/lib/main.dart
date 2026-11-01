@@ -16,6 +16,7 @@ import 'package:flutter/services.dart';
 
 import 'app/guard_controller.dart';
 import 'app/self_check.dart';
+import 'app/self_trace.dart';
 import 'app/settings_store.dart';
 import 'tts/speech_service.dart';
 import 'ui/kit.dart';
@@ -95,6 +96,10 @@ class _AppShellState extends State<_AppShell> {
   bool _consented = false;
   String? _error;
 
+  /// Self-test im lặng: vẫn chạy đủ chuỗi YOLO -> engine -> Piper, chỉ thay loa
+  /// thật bằng loa câm để không bật tiếng trên máy đang chạy test.
+  final SilentAudioOut? _silentOut = (kSelfTest && kQuietSelfTest) ? SilentAudioOut() : null;
+
   @override
   void initState() {
     super.initState();
@@ -103,10 +108,12 @@ class _AppShellState extends State<_AppShell> {
 
   Future<void> _setUp() async {
     try {
+      selfTrace('setUp: mo cai dat');
       final store = await SettingsStore.open();
-      final speech = SpeechService();
+      final speech = SpeechService(out: _silentOut);
       final controller = GuardController(speech: speech, store: store);
       if (!mounted) return;
+      selfTrace('setUp: controller xong, boot bat dau');
       setState(() {
         _controller = controller;
         _consented = store.consented;
@@ -117,12 +124,15 @@ class _AppShellState extends State<_AppShell> {
       // boot() tự bắt lỗi và ghi vào statusMessage; ở đây chỉ bắt lỗi của phần
       // mở cài đặt để còn hiện màn hình sự cố
       await controller.boot();
+      selfTrace('setUp: boot xong, phase=${controller.phase.name}');
       if (kSelfTest) {
-        final check = SelfCheck(controller);
+        final check = SelfCheck(controller, silentOut: _silentOut);
         await check.run();
+        selfTrace('setUp: selfcheck chay xong, ok=${check.ok}');
         check.finish();
       }
     } catch (e, st) {
+      selfTrace('setUp THAT BAI: $e');
       debugPrint('startup failed: $e\n$st');
       if (!mounted) return;
       setState(() => _error = '$e');
@@ -130,6 +140,9 @@ class _AppShellState extends State<_AppShell> {
   }
 
   void _retry() {
+    // Controller cũ giữ isolate sherpa (~63 MB) + OrtSession + AudioPlayer. Thay
+    // mà không đóng thì mỗi lần bấm "Thử lại" để lại nguyên một bộ máy chạy nền.
+    _controller?.dispose();
     setState(() {
       _error = null;
       _controller = null;

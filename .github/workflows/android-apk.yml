@@ -65,9 +65,6 @@ jobs:
 
       - name: Replay fixture oracle + test widget
         working-directory: app
-        # continue-on-error: mục tiêu của workflow là chiếc APK để anh test; một
-        # test đỏ phải báo cho sửa chứ không được chặn file build.
-        continue-on-error: true
         run: flutter test --no-pub
 
       - name: Build APK release, tách theo ABI
@@ -75,13 +72,46 @@ jobs:
         run: |
           flutter build apk --release --split-per-abi
           echo "--- APK đã build ---"
-          ls -lh build/outputs/apk/release/
+          # Flutter đặt APK ở build/app/outputs/flutter-apk/, KHÔNG phải
+          # build/outputs/apk/release/ (đường dẫn đó của dự án Android thuần).
+          ls -lh build/app/outputs/flutter-apk/
+
+      - name: Kiểm chứng APK chứa đủ cả hai đường ONNX Runtime
+        working-directory: app
+        # sherpa_onnx và flutter_onnxruntime cùng ghi libonnxruntime.so vào MỘT
+        # đường dẫn trong APK. Bản của sherpa chỉ có C-API (0 symbol
+        # Java_ai_onnxruntime - đã đo trực tiếp trên file 21.2 MB trong pub cache),
+        # còn YOLO đi qua ONNX Runtime *Java* nên nếu bản của sherpa thắng lúc
+        # merge thì app chết ngay lúc mở. Bước này mở APK thật ra kiểm, để rủi ro
+        # không phải chờ tới điện thoại của anh.
+        run: |
+          set -euo pipefail
+          apk=build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+          unzip -p "$apk" lib/arm64-v8a/libonnxruntime.so > /tmp/ort.so
+          size=$(stat -c %s /tmp/ort.so)
+          jni=$(strings -a /tmp/ort.so | grep -c '^Java_ai_onnxruntime' || true)
+          capi=$(strings -a /tmp/ort.so | grep -c '^OrtGetApiBase$' || true)
+          echo "libonnxruntime.so: $size byte, JNI=$jni, C-API=$capi"
+          # 1.28.x của sherpa cũng có OrtGetApiBase, nên C-API một mình không chứng
+          # minh được gì; điều kiện sống còn là JNI (cho YOLO) + model/giọng đi kèm.
+          if [ "$jni" -lt 1 ]; then
+            echo "::error::APK đóng gói bản libonnxruntime.so KHÔNG có JNI - YOLO sẽ chết trên máy thật."
+            exit 1
+          fi
+          # Chiều ngược lại cũng chết: libsherpa-onnx-c-api.so là thứ sherpa_onnx
+          # DynamicLibrary.open để tổng hợp tiếng. Trước đây từng có cách "xóa
+          # jniLibs của module sherpa" để hết xung đột - xóa luôn file này.
+          unzip -l "$apk" | grep -E 'lib/arm64-v8a/libsherpa-onnx-c-api\.so' \
+            || { echo "::error::APK thiếu libsherpa-onnx-c-api.so - mất tiếng."; exit 1; }
+          echo "--- tài sản trong APK ---"
+          unzip -l "$apk" | grep -E 'assets/(models|tts)/' | head -20
+          unzip -l "$apk" | grep -c 'libsherpa-onnx' | xargs echo "lib sherpa-onnx:" || true
 
       - name: Lưu artifact (mặc định workflow không cho tải APK nếu không có Release)
         uses: actions/upload-artifact@v4
         with:
           name: vocal-vision-apk
-          path: app/build/outputs/apk/release/*.apk
+          path: app/build/app/outputs/flutter-apk/*.apk
           if-no-files-found: error
           retention-days: 30
 
@@ -91,11 +121,26 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          cd "$GITHUB_WORKSPACE/app/build/outputs/apk/release"
-          gh release create "$GITHUB_REF_NAME" \
-            --title "VocalVision $GITHUB_REF_NAME (APK cài thử trên điện thoại)" \
-            --notes-file "$GITHUB_WORKSPACE/docs/RELEASE_ANDROID.md" \
-            app-arm64-v8a-release.apk \
-            app-armeabi-v7a-release.apk \
-            app-x86_64-release.apk
+          cd "$GITHUB_WORKSPACE/app/build/app/outputs/flutter-apk"
+          notes="$(mktemp)"
+          {
+            cat "$GITHUB_WORKSPACE/docs/RELEASE_ANDROID.md"
+            echo
+            echo "### Size cấu phần (arm64-v8a)"
+            du -h app-arm64-v8a-release.apk | cut -f1
+          } > "$notes"
+          # `gh release create` fail nếu Release đã tồn tại (chạy lại cùng tag),
+          # nên thử create trước, nếu có rồi thì ghi đè file. Đánh dấu pre-release
+          # vì đây là bản nghiệm thu, chưa phải bản phát hành chính thức.
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" app-*-release.apk --clobber
+            gh release edit "$GITHUB_REF_NAME" --title "VocalVision $GITHUB_REF_NAME (APK cài thử trên điện thoại)" --prerelease
+          else
+            gh release create "$GITHUB_REF_NAME" \
+              --title "VocalVision $GITHUB_REF_NAME (APK cài thử trên điện thoại)" \
+              --notes-file "$notes" --prerelease \
+              app-arm64-v8a-release.apk \
+              app-armeabi-v7a-release.apk \
+              app-x86_64-release.apk
+          fi
           echo "Release: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$GITHUB_REF_NAME"

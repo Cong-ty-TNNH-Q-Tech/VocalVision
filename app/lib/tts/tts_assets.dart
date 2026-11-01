@@ -119,8 +119,13 @@ Future<TtsPaths> stageTtsAssets({void Function(int done, int total)? onProgress}
       throw StateError('asset $key không có trong bundle - chạy '
           'python app/tool/stage_app_assets.py rồi build lại app ($e)');
     }
-    await target.writeAsBytes(data.buffer.asUint8List(), flush: true);
-    sizes[rel] = target.lengthSync();
+    // PHẢI cắt theo offsetInBytes/lengthInBytes: `ByteData` có thể là một CỬA SỔ
+    // nhìn vào buffer lớn hơn (asset bundle ghép nhiều tài sản). Ghi nguyên
+    // `data.buffer` là file 63 MB trên đĩa lệch nội dung, sherpa nạp hỏng và TTS
+    // câm - mà manifest chỉ so độ dài nên không phát hiện ra.
+    final bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+    await target.writeAsBytes(bytes, flush: true);
+    sizes[rel] = bytes.length;
     done++;
     onProgress?.call(done, kTtsAssets.length);
   }

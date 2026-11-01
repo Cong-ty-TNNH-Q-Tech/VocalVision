@@ -96,31 +96,47 @@ class YoloDetector {
     tPre.stop();
 
     final value = await OrtValue.fromList(_buf.data, [1, 3, kImgSz, kImgSz]);
-    final tInf = Stopwatch()..start();
-    final outputs = await _session.run({_inputName: value});
-    tInf.stop();
-    final out = outputs[_outputName];
-    if (out == null) {
+    // flutter_onnxruntime là plugin method-channel: phía Android giữ MỌI tensor
+    // trong một map (`ortValues[valueId]`) và chỉ gỡ khi Dart gọi releaseOrtValue.
+    // Output YOLO [1,84,8400] ~2.8 MB native cho mỗi khung: quên dispose là rò
+    // ~42 MB/giây lúc 15 fps, Android diệt app giữa đường đi - mà người mù không
+    // hiểu vì sao thiết bị bỗng câm. Vì vậy mọi lối ra đều phải qua `finally`.
+    Map<String, OrtValue>? outputs;
+    final Float32List data;
+    final int anchors;
+    final Stopwatch tInf = Stopwatch();
+    final Stopwatch tDec = Stopwatch();
+    try {
+      tInf.start();
+      outputs = await _session.run({_inputName: value});
+      tInf.stop();
+      final out = outputs[_outputName];
+      if (out == null) {
+        throw StateError('model không trả về output "$_outputName"');
+      }
+      tDec.start();
+      final flat = await out.asFlattenedList();
+      // số anchor suy từ độ dài tensor thay vì đọc metadata: xuất model có động
+      // kích thước thì vẫn đúng, và sai ở đây là hỏng cả pipeline nên phải báo rõ
+      if (flat.length % kRows != 0) {
+        throw StateError(
+          'tensor output ${flat.length} phần tử không chia hết cho $kRows dòng '
+          '(4 tọa độ + 80 lớp) - model không phải YOLOv8 84x8400',
+        );
+      }
+      // Plugin gửi FloatArray nên Dart nhận được Float32List sẵn (StandardMessageCodec);
+      // vòng lặp copy từng phần tử 700k lần mỗi khung là mất phí thật, chỉ giữ
+      // đường copy làm fallback cho nền tảng trả List<dynamic>.
+      data = flat is Float32List ? flat : Float32List.fromList(flat.cast<num>().map((num v) => v.toDouble()).toList());
+      anchors = flat.length ~/ kRows;
+      tDec.stop();
+    } finally {
       await value.dispose();
-      throw StateError('model không trả về output "$_outputName"');
+      for (final o in outputs?.values ?? const <OrtValue>[]) {
+        await o.dispose();
+      }
     }
 
-    final tDec = Stopwatch()..start();
-    final flat = await out.asFlattenedList();
-    await value.dispose();
-    // số anchor suy từ độ dài tensor thay vì đọc metadata: xuất model có động
-    // kích thước thì vẫn đúng, và sai ở đây là hỏng cả pipeline nên phải báo rõ
-    if (flat.length % kRows != 0) {
-      throw StateError(
-        'tensor output ${flat.length} phần tử không chia hết cho $kRows dòng '
-        '(4 tọa độ + 80 lớp) - model không phải YOLOv8 84x8400',
-      );
-    }
-    final anchors = flat.length ~/ kRows;
-    final data = Float32List(flat.length);
-    for (var i = 0; i < flat.length; i++) {
-      data[i] = (flat[i] as num).toDouble();
-    }
     final boxes = decodeYolo(
       data,
       lb: lb,
@@ -129,7 +145,6 @@ class YoloDetector {
       conf: conf,
       anchors: anchors,
     );
-    tDec.stop();
 
     return DetectionResult(
       detections: boxes,

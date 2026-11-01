@@ -12,6 +12,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter/services.dart' show HapticFeedback;
 
 import 'speech_worker.dart';
 import 'tts_assets.dart';
@@ -35,8 +36,64 @@ class Utterance {
 /// Trạng thái bộ máy giọng nói, để UI báo đúng mức.
 enum SpeechPhase { off, staging, loading, ready, broken }
 
+/// Loa trừu tượng: `SpeechService` chỉ biết "phát", "cắt", "đóng".
+///
+/// Tầng đặt lịch lời nói (chen ngang, Im lặng, đếm câu hỏng) mới là phần nguy
+/// hiểm và phải test được trên máy không có plugin audio, nên `AudioPlayer` thật
+/// nằm sau interface này chứ không nằm trong `SpeechService`.
+abstract interface class AudioOut {
+  /// Phát hết [wav]; future hoàn tất khi nghe xong hoặc khi driver báo lỗi.
+  Future<void> play(Uint8List wav, double seconds);
+
+  /// Cắt lời đang đọc. Không được ném lỗi khi máy không có loa.
+  Future<void> stop();
+
+  Future<void> dispose();
+}
+
+/// Bản thật, dùng `audioplayers` - đường đi trên điện thoại và Windows.
+class PlayerAudioOut implements AudioOut {
+  final AudioPlayer _player = AudioPlayer();
+  bool _configured = false;
+
+  @override
+  Future<void> play(Uint8List wav, double seconds) async {
+    if (!_configured) {
+      _configured = true;
+      // `stop` để lần phát sau không xếp hàng sau lần trước trên một số driver.
+      await _player.setReleaseMode(ReleaseMode.stop);
+    }
+    final done = Completer<void>();
+    final sub = _player.onPlayerComplete.listen((_) {
+      if (!done.isCompleted) done.complete();
+    });
+    try {
+      await _player.play(BytesSource(wav));
+      // Bảo hiểm quá giờ: sự kiện onComplete thỉnh thoảng thất lạc trên một số
+      // driver, không có nó thì hàng đợi lời kẹt vĩnh viễn (app câm).
+      await Future.any<void>([
+        done.future,
+        Future<void>.delayed(Duration(milliseconds: (seconds * 1000).round() + 3000)),
+      ]);
+    } finally {
+      await sub.cancel();
+    }
+  }
+
+  @override
+  Future<void> stop() => _player.stop();
+
+  @override
+  Future<void> dispose() => _player.dispose();
+}
+
 class SpeechService {
-  SpeechService({this.speed = 1.0, this.threads = 2});
+  SpeechService({
+    AudioOut? out,
+    this.speed = 1.0,
+    this.threads = 2,
+    this.synthTimeout = const Duration(seconds: 8),
+  }) : _out = out ?? PlayerAudioOut();
 
   /// Tốc độ đọc của Piper (1.0 = chậm rãi rõ ràng, 1.2 = nhanh cho người quen).
   double speed;
@@ -46,10 +103,19 @@ class SpeechService {
   /// hàng dài nghĩa là bất thường -> bỏ bớt để lời không dồn thành cục.
   static const int maxQueue = 4;
 
-  final AudioPlayer _player = AudioPlayer();
+  /// Hàng đợi cho lời *hướng dẫn* (consent, trợ giúp): người dùng chưa bật ca
+  /// trực thì chưa có gì khẩn cấp, được phép xếp dài để KHÔNG bị cắt câu.
+  static const int maxBacklog = 12;
+
+  /// Trần thời gian chờ một câu tổng hợp xong. Isolate có thể chết âm thầm mà
+  /// không báo lỗi; không có trần này thì `_pumping` kẹt `true` vĩnh viễn và app
+  /// câm. Rút ngắn trong test để không phải chờ 8 giây thật.
+  final Duration synthTimeout;
+
+  final AudioOut _out;
   final List<Utterance> _queue = [];
 
-  SpeechWorker? _worker;
+  SpeechSynthesizer? _worker;
   SpeechPhase _phase = SpeechPhase.off;
   String? _error;
   bool _pumping = false;
@@ -72,13 +138,25 @@ class SpeechService {
   double lastSeconds = 0;
   int spokenCount = 0;
 
+  /// Câu bị bỏ vì hàng đầy / giọng chưa sẵn sàng. Phải đếm để controller còn
+  /// rung thay lời, chứ im lặng với người mù là "không có gì" - tức là sai.
+  int droppedCount = 0;
+
+  /// Số lần loa/synthesize hỏng liên tiếp - vượt ngưỡng thì coi như mất giọng.
+  int _voiceFailures = 0;
+
   bool get muted => _muted;
 
   /// Tắt tiếng ngay: dừng loa và bỏ hết hàng đợi.
   void setMuted(bool value) {
     _muted = value;
     if (value) {
+      // PHẢI tăng generation: nếu không, `_pump` đang chờ tổng hợp sẽ coi câu
+      // cũ vẫn còn hiệu lực, gọi removeAt(0) trên hàng đợi đã rỗng (RangeError)
+      // và đọc trọn câu đó dù người dùng đã bấm Im lặng.
+      _generation++;
       _queue.clear();
+      _worker?.cancelPending();
       unawaited(_interruptPlayback());
     }
   }
@@ -97,7 +175,6 @@ class SpeechService {
       final paths = await stageTtsAssets(onProgress: onStageProgress);
       _phase = SpeechPhase.loading;
       _worker = await SpeechWorker.start(paths, threads: threads);
-      await _player.setReleaseMode(ReleaseMode.stop);
       _phase = SpeechPhase.ready;
     } catch (e) {
       _phase = SpeechPhase.broken;
@@ -106,23 +183,34 @@ class SpeechService {
     }
   }
 
-  /// Nạp sẵn worker (chỉ cho test và cho kịch bản chạy không có FFI).
-  void attachWorker(SpeechWorker worker) {
-    _worker = worker;
+  /// Nạp sẵn bộ tổng hợp (test, và mọi kịch bản chạy không có FFI).
+  void attachSynthesizer(SpeechSynthesizer synthesizer) {
+    _worker = synthesizer;
     _phase = SpeechPhase.ready;
   }
 
   /// Đưa một câu vào hàng. Trả về `false` nếu câu bị bỏ (tắt tiếng, hàng đầy,
   /// chưa có giọng) - caller dùng để đếm số cảnh báo bị rơi.
-  bool enqueue(Utterance u) {
-    if (_muted || u.text.trim().isEmpty) return false;
-    if (_phase != SpeechPhase.ready) return false;
+  ///
+  /// `backlog: true` dành cho lời hướng dẫn dài (consent/trợ giúp): nếu không,
+  /// vòng lặp nạp 6 câu một lúc sẽ chạm `maxQueue` và **mất 2 câu cuối mà không
+  /// ai báo** - đúng phần "app không gửi dữ liệu đi đâu" và "bấm nút để bắt đầu".
+  bool enqueue(Utterance u, {bool backlog = false}) {
+    if (_muted || u.text.trim().isEmpty) {
+      if (!_muted) droppedCount++;
+      return false;
+    }
+    if (_phase != SpeechPhase.ready) {
+      droppedCount++;
+      return false;
+    }
     if (u.preempt) {
       _generation++;
       _queue.removeWhere((x) => !x.preempt);
       _queue.insert(0, u);
       unawaited(_interruptPlayback());
-    } else if (_queue.length >= maxQueue) {
+    } else if (_queue.length >= (backlog ? maxBacklog : maxQueue)) {
+      droppedCount++;
       return false;
     } else {
       _queue.add(u);
@@ -135,40 +223,52 @@ class SpeechService {
   Future<void> silence() async {
     _generation++;
     _queue.clear();
+    _worker?.cancelPending();
     await _interruptPlayback();
   }
 
-  /// Nói ngay một câu thăm dò (màn hình kiểm tra, hướng dẫn bằng lời).
-  void announce(String text) => enqueue(Utterance(text, preempt: true, tag: 'test'));
+  /// Nói ngay một câu thăm dò (màn hình kiểm tra, hướng dẫn bằng lời). Trả về
+  /// `false` khi câu không vào được hàng (muted/hỏng giọng) để caller còn rung.
+  bool announce(String text) => enqueue(Utterance(text, preempt: true, tag: 'test'));
 
   Future<void> _pump() async {
     if (_pumping) return;
     _pumping = true;
     try {
       while (_queue.isNotEmpty) {
+        if (_muted || _phase == SpeechPhase.broken) break;
         final generation = _generation;
         final u = _queue.first;
         final worker = _worker;
         if (worker == null) break;
         SynthesizedAudio audio;
         try {
-          audio = await worker.synthesize(u.text, speed: speed);
+          // Có giới hạn thời gian: isolate có thể chết âm thầm (sherpa chạm chỗ
+          // bộ nhớ hỏng), và `completer` sẽ không bao giờ complete. Không timeout
+          // thì `_pumping` kẹt true vĩnh viễn -> hàng đợi lời đóng băng, app câm.
+          audio = await worker
+              .synthesize(u.text, speed: speed)
+              .timeout(synthTimeout);
         } catch (e) {
+          _queue.remove(u);
           // câu bị hủy do chen ngang: bỏ qua im lặng, chưa phải lỗi hệ thống
-          if ('$e'.contains('hủy')) {
-            if (_queue.isNotEmpty && _queue.first == u) _queue.removeAt(0);
-            continue;
-          }
+          if ('$e'.contains('hủy')) continue;
           _error = '$e';
-          if (_queue.isNotEmpty && _queue.first == u) _queue.removeAt(0);
+          if (++_voiceFailures >= 3) {
+            _phase = SpeechPhase.broken;
+            // không còn cách nào *nói* rằng mình đã mất giọng, nên phải rung
+            unawaited(HapticFeedback.heavyImpact());
+            break;
+          }
           continue;
         }
         if (generation != _generation) {
           // có CRITICAL chen ngang lúc đang tổng hợp: câu này hết chỗ trong hàng
-          if (_queue.contains(u)) _queue.remove(u);
+          _queue.remove(u);
           continue;
         }
-        _queue.removeAt(0);
+        _queue.remove(u);
+        _voiceFailures = 0;
         lastSynthMs = audio.synthMs;
         lastSeconds = audio.seconds;
         spokenCount++;
@@ -184,33 +284,32 @@ class SpeechService {
     _interrupt = null;
     if (pending != null && !pending.isCompleted) pending.complete();
     try {
-      await _player.stop();
+      await _out.stop();
     } catch (_) {
       // máy không có loa / driver chết: không được làm sập app
     }
   }
 
-  /// Phát trọn câu. Có bảo hiểm quá giờ vì sự kiện onComplete thỉnh thoảng thất
-  /// lạc trên một số driver, nếu không hàng đợi kẹt vĩnh viễn.
+  /// Phát trọn câu, nhưng có thể bị cắt giữa chừng bởi `_interruptPlayback`.
+  /// Thời lượng dự phòng đã nằm trong [AudioOut.play]; ở đây chỉ races với lệnh
+  /// cắt để CRITICAL chen ngang là im lời cũ ngay lập tức.
   Future<void> _play(Uint8List bytes, double seconds) async {
-    final done = Completer<void>();
-    _interrupt = Completer<void>();
-    final interrupt = _interrupt!;
-    StreamSubscription? sub;
-    sub = _player.onPlayerComplete.listen((_) {
-      if (!done.isCompleted) done.complete();
-    });
+    final interrupt = Completer<void>();
+    _interrupt = interrupt;
     try {
-      await _player.play(BytesSource(bytes));
-      await Future.any<void>([
-        done.future,
-        interrupt.future,
-        Future<void>.delayed(Duration(milliseconds: (seconds * 1000).round() + 3000)),
-      ]);
+      final playing = _out.play(bytes, seconds);
+      await Future.any<void>([playing, interrupt.future]);
+      // chỉ tính là "còn nói được" khi phát xong không ném lỗi
+      _voiceFailures = 0;
     } catch (e) {
       _error = 'không phát được: $e';
+      // Loa chết thì app câm vĩnh viễn mà người dùng không hề biết. Đếm lần hỏng,
+      // đủ 3 câu liên tiếp là chuyển sang `broken` để UI + chế độ tự kiểm báo.
+      if (++_voiceFailures >= 3) {
+        _phase = SpeechPhase.broken;
+        unawaited(HapticFeedback.heavyImpact());
+      }
     } finally {
-      await sub.cancel();
       if (identical(_interrupt, interrupt)) _interrupt = null;
     }
   }
@@ -218,9 +317,9 @@ class SpeechService {
   Future<void> dispose() async {
     _queue.clear();
     await _interruptPlayback();
-    await _player.dispose();
     await _worker?.dispose();
     _worker = null;
+    await _out.dispose();
     _phase = SpeechPhase.off;
   }
 }

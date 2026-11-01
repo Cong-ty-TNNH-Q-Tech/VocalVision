@@ -576,7 +576,7 @@ trong `lib/engine/` là mất khả năng đó (và kéo theo dependency không 
 cd app
 flutter pub get
 flutter run -d windows                  # desktop: chế độ phát lại ảnh mẫu
-flutter run -d windows --dart-define=SELFTEST=1   # tự kiểm, in PASS/FAIL từng bước
+flutter run -d windows --dart-define=SELFTEST=true --dart-define=QUIET=true   # tự kiểm, in PASS/FAIL từng bước
 flutter test                            # 17 test
 flutter build apk --release --split-per-abi       # cần JDK 17 + Android SDK
 flutter build windows --release

@@ -23,10 +23,18 @@ flutter build windows --debug     # dựng được là đủ (PowerShell trả 
 build\windows\x64\runner\Debug\vocal_vision.exe  # chạy trực tiếp để bắt stdout
 ```
 
-Chế độ tự kiểm end-to-end: `flutter run -d windows --dart-define=SELFTEST=1` hoặc
-chạy exe đã build với biến `SELFTEST`. Nó in các dòng `PASS/FAIL` cho từng mắt xích
-(nạp YOLO, nạp giọng Piper, mở nguồn khung, suy luận, sinh cảnh báo, phát ra tiếng)
-rồi `exit(0|1)`. **Không dùng `--no-resident`**: chế độ đó tách quá trình nên mất stdout.
+Chế độ tự kiểm end-to-end: **`--dart-define=SELFTEST=true`** (viết `=1` sẽ bị
+`bool.fromEnvironment` hiểu âm thầm thành `false`, tức self-test không chạy mà không
+báo gì - đã xảy ra thật, đừng lặp lại). Thêm `--dart-define=QUIET=true` để không phát
+ra loa. Nó in các dòng `PASS/FAIL` cho từng mắt xích (nạp YOLO, nạp giọng Piper, mở
+nguồn khung, suy luận, sinh cảnh báo, WAV tới được loa) rồi `exit(0|1)`.
+**Không dùng `--no-resident`**: chế độ đó tách quá trình nên mất stdout.
+
+Trên Windows bản debug, stdout của exe thường **không** về shell đã redirect. Vì vậy
+mọi bước khởi động đều ghi dấu vết vào `%TEMP%\vocal_vision_selftest.log` (hàm
+`selfTrace` trong `app/lib/app/self_trace.dart`, đổi chỗ bằng
+`--dart-define=SELFTEST_LOG=<duong dan>`). App kẹt lúc boot thì đọc file đó để biết
+bước cuối hoàn thành là bước nào - đó là bằng chứng duy nhất tin cậy được.
 
 ## Quy trình
 

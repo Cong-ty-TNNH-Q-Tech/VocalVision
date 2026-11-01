@@ -72,7 +72,7 @@ cd app
 flutter analyze --no-pub    # No issues found!
 flutter test                # 17 test: 12 thuật toán + 5 UI, ~2 s
 flutter build windows --debug
-flutter run -d windows --dart-define=SELFTEST=1   # tự kiểm end-to-end, in PASS/FAIL từng bước
+flutter run -d windows --dart-define=SELFTEST=true --dart-define=QUIET=true   # tự kiểm end-to-end, in PASS/FAIL từng bước (QUIET: không phát ra loa)
 ```
 
 `flutter test` replay **fixture của oracle Python** (`app/test/fixtures/`): 81 lớp vật,

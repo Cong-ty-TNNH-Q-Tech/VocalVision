@@ -35,10 +35,28 @@ class SynthesizedAudio {
   final int synthMs;
 }
 
+/// Hợp đồng của một bộ tổng hợp giọng nói.
+///
+/// Tách thành interface vì `SpeechService` là nơi chứa toàn bộ logic an toàn
+/// (chen ngang, Im lặng, hàng đợi đầy, timeout): những thứ đó phải test được mà
+/// không cần nạp sherpa 63 MB hay mở isolate thật - máy chạy test (flutter_tester)
+/// thậm chí không có plugin.
+abstract interface class SpeechSynthesizer {
+  /// Tần số lấy mẫu của giọng, để tính ngân sách thời lượng câu tiếp theo.
+  int get sampleRate;
+
+  Future<SynthesizedAudio> synthesize(String text, {double speed = 1.0});
+
+  /// Hủy mọi câu đang chờ (CRITICAL chen ngang, người dùng tắt tiếng).
+  void cancelPending();
+
+  Future<void> dispose();
+}
+
 /// Proxy sang isolate nói. Lỗi FFI được dịch thành `StateError` có mô tả để UI
 /// báo cho người dùng thay vì im lặng - với người khiếm thị, "không nghe thấy gì"
 /// là hỏng chứ chưa phải an toàn.
-class SpeechWorker {
+class SpeechWorker implements SpeechSynthesizer {
   SpeechWorker._({
     required this.isolate,
     required this.jobPort,
@@ -54,6 +72,7 @@ class SpeechWorker {
   final StreamSubscription<dynamic> subscription;
 
   /// Tần số lấy mẫu của giọng (Piper medium: 22050 Hz).
+  @override
   final int sampleRate;
 
   final Map<int, Completer<SynthesizedAudio>> _pending;
@@ -69,8 +88,33 @@ class SpeechWorker {
     final handshake = Completer<int>();
 
     late final StreamSubscription<dynamic> sub;
+    // Mọi câu đang chờ phải được bắn lỗi khi isolate không còn trả lời nữa: nếu
+    // chỉ báo lỗi handshake thì `_pump` await mãi một completer mồ côi, hàng đợi
+    // lời đóng băng vĩnh viễn mà app vẫn im lặng - người dùng không biết gì.
+    void failAllPending(Object e) {
+      if (pending.isEmpty) return;
+      for (final completer in pending.values) {
+        if (!completer.isCompleted) completer.completeError(e);
+      }
+      pending.clear();
+    }
+
     sub = receivePort.listen((message) {
-      if (message is! List || message.isEmpty) return;
+      if (message == null) {
+        // `Isolate.spawn(onExit: ...)` gửi đúng `null` khi isolate kết thúc.
+        // Với errorsAreFatal: true, sherpa làm sập isolate là cái chết IM LẶNG -
+        // không có message 'fail' nào cả. Phải coi như mất giọng ngay tại đây.
+        final err = StateError('isolate giọng nói đã tắt');
+        if (!handshake.isCompleted) {
+          handshake.completeError(err);
+        }
+        failAllPending(err);
+        return;
+      }
+      if (message is! List || message.isEmpty) {
+        failAllPending(StateError('isolate giọng nói gửi dữ liệu không hiểu được'));
+        return;
+      }
       switch (message.first) {
         case 'hello':
           jobPort = message[1] as SendPort;
@@ -94,9 +138,16 @@ class SpeechWorker {
           pending.remove(message[1] as int)?.completeError(
             StateError('tổng hợp thất bại: ${message[2]}'),
           );
+        default:
+          // 'RemoteError' từ Isolate.onError rơi vào đây
+          failAllPending(StateError('isolate giọng nói báo lỗi: $message'));
       }
     }, onError: (Object e) {
-      if (!handshake.isCompleted) handshake.completeError(e);
+      if (!handshake.isCompleted) {
+        handshake.completeError(e);
+      } else {
+        failAllPending(e);
+      }
     });
 
     final isolate = await Isolate.spawn(
@@ -105,6 +156,8 @@ class SpeechWorker {
       debugName: 'vocal-vision-tts',
       // lỗi trong isolate phải nổi lên handshake, không được âm thầm
       onError: receivePort.sendPort,
+      // và cả cái chết không lời: isolate terminate -> nhận `null` ở cổng này
+      onExit: receivePort.sendPort,
       errorsAreFatal: true,
     );
 
@@ -130,6 +183,7 @@ class SpeechWorker {
   }
 
   /// Sinh tiếng nói cho [text]. `speed` 1.0 = bình thường, 1.25 = nói nhanh hơn.
+  @override
   Future<SynthesizedAudio> synthesize(String text, {double speed = 1.0}) {
     if (_closed) return Future.error(StateError('bộ máy giọng nói đã đóng'));
     final id = _nextId++;
@@ -140,13 +194,15 @@ class SpeechWorker {
   }
 
   /// Hủy mọi câu đang chờ - dùng khi CRITICAL chen ngang hoặc người dùng tắt tiếng.
+  @override
   void cancelPending() {
     for (final completer in _pending.values) {
-      completer.completeError(StateError('hủy'));
+      if (!completer.isCompleted) completer.completeError(StateError('hủy'));
     }
     _pending.clear();
   }
 
+  @override
   Future<void> dispose() async {
     if (_closed) return;
     _closed = true;

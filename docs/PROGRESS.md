@@ -64,7 +64,7 @@ trong **~250 ms** (RTF 0,12–0,17).
 ### 2.4 Tự kiểm end-to-end (`SELFTEST`)
 
 ```powershell
-cd app; flutter run -d windows --dart-define=SELFTEST=1
+cd app; flutter run -d windows --dart-define=SELFTEST=true --dart-define=QUIET=true
 ```
 
 In PASS/FAIL cho 6 bước: nạp YOLO → nạp giọng Piper → mở nguồn khung → suy luận ≥8 khung

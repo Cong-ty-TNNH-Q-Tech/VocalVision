@@ -1,7 +1,8 @@
 /// Chế độ tự kiểm end-to-end trên máy đang chạy app (không cần điện thoại).
 ///
 /// Bật bằng:
-///     flutter run -d windows --dart-define=SELFTEST=1
+///     flutter run -d windows --dart-define=SELFTEST=true --dart-define=QUIET=true
+/// Bỏ QUIET thì app đọc thật ra loa - dùng khi muốn tai nghe thấy giọng Piper.
 ///
 /// Mục đích: chứng minh cả chuỗi "khung hình -> tensor -> YOLO -> AlertEngine ->
 /// Piper -> loa" chạy thật trên đúng asset đóng gói trong app, chứ không chỉ trong
@@ -16,14 +17,36 @@ import 'package:flutter/foundation.dart';
 
 import '../tts/speech_service.dart';
 import 'guard_controller.dart';
+import 'self_trace.dart';
 import 'settings_store.dart';
 
-const bool kSelfTest = bool.fromEnvironment('SELFTEST');
+/// Loa câm cho self-test. Vẫn nhận đủ WAV từ Piper để chứng minh cả chuỗi
+/// asset -> sherpa -> hàng đợi -> "loa" chạy thật, chỉ khác là không phát ra
+/// máy đang chạy test.
+class SilentAudioOut implements AudioOut {
+  int calls = 0;
+  int bytes = 0;
+  double seconds = 0;
+
+  @override
+  Future<void> play(Uint8List wav, double durationSeconds) async {
+    calls++;
+    bytes += wav.length;
+    seconds += durationSeconds;
+  }
+
+  @override
+  Future<void> stop() async {}
+
+  @override
+  Future<void> dispose() async {}
+}
 
 class SelfCheck {
-  SelfCheck(this.controller);
+  SelfCheck(this.controller, {this.silentOut});
 
   final GuardController controller;
+  final SilentAudioOut? silentOut;
   final List<String> lines = [];
   bool get ok => lines.every((l) => !l.startsWith('FAIL'));
 
@@ -44,6 +67,7 @@ class SelfCheck {
 
   Future<void> run() async {
     final speech = controller.speech;
+    selfTrace('selfcheck: bat dau');
     debugPrint('=== VocalVision SELFTEST ===');
 
     // desktop không có plugin camera: ép dùng ảnh mẫu để chạy đúng pipeline thuật
@@ -62,10 +86,12 @@ class SelfCheck {
     );
 
     await controller.startGuard();
+    selfTrace('selfcheck: startGuard ve phase=${controller.phase.name}');
     _check('mở được nguồn khung hình', controller.isRunning, 'phase=${controller.phase.name}');
 
     // cho quay vài vòng: 400 ms/khung -> ~10 giây là ~25 khung
     final sawFrames = await _wait(() => controller.framesProcessed >= 8, timeout: const Duration(seconds: 30));
+    selfTrace('selfcheck: frames=${controller.framesProcessed} skipped=${controller.framesSkipped}');
     _check(
       'suy luận chạy trên khung thật',
       sawFrames && controller.framesProcessed >= 8,
@@ -76,6 +102,7 @@ class SelfCheck {
     // chạm = "nói cho tôi biết trước mặt có gì": đi qua nhánh summarize
     controller.requestDescribe();
     await _wait(() => controller.log.isNotEmpty, timeout: const Duration(seconds: 20));
+    selfTrace('selfcheck: log=${controller.log.length} spoken=${speech.spokenCount}');
 
     _check(
       'phát hiện vật thể và sinh cảnh báo',
@@ -88,6 +115,16 @@ class SelfCheck {
       '${speech.spokenCount} câu, câu gần nhất ${speech.lastSynthMs} ms / '
           '${speech.lastSeconds.toStringAsFixed(2)} s audio',
     );
+    final out = silentOut;
+    if (out != null) {
+      // Chế độ im lặng vẫn phải có bằng chứng WAV đi tới loa: byte đến được
+      // AudioOut nghĩa là asset giọng nói copy từ bundle ra đĩa còn nguyên.
+      _check(
+        'WAV tới được loa (chế độ im lặng)',
+        out.calls > 0 && out.bytes > 44 * out.calls,
+        '${out.calls} lần phát, ${out.bytes} byte, ${out.seconds.toStringAsFixed(2)} s',
+      );
+    }
 
     debugPrint('--- Vật đang theo dõi ---');
     for (final o in controller.lastObjects.take(6)) {

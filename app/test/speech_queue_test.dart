@@ -1,0 +1,336 @@
+/// Test tầng đặt lịch lời nói và kênh rung - phần mà mắt không kiểm được.
+///
+/// Toàn bộ chạy không FFI và không plugin audio: `SpeechSynthesizer` (sherpa) và
+/// `AudioOut` (audioplayers) là interface nên thay được bằng bản giả. Nhờ vậy mọi
+/// máy đều chạy được file này, kể cả máy chưa cài Android SDK.
+///
+/// Những bất biến được chốt ở đây đều là lỗi từng bị phát hiện trong code review
+/// và đều kết luận theo hướng an toàn cho người khiếm thị:
+///  * Im lặng không được tắt luôn rung - rung là kênh độc lập cuối cùng.
+///  * Lời hướng dẫn dài (consent 6 câu) không được mất câu nào.
+///  * Im lặng giữa lúc đang đọc không được làm kẹt hàng đợi (RangeError).
+///  * Isolate treo thì phải timeout, báo mất giọng, và hàng đợi còn sống.
+///  * CRITICAL chen ngang phải đến loa trước, câu cũ bị vứt không phát lại.
+library;
+
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:vocal_vision/app/guard_controller.dart';
+import 'package:vocal_vision/app/settings_store.dart';
+import 'package:vocal_vision/engine/alert_engine.dart';
+import 'package:vocal_vision/engine/geometry.dart';
+import 'package:vocal_vision/engine/risk.dart';
+import 'package:vocal_vision/tts/speech_service.dart';
+import 'package:vocal_vision/tts/speech_worker.dart';
+
+/// Bộ tổng hợp giả. `gate` mô phỏng isolate bận/treo: câu nào cũng chờ tới khi
+/// test mở cổng, nên test nắm được đúng lúc nào hàng đợi đang chuyển động.
+class FakeSynth implements SpeechSynthesizer {
+  final List<String> requests = [];
+  int cancels = 0;
+  bool disposed = false;
+
+  /// true -> mọi câu ném lỗi ngay (sherpa chết, hết RAM...).
+  bool throws = false;
+
+  /// Khi set, `synthesize` trả future của completer này thay vì tiếng giả.
+  Completer<SynthesizedAudio>? gate;
+
+  @override
+  int get sampleRate => 22050;
+
+  static SynthesizedAudio audio([double seconds = 0.2]) => SynthesizedAudio(
+    wav: Uint8List(8),
+    sampleRate: 22050,
+    seconds: seconds,
+    synthMs: 3,
+  );
+
+  @override
+  Future<SynthesizedAudio> synthesize(String text, {double speed = 1.0}) async {
+    requests.add(text);
+    if (throws) throw StateError('sherpa died');
+    final g = gate;
+    if (g != null) return g.future;
+    return audio();
+  }
+
+  @override
+  void cancelPending() => cancels++;
+
+  @override
+  Future<void> dispose() async => disposed = true;
+}
+
+/// Loa giả: mặc định xong ngay; `slow` mô phỏng một câu đang đọc dở để test lệnh
+/// cắt (chen ngang / Im lặng) có thứ gì đó thật để cắt.
+class FakeOut implements AudioOut {
+  final List<double> played = [];
+  int stops = 0;
+  bool disposed = false;
+  bool slow = false;
+
+  Completer<void>? _pending;
+
+  @override
+  Future<void> play(Uint8List wav, double seconds) async {
+    played.add(seconds);
+    if (!slow) return;
+    final c = Completer<void>();
+    _pending = c;
+    await c.future;
+  }
+
+  @override
+  Future<void> stop() async {
+    stops++;
+    final p = _pending;
+    _pending = null;
+    if (p != null && !p.isCompleted) p.complete();
+  }
+
+  @override
+  Future<void> dispose() async => disposed = true;
+}
+
+Alert alert(String text, {Tier tier = Tier.critical, bool preempt = false}) => Alert(
+  key: text,
+  kind: 'alert',
+  text: text,
+  tier: tier,
+  zone: Zone.center,
+  band: Band.near,
+  meters: 1.0,
+  risk: 0.9,
+  preempt: preempt,
+  tMs: 0,
+);
+
+Future<void> waitUntil(
+  bool Function() condition, {
+  Duration timeout = const Duration(seconds: 2),
+  String why = 'điều kiện không thành',
+}) async {
+  final deadline = DateTime.now().add(timeout);
+  while (!condition() && DateTime.now().isBefore(deadline)) {
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+  }
+  if (!condition()) throw StateError('hết ${timeout.inMilliseconds} ms: $why');
+}
+
+/// Lỗi không bắt được trong future `unawaited` (đường đi của `_pump`) sẽ làm test
+/// fail, nên chỉ cần đảm bảo khung binding là đủ.
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  late List<String> haptics;
+
+  setUp(() {
+    haptics = <String>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+          if (call.method == 'HapticFeedback.vibrate') {
+            haptics.add('${call.arguments}');
+          }
+          return null;
+        });
+  });
+
+  SpeechService readyService({
+    FakeSynth? synth,
+    FakeOut? out,
+    Duration synthTimeout = const Duration(seconds: 8),
+  }) {
+    final service = SpeechService(out: out ?? FakeOut(), synthTimeout: synthTimeout);
+    service.attachSynthesizer(synth ?? FakeSynth());
+    return service;
+  }
+
+  Future<SettingsStore> openStore() async {
+    SharedPreferences.setMockInitialValues({});
+    return SettingsStore.open();
+  }
+
+  group('hàng đợi lời nói', () {
+    test('consent 6 câu: backlog giữ đủ, không backlog thì mất 2 câu cuối', () async {
+      // Cùng một lúc nạp 6 câu: đây chính xác là những gì ConsentScreen làm.
+      final gate = Completer<SynthesizedAudio>();
+      final synth = FakeSynth()..gate = gate;
+      final kept = readyService(synth: synth);
+      final lost = readyService(synth: FakeSynth()..gate = gate);
+
+      const lines = ['a', 'b', 'c', 'd', 'e', 'f'];
+      final acceptedNormal = <String>[];
+      for (final line in lines) {
+        expect(
+          kept.enqueue(Utterance(line, tag: 'consent'), backlog: true),
+          isTrue,
+          reason: 'backlog phải nhận cả 6 câu',
+        );
+        if (lost.enqueue(Utterance(line, tag: 'consent'))) acceptedNormal.add(line);
+      }
+
+      expect(kept.backlog, lines.length);
+      expect(lost.backlog, SpeechService.maxQueue);
+      expect(acceptedNormal, ['a', 'b', 'c', 'd']);
+      // Bug cũ: 2 câu bị bỏ KHÔNG AI BÁO. droppedCount là bằng chứng duy nhất.
+      expect(lost.droppedCount, lines.length - SpeechService.maxQueue);
+
+      gate.complete(FakeSynth.audio());
+      await waitUntil(() => kept.spokenCount == lines.length, why: '6 câu phải đọc hết');
+      await waitUntil(() => lost.spokenCount == SpeechService.maxQueue);
+      await kept.dispose();
+      await lost.dispose();
+    });
+
+    test('CRITICAL chen ngang: câu thường đang chờ bị xóa, khẩn tới loa trước', () async {
+      final gate = Completer<SynthesizedAudio>();
+      final synth = FakeSynth()..gate = gate;
+      final out = FakeOut();
+      final service = readyService(synth: synth, out: out);
+
+      expect(service.enqueue(Utterance('đang đọc dở', tag: 'summary')), isTrue);
+      expect(service.enqueue(Utterance('chờ 1', tag: 'info')), isTrue);
+      expect(service.enqueue(Utterance('chờ 2', tag: 'info')), isTrue);
+      await waitUntil(() => synth.requests.length == 1);
+
+      expect(service.enqueue(Utterance('NGUY HIỂM', preempt: true, tag: 'alert')), isTrue);
+      expect(service.backlog, 1, reason: 'chen ngang phải dọn lời thường đang xếp hàng');
+
+      gate.complete(FakeSynth.audio());
+      await waitUntil(() => service.spokenCount == 1);
+      // Câu cũ (đã bị generation vô hiệu) không được phát, và hai câu thường
+      // trong hàng không bao giờ được tổng hợp -> không tốn công vô ích.
+      expect(synth.requests, ['đang đọc dở', 'NGUY HIỂM']);
+      expect(out.played.length, 1);
+      await service.dispose();
+    });
+
+    test('Im lặng giữa lúc đang đọc: không RangeError, hàng trống, đọc tiếp được', () async {
+      final gate = Completer<SynthesizedAudio>();
+      final synth = FakeSynth()..gate = gate;
+      final out = FakeOut();
+      final service = readyService(synth: synth, out: out);
+
+      expect(service.enqueue(Utterance('câu một')), isTrue);
+      await waitUntil(() => synth.requests.length == 1);
+      expect(service.enqueue(Utterance('câu hai')), isTrue);
+      expect(service.enqueue(Utterance('câu ba')), isTrue);
+
+      service.setMuted(true);
+      expect(service.backlog, 0);
+      expect(synth.cancels, 1, reason: 'phải hủy lời đang tổng hợp dở trong isolate');
+
+      // Đây là chỗ code cũ nổ RangeError: hàng đợi đã rỗng mà `removeAt(0)`.
+      gate.complete(FakeSynth.audio());
+      await waitUntil(() => !service.speaking, why: '_pump phải về chứ không kẹt');
+      expect(service.spokenCount, 0, reason: 'đã Im lặng thì câu dở dang bị vứt');
+      expect(out.played, isEmpty);
+
+      // Bằng chứng hàng đợi còn sống: bỏ Im lặng rồi nói được tiếp.
+      service.setMuted(false);
+      expect(service.enqueue(Utterance('câu sau khi bật lại tiếng')), isTrue);
+      await waitUntil(() => service.spokenCount == 1);
+      await service.dispose();
+    });
+
+    test('isolate treo: timeout 3 câu thì báo mất giọng bằng rung, hàng không kẹt', () async {
+      final synth = FakeSynth()..gate = Completer<SynthesizedAudio>();
+      final service = readyService(synth: synth, synthTimeout: const Duration(milliseconds: 60));
+
+      for (final line in const ['a', 'b', 'c']) {
+        expect(service.enqueue(Utterance(line)), isTrue);
+      }
+      await waitUntil(() => service.phase == SpeechPhase.broken, timeout: const Duration(seconds: 4));
+      expect(service.error, contains('TimeoutException'));
+      // Mất giọng thì không còn cách nào *nói* ra, nên phải rung.
+      expect(haptics, contains('HapticFeedbackType.heavyImpact'));
+      expect(service.enqueue(Utterance('d')), isFalse);
+      expect(service.speaking, isFalse, reason: '_pump phải nhả ra, không kẹt vĩnh viễn');
+
+      // Nạp bộ tổng hợp lành thì hàng đợi chạy lại - chứng minh không chết hẳn.
+      service.attachSynthesizer(FakeSynth());
+      expect(service.enqueue(Utterance('e')), isTrue);
+      await waitUntil(() => service.spokenCount == 1);
+      await service.dispose();
+    });
+
+    test('synthesize bắn lỗi: câu bị bỏ, đếm đủ 3 là broken + rung', () async {
+      final bad = FakeSynth();
+      bad.throws = true;
+      final service = readyService(synth: bad);
+      for (final line in const ['a', 'b', 'c']) {
+        service.enqueue(Utterance(line));
+      }
+      await waitUntil(() => service.phase == SpeechPhase.broken, timeout: const Duration(seconds: 4));
+      expect(service.error, contains('sherpa died'));
+      expect(service.speaking, isFalse);
+      expect(haptics, contains('HapticFeedbackType.heavyImpact'));
+      await service.dispose();
+    });
+
+    test('Im lặng: announce/enqueue trả false để caller còn rung thay lời', () async {
+      final service = readyService();
+      service.setMuted(true);
+      expect(service.announce('thử'), isFalse);
+      expect(service.enqueue(Utterance('thử')), isFalse);
+      // muted thì KHÔNG tính là rơi cảnh báo: người dùng đã chủ động tắt tiếng.
+      expect(service.droppedCount, 0);
+      expect(service.backlog, 0);
+      await service.dispose();
+    });
+
+    test('dispose đóng cả loa lẫn bộ tổng hợp - không để isolate sống sót', () async {
+      final synth = FakeSynth();
+      final out = FakeOut();
+      final service = readyService(synth: synth, out: out);
+      await service.dispose();
+      expect(synth.disposed, isTrue);
+      expect(out.disposed, isTrue);
+      expect(service.phase, SpeechPhase.off);
+    });
+  });
+
+  group('rung và tiếng là hai kênh độc lập', () {
+    test('Im lặng vẫn rung theo đúng tier', () async {
+      final store = await openStore();
+      final speech = readyService();
+      speech.setMuted(true);
+      final controller = GuardController(speech: speech, store: store);
+
+      controller.emitAlerts([
+        alert('nguy hiểm', tier: Tier.critical),
+        alert('cảnh báo', tier: Tier.warning),
+        alert('info', tier: Tier.info),
+      ]);
+
+      expect(haptics, [
+        'HapticFeedbackType.heavyImpact',
+        'HapticFeedbackType.mediumImpact',
+        'HapticFeedbackType.selectionClick',
+      ], reason: 'tắt tiếng không được tắt luôn kênh rung');
+      expect(controller.alertsSpoken, 0);
+      expect(controller.alertsDropped, 3, reason: 'phải đếm được cảnh báo không nói ra');
+      expect(controller.log, isEmpty);
+      await speech.dispose();
+    });
+
+    test('bật tiếng: vừa rung vừa vào log, đếm alertsSpoken', () async {
+      final store = await openStore();
+      final speech = readyService();
+      final controller = GuardController(speech: speech, store: store);
+
+      controller.emitAlerts([alert('bên phải có xe', tier: Tier.critical)]);
+      await waitUntil(() => speech.spokenCount == 1);
+
+      expect(haptics, ['HapticFeedbackType.heavyImpact']);
+      expect(controller.alertsSpoken, 1);
+      expect(controller.alertsDropped, 0);
+      expect(controller.log.single.text, 'bên phải có xe');
+      await speech.dispose();
+    });
+  });
+}

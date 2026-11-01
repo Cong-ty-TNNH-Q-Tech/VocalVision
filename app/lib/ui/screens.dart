@@ -55,8 +55,11 @@ class _ConsentScreenState extends State<ConsentScreen> {
   }
 
   void _read() {
+    // `backlog`: lời giới hạn dài hơn maxQueue của cảnh báo. Không mở hàng đợi
+    // thì 2 câu cuối ("app không gửi dữ liệu đi đâu" + "bấm nút để bắt đầu") bị
+    // bỏ im lặng, mà đây chính là phần người mù cần nghe nhất trước khi ra đường.
     for (final line in consentSpoken) {
-      widget.controller.speech.enqueue(Utterance(line, tag: 'consent'));
+      widget.controller.speech.enqueue(Utterance(line, tag: 'consent'), backlog: true);
     }
   }
 
