@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Cấu hình local + dữ liệu sinh khi chạy
+backend/.env
+backend/data/
+backend/*.log
+backend/models/*.pt
+
+# Node / Expo
+node_modules/
+mobile/dist/
+mobile/dist_check/
+mobile/.expo/
+.expo/
+
+# IDE / OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
+
+# Backup lịch sử git cũ của thư mục mobile (xoá được sau khi kiểm tra GitHub xong)
+mobile/git_bak_mobile/

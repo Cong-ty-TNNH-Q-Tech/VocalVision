@@ -1,0 +1,24 @@
+﻿[server] detector=yolo ready=True avg_infer=74.0ms device=cpu
+[session] 941af47d383e4ab6
+[frame] 69 KB JPEG base64 -> 93 KB payload
+  #00 rtt=  54.0ms infer=  50.0ms items=5  người[left/mid/1.88m/warning], người[right/mid/2.01m/warning], người[left/mid/2.02m/warning], người[center/mid/2.07m/warning]
+        !! [disclaimer] Ứng dụng chỉ hỗ trợ nhận biết, không đảm bảo an toàn. Gậy vẫn là công cụ chính.
+  #01 rtt=  78.8ms infer=  56.8ms items=5  người[left/mid/1.88m/warning], người[right/mid/2.01m/warning], người[left/mid/2.02m/warning], người[center/mid/2.07m/warning]
+  #02 rtt=  50.8ms infer=  48.1ms items=5  người[left/mid/1.88m/warning], người[right/mid/2.01m/warning], người[left/mid/2.02m/warning], người[center/mid/2.07m/warning]
+  #03 rtt=  60.2ms infer=  57.6ms items=5  người[left/mid/1.88m/warning], người[right/mid/2.01m/warning], người[left/mid/2.02m/warning], người[center/mid/2.07m/warning]
+  #04 rtt=  75.6ms infer=  71.9ms items=5  người[left/mid/1.88m/warning], người[right/mid/2.01m/warning], người[left/mid/2.02m/warning], người[center/mid/2.07m/warning]
+        !! [alert    ] Cẩn thận. Người bên trái, cách hai bước.
+  #05 rtt=  60.6ms infer=  57.3ms items=5  người[left/mid/1.88m/warning], người[right/mid/2.01m/warning], người[left/mid/2.02m/warning], người[center/mid/2.07m/warning]
+  #06 rtt=  73.0ms infer=  50.8ms items=5  người[left/mid/1.88m/warning], người[right/mid/2.01m/warning], người[left/mid/2.02m/warning], người[center/mid/2.07m/warning]
+  #07 rtt=  72.5ms infer=  54.0ms items=5  người[left/mid/1.88m/warning], người[right/mid/2.01m/warning], người[left/mid/2.02m/warning], người[center/mid/2.07m/warning]
+  #08 rtt=  58.6ms infer=  55.2ms items=5  người[left/mid/1.88m/warning], người[right/mid/2.01m/warning], người[left/mid/2.02m/warning], người[center/mid/2.07m/warning]
+        !! [alert    ] Cẩn thận. Người bên phải, cách hai bước.
+  #09 rtt=  52.5ms infer=  49.6ms items=5  người[left/mid/1.88m/warning], người[right/mid/2.01m/warning], người[left/mid/2.02m/warning], người[center/mid/2.07m/warning]
+
+[chuỗi cảnh báo app sẽ đọc]
+   ▶ Ứng dụng chỉ hỗ trợ nhận biết, không đảm bảo an toàn. Gậy vẫn là công cụ chính.
+   ▶ Cẩn thận. Người bên trái, cách hai bước.
+   ▶ Cẩn thận. Người bên phải, cách hai bước.
+
+[stats] {"frames": 10, "alerts": 2, "criticals": 0, "dropped_frames": 0, "uptime_s": 6.4}
+[done] đã đóng phiên
