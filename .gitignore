@@ -1,28 +1,58 @@
-# Python
+# ---- Dart / Flutter -------------------------------------------------------
+# app/.gitignore mới là bản chính; ở đây chỉ chặn thêm những gì lọt ra ngoài
+app/build/
+app/.dart_tool/
+app/.pub-cache/
+app/.pub/
+app/coverage/
+*.iml
+*.ipr
+*.iws
+
+# Artifact build để nghiệm thu, không phải mã nguồn
+build_logs/
+
+# Android Studio/IntelliJ tự sinh
+/android/.idea/
+.idea/
+
+# ---- Model gốc (quá nặng để lên git) --------------------------------------
+# Ai clone repo KHÔNG cần mấy thư mục này: model đã được staging vào
+# app/assets/ và commit trong repo. Muốn sinh lại thì đặt model gốc vào
+# model_sources/ rồi chạy python app/tool/stage_app_assets.py
+model_sources/
+/tts/
+*.pt
+*.engine
+# model trung gian của oracle (yolov8n.onnx): bản dùng cho app đã nằm trong
+# app/assets/, lưu lại trong history chỉ tổ nặng gấp đôi
+/backend/models/
+
+# ---- Rác của bản Expo/FastAPI cũ (không được đưa vào history) --------------
+# git_bak_mobile/ là bản sao .git cũ ~97 MB, backend/data/ là sqlite runtime
+mobile/git_bak_mobile/
+/backend/data/
+*.db
+*.db-wal
+*.sqlite
+
+# ---- Python (chỉ còn tool dev trong app/tool/) ----------------------------
 __pycache__/
 *.py[cod]
 .pytest_cache/
 .venv/
 venv/
 
-# Cấu hình local + dữ liệu sinh khi chạy
-backend/.env
-backend/data/
-backend/*.log
-backend/models/*.pt
-
-# Node / Expo
+# ---- Node / Expo (đã gỡ khỏi dự án, giữ phòng accidentally) ----------------
 node_modules/
-mobile/dist/
-mobile/dist_check/
-mobile/.expo/
 .expo/
+dist_check/
 
-# IDE / OS
+# ---- IDE / OS -------------------------------------------------------------
 .vscode/
-.idea/
 Thumbs.db
 .DS_Store
 
-# Backup lịch sử git cũ của thư mục mobile (xoá được sau khi kiểm tra GitHub xong)
-mobile/git_bak_mobile/
+# Log + cấu hình local
+*.log
+.env

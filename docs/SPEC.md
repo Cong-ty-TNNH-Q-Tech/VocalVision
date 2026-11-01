@@ -1,17 +1,25 @@
-# ObjectGuard — Đặc tả kỹ thuật
+# VocalVision — Đặc tả kỹ thuật
 
 **Ứng dụng di động cảnh báo vật cản cho người khiếm thị (YOLO + Text-to-Speech)**
 
 | | |
 |---|---|
-| Phiên bản | v0.3 (đo lại độ trễ bằng 60 frame, cập nhật kết quả thật) |
-| Trạng thái | Backend xong + 111 test xanh; App Expo typecheck/bundle sạch; **chưa cắm máy thật** |
-| Phạm vi | MVP Android chạy trong Expo Go, suy luận trên máy tính LAN |
-| Công nghệ | Expo SDK 51 (React Native) · Python FastAPI · Ultralytics YOLOv8n · expo-speech |
+| Phiên bản | v0.4 (kiến trúc on-device: mọi thứ chạy trong app Flutter) |
+| Trạng thái | App Flutter build + chạy được trên Windows desktop; 17 test khớp oracle; APK release từ GitHub Actions; **chưa cắm điện thoại thật** |
+| Phạm vi | App Android tự chứa (không server, không internet) + bản desktop để nghiệm thu thuật toán |
+| Công nghệ | Flutter 3.38 (Dart) · YOLOv8n ONNX qua `flutter_onnxruntime` · TTS Piper `vi_VN-vais1000-medium` qua `sherpa_onnx` · CameraX (plugin `camera`) |
 | Ngôn ngữ | Tiếng Việt (mặc định) · Tiếng Anh |
 
 > File này là **nguồn sự thật duy nhất** về thiết kế. Mọi con số ghi ở đây đều lấy
 > thẳng từ code hoặc từ phép đo đã chạy lại; tiến độ thực thi nằm ở `PROGRESS.md`.
+
+> ### ⚠️ Đã đổi kiến trúc (ADR-08, §13) — đọc trước khi tin các mục cũ
+> Bản v0.1–v0.3 chạy **FastAPI trên laptop + Expo Go trên điện thoại**. Từ v0.4 toàn bộ
+> chuyển vào **một app Flutter chạy trên máy**, nên các mục mô tả server/client
+> (§3.1–§3.3, §4 *Hợp đồng API*, §6 *phía App Expo*, §8 *Cài đặt & chạy*, §12) là **tài
+> liệu lịch sử**, không còn mô tả code đang tồn tại. Phần **phân tích bài toán và thuật
+> toán** (§1, §2, §5) vẫn đúng nguyên vẹn — đó chính là phần đã port sang Dart và khóa
+> bằng fixture. Chi tiết kiến trúc hiện tại: **§13**.
 
 ---
 
@@ -77,7 +85,10 @@ thành thiết bị cảnh báo **thời gian thực, bằng lời nói, không 
 
 ## 3. Kiến trúc
 
-### 3.1 Sơ đồ
+> **§3.1–§3.3 mô tả bản v0.1–v0.3 (FastAPI + Expo Go), giữ lại làm tài liệu lịch sử.**
+> Kiến trúc hiện tại — một app Flutter tự chứa — viết ở **§13**.
+
+### 3.1 Sơ đồ *(lịch sử v0.3)*
 ```
 ┌──────────────────── Điện thoại (Expo Go / RN) ────────────────────┐
 │ Camera view  ──> frameSource ──> GuardController ──> GuardApi     │
@@ -104,7 +115,7 @@ thành thiết bị cảnh báo **thời gian thực, bằng lời nói, không 
 └───────────────────────────────────────────────────────────────────┘
 ```
 
-### 3.2 Vì sao đặt YOLO ở backend mà không chạy trên máy
+### 3.2 Vì sao đặt YOLO ở backend mà không chạy trên máy *(lịch sử v0.3 — quyết định đã đảo bằng ADR-08)*
 | Tiêu chí | On-device (TFLite/CoreML) | Backend LAN (đã chọn) |
 |---|---|---|
 | Độ trễ | 80–250 ms, phụ thuộc máy | **50–100 ms**, máy tính ổn định |
@@ -115,7 +126,7 @@ thành thiết bị cảnh báo **thời gian thực, bằng lời nói, không 
 
 Quyết định này cho phép demo chạy bằng Expo Go — đúng ràng buộc "sinh viên, không App Store".
 
-### 3.3 Phân công trách nhiệm
+### 3.3 Phân công trách nhiệm *(lịch sử v0.3 — hiện tại xem §13.4)*
 - **Server là bộ não nghiệp vụ**: quyết định *cảnh báo hay không*, *câu nào*. Toàn bộ
   debounce/cooldown/hysteresis nằm ở server để nhiều client cùng dùng một logic và để
   test được bằng đồng hồ giả.
@@ -125,6 +136,10 @@ Quyết định này cho phép demo chạy bằng Expo Go — đúng ràng buộ
 ---
 
 ## 4. Hợp đồng API
+
+> **Lịch sử v0.3 — không còn áp dụng.** App hiện tại không mở port hay gọi HTTP nào;
+> mỗi API ngày trước tương ứng với một method của `GuardController`
+> (`lib/app/guard_controller.dart`), xem §13.5.
 
 Base URL: `http://<IP_LAN>:8000`. Mọi payload JSON, ảnh JPEG mã base64 (app) hoặc multipart (script).
 
@@ -282,6 +297,9 @@ tối đa 3 vật, không thấy gì thì nói `Không thấy vật cản.` ch�
 
 ## 6. phía App Expo
 
+> **Lịch sử v0.3 (React Native/Expo).** Phần tương đương trong app Flutter: §13.3 (vòng
+> lặp + nguồn khung hình), §13.4 (kênh âm thanh), §13.6 (giao diện tiếp cận).
+
 ### 6.1 Vòng lặp (`src/engine/guardController.ts`)
 ```
 start(deviceId) → voice.probe() → earcons.load() → đọc hướng dẫn cầm máy
@@ -337,6 +355,8 @@ quét hình, nghiệp vụ, hiệu chuẩn, danh mục 32 lớp) → `Help` (cá
 
 ## 8. Cài đặt & chạy
 
+> **Lịch sử v0.3.** Cách chạy hiện tại: §13.7.
+
 ### 8.1 Backend
 ```powershell
 cd backend
@@ -384,8 +404,13 @@ Sau hiệu chuẩn, ước lượng khoảng cách bám đúng máy đang dùng 
 
 - **ADR-01 — YOLO ở server LAN, không on-device.** Đổi lấy độ trễ ổn định + chất lượng
   model + chạy được trong Expo Go; đánh đổi là phụ thuộc WiFi (§12).
+  ⚠ **Đã bị ADR-08 thay hoàn toàn (v0.4).** Lý do chọn ngày trước chỉ đúng vì Expo Go
+  không build được code native; sang Flutter thì ràng buộc đó biến mất.
 - **ADR-02 — Toàn bộ logic quyết định cảnh báo ở server.** Một bộ test, nhiều client,
   chỉnh tham số không cần build lại app. App chỉ quyết định *phát âm lúc nào*.
+  ⚠ **Đã bị ADR-08 thay**: logic quyết định nay nằm trong `lib/engine/` của app. Ý định
+  thiết kế *một bộ test, chạy được bằng đồng hồ giả* vẫn giữ — đạt được nhờ `lib/engine/`
+  không nhập package Flutter nào, nên `flutter test` replay được trực tiếp.
 - **ADR-03 — Không dùng react-navigation.** Luồng 5 màn hình, router chỉ thêm vấn đề
   focus-order cho TalkBack. Điều hướng bằng state trong `App.tsx`.
 - **ADR-04 — Earcon sinh bằng Python stdlib (`wave`)** thay vì tải pack âm thanh: 83 KB,
@@ -397,6 +422,11 @@ Sau hiệu chuẩn, ước lượng khoảng cách bám đúng máy đang dùng 
   suy luận 130 ms vẫn dư. Đo `imgsz` 640 vs 416 trên cùng khung hình: 416 nhanh hơn 1,9×
   (p50 29,7 ms) nhưng giảm số vật từ 6 xuống 4 ⇒ giữ 640, và nới ngưỡng NF1 cho CPU lên
   200 ms thay vì vi phạm chỉ tiêu để rồi đánh đổi bằng chất lượng phát hiện.
+- **ADR-08 — Chạy hết trên thiết bị, một app Flutter, không backend.** Xem §13.2–§13.3.
+- **ADR-09 — TTS bằng Piper qua `sherpa_onnx`, nhúng 63 MB vào app.** Ràng buộc kỹ thuật
+  thật sự không phải dung lượng mà là metadata: xem §13.3.
+- **ADR-10 — Python thành oracle, không còn là một phần của sản phẩm.** Thuật toán được
+  đóng băng thành fixture trong `app/test/fixtures/`; xem §13.8.
 
 ---
 
@@ -428,18 +458,155 @@ Sau hiệu chuẩn, ước lượng khoảng cách bám đúng máy đang dùng 
 
 ## 12. Tham chiếu nhanh vào code
 
-| Khái niệm | File |
+**Hiện tại (v0.4, Flutter)** — mọi file nằm trong `app/`:
+
+| Khái niệm | File Dart |
 |---|---|
-| Danh mục lớp + dải khoảng cách | `backend/app/vision/classes.py` |
-| Ước lượng khoảng cách, zone, overhead | `backend/app/vision/geometry.py` |
-| Trọng số rủi ro, ngưỡng tier, TTC | `backend/app/vision/risk.py` |
-| YOLO + tracking, stub | `backend/app/vision/detector.py` |
-| Debounce/hysteresis/heartbeat | `backend/app/alerting/engine.py` |
-| Câu cảnh báo vi/en | `backend/app/alerting/phrasing.py` |
-| Session, cooldown, verbosity | `backend/app/session/models.py` |
-| Route API | `backend/app/api/v1.py` |
-| Vòng lặp phía app | `mobile/src/engine/guardController.ts` |
-| Nguồn khung hình camera | `mobile/src/engine/frameSource.ts` |
-| Hàng đợi TTS | `mobile/src/services/speech.ts` |
-| Earcon | `mobile/src/services/earcon.ts`, `backend/tools/gen_earcons.py` |
-| Màn hình bảo vệ | `mobile/src/screens/GuardScreen.tsx` |
+| Danh mục lớp + dải khoảng cách | `lib/engine/class_spec.dart`, `lib/engine/classes_generated.dart` |
+| Ước lượng khoảng cách, zone, overhead | `lib/engine/geometry.dart` |
+| Trọng số rủi ro, ngưỡng tier, TTC | `lib/engine/risk.dart` |
+| Debounce / hysteresis / cooldown / ngân sách lời | `lib/engine/alert_engine.dart` |
+| Câu cảnh báo vi/en, thang rút thông tin | `lib/engine/phrasing.dart` + `lib/ui/copy.dart` |
+| Cài đặt phiên, bảng hằng số | `lib/engine/settings.dart`, `lib/app/settings_store.dart` |
+| Nạp + chạy YOLO ONNX | `lib/vision/detector.dart` |
+| Letterbox tensor đầu vào | `lib/vision/preprocess.dart` |
+| Decode tensor + NMS | `lib/vision/postprocess.dart` |
+| Nguồn khung hình (camera / ảnh mẫu) | `lib/vision/frame_source.dart` |
+| Điều phối cả phiên canh | `lib/app/guard_controller.dart` |
+| Hàng đợi TTS + isolate sherpa | `lib/tts/speech_service.dart`, `lib/tts/speech_worker.dart` |
+| Giải nén asset TTS ra đĩa | `lib/tts/tts_assets.dart` |
+| Rung theo mức (heavy/medium/light) | `lib/app/guard_controller.dart` (`_hapticsFor`) |
+| Màn hình consent/home/help | `lib/ui/screens.dart` |
+| Màn hình canh + overlay hộp | `lib/ui/guard_screen.dart` |
+| Màn hình cài đặt | `lib/ui/settings_screen.dart` |
+| Nút to, màu theo mức, theme | `lib/ui/kit.dart` |
+| Tự kiểm end-to-end trên máy | `lib/app/self_check.dart` |
+| Sóng PCM → WAV, đồng nhất vòng lặp | `lib/tts/wav.dart`, `lib/engine/round.dart` |
+| Sinh/vá asset | `tool/stage_app_assets.py` |
+| Test khớp oracle + test UI | `test/oracle_test.dart`, `test/detector_test.dart`, `test/widget_test.dart` |
+
+**Lịch sử (v0.3)** — `backend/` (FastAPI) và `mobile/` (Expo Go) đã gỡ khỏi cây làm việc
+trong commit xoá; khôi phục để đối chiếu: `git checkout oracle-last -- backend`.
+
+---
+
+## 13. Kiến trúc on-device (Flutter) — ADR-08/09/10
+
+### 13.1 Sơ đồ luồng dữ liệu
+```
+CameraX (Android)  /  ReplayFrameSource (desktop, 2 ảnh mẫu)
+   │  YUV420, ~5 fps, 640x480
+   ▼
+lib/vision/preprocess.dart   letterbox + /255 → Float32List 1×3×640×640
+   ▼
+lib/vision/detector.dart     ONNX Runtime CPU, yolov8n.onnx (12 MB, fp32)
+   ▼
+lib/vision/postprocess.dart  decode [1,84,8400] → NMS → RawDetection[]
+   ▼
+lib/engine/geometry.dart     dải khoảng cách + zone trái/giữa/phải
+lib/engine/risk.dart         R = 0.35·danger + 0.25·proximity + 0.20·approach
+                             + 0.15·center + 0.05·persistence; TTC<2 s ⇒ CRITICAL
+   ▼
+lib/engine/alert_engine.dart theo dõi vật (IoU), debounce, hysteresis, cooldown
+                             8000/5000/2000 ms, nghỉ ≥1500 ms giữa 2 câu, CRITICAL chen ngang
+   ▼
+lib/engine/phrasing.dart     câu ≤12 âm tiết, rút thông tin theo thang chứ không cắt chữ
+   ▼
+lib/tts/speech_service.dart → isolate → sherpa_onnx (Piper VITS + espeak-ng)
+   ▼  PCM s16 22 050 Hz
+audioplayers BytesSource → loa   +   HapticFeedback theo mức
+```
+
+Không có socket, không có HTTP, không có SQLite, không cần quyền `INTERNET`.
+Ảnh chỉ sống trong RAM của app rồi bị thay bằng khung kế tiếp.
+
+### 13.2 Vì sao đảo quyết định (ADR-08)
+| | v0.3 backend LAN | v0.4 on-device |
+|---|---|---|
+| Cần laptop + cùng WiFi | **có** — mất WiFi là mất cảnh báo | không |
+| Số mối nối có thể hỏng | camera→HTTP→server→HTTP→TTS | một tiến trình |
+| Ảnh đi đâu | RAM của laptop | không rời khỏi máy |
+| Model | YOLOv8n fp32 ONNX | **cùng một file**, không quantize |
+| Độ trễ suy luận | 56 ms (p50, CPU laptop) + 50–102 ms round-trip | 110–190 ms, không cộng round-trip |
+| Cài để demo | 2 cửa sổ terminal + Expo Go + điền IP | cài 1 APK |
+
+Ràng buộc khiến v0.3 chọn server là *Expo Go không chạy được code native*. Flutter thì
+chạy, nên lý do đó mất. Đánh đổi mới phải chấp nhận: **nóng + tụt pin** (chưa đo trên
+điện thoại thật — đây là việc P1), và mỗi lần đổi thuật toán phải build lại app.
+
+### 13.3 Thư viện đã chốt và ràng buộc thật của chúng
+| Việc | Gói | Ràng buộc đã kiểm chứng |
+|---|---|---|
+| YOLO suy luận | `flutter_onnxruntime` 1.9.0 | Kèm ONNX Runtime Android 1.28.0; `createSessionFromAsset` tự giải nén asset |
+| TTS Piper | `sherpa_onnx` **chốt 1.13.8** | ≥2.0 **không** đọc `vits-data-dir` → espeak-ng không phonemize được tiếng Việt, mọi câu trả về rỗng. 1.13.8 kèm ORT 1.28.2 |
+| Hai gói cùng ghi `libonnxruntime.so` | — | Trùng đường dẫn khi đóng gói → AGP báo lỗi. `packaging.jniLibs.pickFirsts` trong `android/app/build.gradle.kts`; cùng minor 1.28 nên ABI C API tương thích ngược |
+| Camera | `camera` 0.12.0+2 | Android OK (CameraX), **Windows không có implementation** → desktop dùng `ReplayFrameSource` |
+| Phát PCM | `audioplayers` 6.7.1 | `BytesSource(Uint8List)` nói chuyện được trong RAM, không ghi file tạm |
+| Quyền | `permission_handler` | Hỏi `Permission.camera` trước khi mở, báo lỗi bằng tiếng nói |
+| Giữ màn hình sáng | `wakelock_plus` | Bật khi vào canh, tắt khi ra — camera tắt theo màn hình thì mất chức năng |
+| Lưu cấu hình | `shared_preferences` | Chỉ số liệu nghiệp vụ, không log ảnh |
+
+### 13.4 Vì sao `lib/engine/` không được nhập Flutter
+Đây là điều kiện để ADR-02 còn sống sau khi chết server: thuần Dart nên `flutter test`
+chạy bằng đồng hồ giả và replay được fixture của Python. Chỉ cần một `import 'package:flutter/...'`
+trong `lib/engine/` là mất khả năng đó (và kéo theo dependency không cần thiết).
+
+### 13.5 Thay HTTP bằng gọi hàm
+| API cũ | Giờ là |
+|---|---|
+| `POST /v1/sessions` | `GuardController.startGuard()` |
+| `POST /v1/sessions/{id}/analyze` | vòng lặp `_process()` trong controller (~5 fps) |
+| `POST /v1/sessions/{id}/describe` | `requestDescribe()` (chạm màn hình) |
+| `POST .../mute` | `setMuted(bool)` + nút Im lặng |
+| `PATCH .../settings` | `setVerbosity/setSensitivity/setLanguage/...` |
+| `POST /v1/calibrate` | thanh trượt tiêu cự trong Cài đặt (`setFocalPx`) |
+| `GET /health` | `healthLine()` — fps, ms/khung, số khung bỏ, số câu đã nói |
+
+### 13.6 Giao diện tiếp cận (thay §6.3)
+- Nút cao ≥96 dp, chạm được cả vùng; `Semantics(button: true, label: 'Nút. Gợi ý')`
+  để TalkBack đọc cả nút lẫn tác dụng.
+- Màn hình canh: **chạm bất kỳ đâu = hỏi "trước mặt tôi có gì"**; không có vùng chết.
+- Bảng cảnh báo là `Semantics(liveRegion: true)` nên TalkBack đọc lại câu mới.
+- Mức rủi ro phân biệt bằng *màu + ký tự + lời*, không chỉ màu (cho người nhìn mờ).
+- Phím Lưng không thoát âm thầm: `PopScope(canPop: false)` dừng canh rồi mới quay ra,
+  để không bỏ rơi camera stream.
+
+### 13.7 Chạy và build
+```powershell
+cd app
+flutter pub get
+flutter run -d windows                  # desktop: chế độ phát lại ảnh mẫu
+flutter run -d windows --dart-define=SELFTEST=1   # tự kiểm, in PASS/FAIL từng bước
+flutter test                            # 17 test
+flutter build apk --release --split-per-abi       # cần JDK 17 + Android SDK
+flutter build windows --release
+```
+Máy không có Android toolchain: push tag `v*` để GitHub Actions build APK và đính vào
+Release (`.github/workflows/android-apk.yml`).
+
+### 13.8 Cách kiểm chứng khi không còn Python trong cây làm việc
+`app/test/fixtures/` là bản ghi vàng do oracle Python sinh, đã commit: 81 lớp, 1200 ca
+geometry, 1200 ca risk, 10 584 câu, 8 kịch bản engine, và `golden_detector.json` cho
+decode+NMS. `flutter test` so **từng con số và từng chuỗi** với Dart.
+
+Muốn sinh lại fixture (đổi thuật toán, thêm lớp): `git checkout oracle-last -- backend`,
+cài `pip install -r backend/requirements.txt`, chạy `python backend/tools/gen_flutter_fixtures.py`
+và `python backend/tools/export_onnx.py`, rồi copy fixture sang `app/test/fixtures/`.
+
+### 13.9 Asset và vì sao còn giữ một file Python
+`app/assets/` (77 MB) đã commit nên clone về build được ngay, không tải gì từ mạng.
+Regenerate: `python app/tool/stage_app_assets.py` (model gốc đặt ở `model_sources/`).
+Riêng giọng Piper **phải được vá metadata** trước khi sherpa-onnx đọc được —
+`sample_rate`, `n_speakers`, `add_blank`, `language`, `frontend`, `comment` chứa "piper",
+và **`voice` phải là tên voice espeak-ng (`vi`), không phải tên model**: sherpa đưa nguyên
+giá trị đó cho `espeak_SetVoiceByName`, để sai thì mọi câu trả về rỗng. Logic vá nằm trong
+`stage_app_assets.py`; đây là lý do file Python đó sống sót sau khi backend bị gỡ.
+
+### 13.10 Rủi ro mới của bản on-device
+| Rủi ro | Giảm thiểu |
+|---|---|
+| Điện thoại yếu → tụt fps | tự bỏ khung khi đang suy luận (`framesSkipped`), báo bằng `healthLine()`; chưa bật NNAPI |
+| Nóng/pin khi canh dài | wakelock chỉ bật trong lúc canh; P1 phải đo 45 phút |
+| APK 130 MB, lỗi khi tải | tách theo ABI (`--split-per-abi`), Release ghi rõ file nào |
+| sherpa/ORT xung đột native | pickFirst + chốt phiên bản, đã giải thích ở §13.3 |
+| ONNX Runtime trên Android khác Windows | chưa nghiệm thu trên máy thật — **việc quan trọng nhất hiện nay** |

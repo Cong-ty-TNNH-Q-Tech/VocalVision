@@ -1,0 +1,93 @@
+/// Lưu cài đặt tại chỗ (không có server, không có tài khoản).
+///
+/// SharedPreferences là đủ: app chỉ chạy trên một máy, dữ liệu là vài chuỗi và
+/// danh sách lớp được bật. Mọi khoá đều có giá trị mặc định an toàn - thiếu key
+/// thì app vẫn chạy đúng như cấu hình gốc đã kiểm chứng bằng fixture.
+library;
+
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../engine/settings.dart';
+
+/// Nguồn khung hình, chọn tự động theo nền tảng nhưng cho phép ép bằng tay.
+enum SourceMode { auto, camera, replay }
+
+class SettingsStore {
+  SettingsStore(this._prefs);
+
+  final SharedPreferences _prefs;
+
+  static const _kLanguage = 'vv.language';
+  static const _kVerbosity = 'vv.verbosity';
+  static const _kSensitivity = 'vv.sensitivity';
+  static const _kEnabled = 'vv.enabledKeys';
+  static const _kDisclaimer = 'vv.announceDisclaimer';
+  static const _kMuted = 'vv.muted';
+  static const _kSpeed = 'vv.speechSpeed';
+  static const _kConsent = 'vv.consentV1';
+  static const _kSource = 'vv.sourceMode';
+  static const _kDescribeEvery = 'vv.describeEverySec';
+
+  /// Bản 1 của lời từ chối: đổi nội dung là đổi key, người dùng phải nghe lại.
+  static const consentVersion = 1;
+
+  static Future<SettingsStore> open() async => SettingsStore(await SharedPreferences.getInstance());
+
+  GuardSettings loadGuardSettings() => GuardSettings(
+    language: _prefs.getString(_kLanguage) ?? 'vi',
+    verbosity: _prefs.getString(_kVerbosity) ?? 'standard',
+    sensitivity: _prefs.getString(_kSensitivity) ?? 'medium',
+    enabledKeys: _prefs.getStringList(_kEnabled) ?? defaultEnabledKeysSnapshot(),
+    announceDisclaimer: _prefs.getBool(_kDisclaimer) ?? true,
+  );
+
+  Future<void> saveGuardSettings(GuardSettings s) async {
+    await _prefs.setString(_kLanguage, s.language);
+    await _prefs.setString(_kVerbosity, s.verbosity);
+    await _prefs.setString(_kSensitivity, s.sensitivity);
+    await _prefs.setStringList(_kEnabled, s.enabledKeys);
+    await _prefs.setBool(_kDisclaimer, s.announceDisclaimer);
+  }
+
+  bool get muted => _prefs.getBool(_kMuted) ?? false;
+  Future<void> setMuted(bool v) => _prefs.setBool(_kMuted, v);
+
+  /// Tốc độ đọc Piper: 1.0 chậm rãi, 1.25 cho người quen nghe nhanh.
+  double get speechSpeed => _prefs.getDouble(_kSpeed) ?? 1.0;
+  Future<void> setSpeechSpeed(double v) => _prefs.setDouble(_kSpeed, v);
+
+  bool get consented => _prefs.getBool(_kConsent) ?? false;
+  Future<void> setConsented(bool v) => _prefs.setBool(_kConsent, v);
+
+  SourceMode get sourceMode {
+    final raw = _prefs.getString(_kSource);
+    return SourceMode.values.firstWhere(
+      (m) => m.name == raw,
+      orElse: () => SourceMode.auto,
+    );
+  }
+
+  Future<void> setSourceMode(SourceMode m) => _prefs.setString(_kSource, m.name);
+
+  /// 0 = tắt. Có thể cho app tự mô tả cảnh định kỳ khi người dùng đứng yên.
+  int get describeEverySec => _prefs.getInt(_kDescribeEvery) ?? 0;
+  Future<void> setDescribeEverySec(int v) => _prefs.setInt(_kDescribeEvery, v);
+
+  /// Đặt lại toàn bộ, trừ consent: người dùng đã nghe lời giới hạn thì không bắt
+  /// nghe lại chỉ vì họ chỉnh sai cài đặt.
+  Future<void> resetKeepingConsent() async {
+    for (final k in <String>[
+      _kLanguage,
+      _kVerbosity,
+      _kSensitivity,
+      _kEnabled,
+      _kDisclaimer,
+      _kMuted,
+      _kSpeed,
+      _kSource,
+      _kDescribeEvery,
+    ]) {
+      await _prefs.remove(k);
+    }
+  }
+}

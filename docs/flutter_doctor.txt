@@ -1,0 +1,37 @@
+﻿[âˆ] Flutter (Channel stable, 3.38.3, on Microsoft Windows [Version 10.0.26200.9711], locale vi-VN) [820ms]
+    â€¢ Flutter version 3.38.3 on channel stable at D:\flutter
+    â€¢ Upstream repository https://github.com/flutter/flutter.git
+    â€¢ Framework revision 19074d12f7 (12 months ago), 2025-11-20 17:53:13 -0500
+    â€¢ Engine revision 13e658725d
+    â€¢ Dart version 3.10.1
+    â€¢ DevTools version 2.51.1
+    â€¢ Feature flags: enable-web, enable-linux-desktop, enable-macos-desktop, enable-windows-desktop, enable-android, enable-ios, cli-animations, enable-native-assets, omit-legacy-version-file, enable-lldb-debugging
+
+[âˆ] Windows Version (Windows 11 or higher, 25H2, 2009) [1.646ms]
+
+[X] Android toolchain - develop for Android devices [406ms]
+    X Unable to locate Android SDK.
+      Install Android Studio from: https://developer.android.com/studio/index.html
+      On first launch it will assist you in installing the Android SDK components.
+      (or visit https://flutter.dev/to/windows-android-setup for detailed instructions).
+      If the Android SDK has been installed to a custom location, please use
+      `flutter config --android-sdk` to update to that location.
+
+
+[âˆ] Chrome - develop for the web [357ms]
+    â€¢ Chrome at C:\Program Files\Google\Chrome\Application\chrome.exe
+
+[âˆ] Visual Studio - develop Windows apps (Visual Studio Build Tools 2022 17.14.25 (January 2026)) [355ms]
+    â€¢ Visual Studio at C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools
+    â€¢ Visual Studio Build Tools 2022 version 17.14.36915.13
+    â€¢ Windows 10 SDK version 10.0.26100.0
+
+[âˆ] Connected device (3 available) [319ms]
+    â€¢ Windows (desktop) â€¢ windows â€¢ windows-x64    â€¢ Microsoft Windows [Version 10.0.26200.9711]
+    â€¢ Chrome (web)      â€¢ chrome  â€¢ web-javascript â€¢ Google Chrome 156.0.8078.74
+    â€¢ Edge (web)        â€¢ edge    â€¢ web-javascript â€¢ Microsoft Edge 156.0.4314.50
+
+[âˆ] Network resources [1.141ms]
+    â€¢ All expected network resources are available.
+
+! Doctor found issues in 1 category.

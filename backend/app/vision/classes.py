@@ -137,8 +137,20 @@ def all_specs() -> list[ClassSpec]:
     return sorted(_REGISTRY.values(), key=lambda s: s.coco_id)
 
 
+def enabled_specs() -> list[ClassSpec]:
+    """Các lớp thực sự được cảnh báo - nguồn duy nhất cho UI và sinh câu nói.
+
+    Không lọc ngược qua key: id 26 ("handbag", túi xách) và id 62 (lớp IGNORE
+    tên tiếng Anh) trùng key, lọc theo key sẽ nhặt cả tên tiếng Anh vào câu
+    tiếng Việt.
+    """
+    return sorted([s for s in _REGISTRY.values()
+                   if s.enabled and s.group is not MotionGroup.IGNORE],
+                  key=lambda s: s.coco_id)
+
+
 def default_enabled_keys() -> list[str]:
-    return [s.key for s in _REGISTRY.values() if s.enabled and s.group is not MotionGroup.IGNORE]
+    return [s.key for s in enabled_specs()]
 
 
 #: Dải khoảng cách (mét) - quyết định từ vựng cảnh báo.

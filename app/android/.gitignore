@@ -1,0 +1,14 @@
+# gradlew + wrapper jar PHẢI được commit: máy CI (GitHub Actions) không có
+# Android Studio để sinh lại chúng, mà `flutter build apk` gọi thẳng ./gradlew.
+# Bản này lấy từ services.gradle.org nên không chứa thứ machine-specific.
+/.gradle
+/captures/
+/local.properties
+GeneratedPluginRegistrant.java
+.cxx/
+
+# Remember to never publicly share your keystore.
+# See https://flutter.dev/to/reference-keystore
+key.properties
+**/*.keystore
+**/*.jks

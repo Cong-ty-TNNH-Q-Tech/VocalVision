@@ -27,6 +27,12 @@ _BAND_EN = {Band.NEAR: "very close", Band.MID: "two steps away", Band.FAR: "far 
 _LEAD_VI = {Tier.CRITICAL: "Dừng lại.", Tier.WARNING: "Cẩn thận.", Tier.INFO: "", Tier.NONE: ""}
 _LEAD_EN = {Tier.CRITICAL: "Stop.", Tier.WARNING: "Careful.", Tier.INFO: "", Tier.NONE: ""}
 
+#: đuôi câu diễn đạt vật đang tiến lại, theo thứ tự ưu tiên (dài -> ngắn)
+_MOTION_VI = ("đang tới rất nhanh", "đang tới")
+_MOTION_EN = ("approaching fast", "approaching")
+#: tên rút gọn cho những lớp có tên dài hơn 3 âm tiết, chỉ dùng khi câu vượt ngân sách
+_SHORT_VI = {"skateboard": "ván trượt"}
+
 CLEAR_VI = "Đã qua."
 CLEAR_EN = "Cleared."
 HEARTBEAT_VI = ""          # nhịp tim là âm hiệu, không phải lời nói
@@ -67,8 +73,15 @@ def _cap(word: str) -> str:
 
 
 def budget_of(text: str, lang: str = "vi") -> int:
-    """Độ dài câu theo đúng đơn vị mà TTS tốn thời gian đọc."""
-    return len(text.split())
+    """Độ dài câu theo đúng đơn vị mà TTS tốn thời gian đọc.
+
+    Tiếng Việt đếm **âm tiết**: mỗi từ viết rời là một âm tiết, riêng "pa-tin"
+    là hai. Tiếng Anh đếm số từ.
+    """
+    words = text.split()
+    if (lang or "vi").lower().startswith("en"):
+        return len(words)
+    return sum(len(w.split("-")) for w in words)
 
 
 def limit_for(lang: str) -> int:
@@ -80,38 +93,88 @@ def within_budget(text: str, lang: str = "vi") -> bool:
 
 
 def alert_text(s: Subject, lang: str = "vi") -> str:
-    """Một vật cản -> một câu. Thứ tự từ cố định: [mào đầu] [tên] [hướng] [khoảng cách]."""
+    """Một vật cản -> một câu, luôn trọn vẹn, không bao giờ cắt chữ giữa chừng.
+
+    Thứ tự từ cố định: [mào đầu] [dạng vật] [tên] [hướng] [khoảng cách/chuyển động].
+    Khi vượt ngân sách lời nói, rút theo thang ưu tiên: đổi tên dài lấy tên ngắn,
+    bỏ khoảng cách, rút cụm chỉ dạng vật - không bao giờ bỏ mất hướng, và
+    không bao giờ để câu mất chữ cuối như bản cắt cơ học.
+    """
     lang = (lang or "vi").lower()
     en = lang.startswith("en")
-    zone_map, band_map = (_ZONE_EN, _BAND_EN) if en else (_ZONE_VI, _BAND_VI)
     lead = (_LEAD_EN if en else _LEAD_VI).get(s.tier, "")
+    limit = limit_for(lang)
+    bodies = _en_candidates(s) if en else _vi_candidates(s)
+    for body in bodies:
+        text = _join(lead, _cap(body))
+        if budget_of(_ensure_period(text), lang) <= limit:
+            return _ensure_period(text)
+    # phao cuối: mọi phương án của thang rút đều vẫn dài (chưa từng xảy ra)
+    return _trim(_ensure_period(_join(lead, _cap(bodies[-1]))), limit)
 
-    name = (s.name_en if en else s.name_vi)
+
+def _join(lead: str, body: str) -> str:
+    return " ".join(p for p in (lead, body) if p).strip()
+
+
+def _modifiers_vi(s: Subject) -> list[str]:
+    """Cụm chỉ dạng vật, theo thứ tự ưu tiên; rỗng = không có modifier."""
     if s.overhead:
-        name = ("Overhead " + name) if en else ("vật cản trên cao, " + name)
-    elif s.low and s.band is Band.NEAR:
-        name = ("Low " + name) if en else ("vật thấp, " + name)
+        return ["vật cản trên cao", "trên cao"]
+    if s.low and s.band is Band.NEAR:
+        return ["vật thấp", ""]
+    return [""]
 
-    parts: list[str] = []
-    if lead:
-        parts.append(lead)
-    if en:
-        body = _cap(name) + " " + zone_map[s.zone]
-        if s.tier is not Tier.INFO:
-            body += " " + band_map[s.band]
-        if s.closing and s.tier is Tier.CRITICAL:
-            body += " approaching"
-        parts.append(body.strip())
-    else:
-        if s.tier is Tier.CRITICAL and s.closing:
-            parts.append(f"{name} {zone_map[s.zone]}, đang tới rất nhanh")
-        else:
-            chunk = f"{name} {zone_map[s.zone]}"
-            if s.tier is not Tier.INFO and band_map[s.band]:
-                chunk += f", {band_map[s.band]}"
-            parts.append(_cap(chunk))
-    text = " ".join(p for p in parts if p).strip()
-    return _trim(_ensure_period(text), limit_for(lang))
+
+def _tails_vi(s: Subject) -> list[str]:
+    if s.tier is Tier.CRITICAL and s.closing:
+        return list(_MOTION_VI) + [_BAND_VI[s.band], ""]
+    if s.tier is not Tier.INFO and _BAND_VI[s.band]:
+        return [_BAND_VI[s.band], ""]
+    return [""]
+
+
+def _tails_en(s: Subject) -> list[str]:
+    if s.tier is Tier.CRITICAL and s.closing:
+        return list(_MOTION_EN) + [_BAND_EN[s.band], ""]
+    if s.tier is not Tier.INFO and _BAND_EN[s.band]:
+        return [_BAND_EN[s.band], ""]
+    return [""]
+
+
+def _names(s: Subject, en: bool) -> list[str]:
+    name = s.name_en if en else s.name_vi
+    short = _SHORT_VI.get(s.key)
+    if not en and short and short != name:
+        return [name, short]
+    return [name]
+
+
+def _vi_candidates(s: Subject) -> list[str]:
+    zone = _ZONE_VI[s.zone]
+    out: list[str] = []
+    for mod in _modifiers_vi(s):
+        for name in _names(s, False):
+            for tail in _tails_vi(s):
+                head = f"{mod}, {name}" if mod else name
+                body = f"{head} {zone}"
+                out.append(f"{body}, {tail}" if tail else body)
+    return list(dict.fromkeys(out))
+
+
+def _en_candidates(s: Subject) -> list[str]:
+    """Tiếng Anh không dùng dấu phẩy giữa cụm để câu đọc tự nhiên hơn."""
+    zone = _ZONE_EN[s.zone]
+    mods = ["Overhead"] if s.overhead else (["Low", ""] if (s.low and s.band is Band.NEAR)
+                                            else [""])
+    out: list[str] = []
+    for mod in mods:
+        for name in _names(s, True):
+            for tail in _tails_en(s):
+                head = f"{mod} {name}" if mod else name
+                body = f"{head} {zone}"
+                out.append(f"{body} {tail}" if tail else body)
+    return list(dict.fromkeys(out))
 
 
 def _ensure_period(text: str) -> str:

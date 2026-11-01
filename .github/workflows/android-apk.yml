@@ -1,0 +1,99 @@
+name: android-apk
+
+# Build APK release trên máy chủ GitHub (có sẵn JDK 17 + Android SDK) rồi đính
+# vào một GitHub Release để anh tải về cài thẳng lên điện thoại.
+#
+# Chạy khi: push tag v* (vd `git tag v0.1.0 && git push origin v0.1.0`).
+# Cũng chạy tay được: Actions -> "android-apk" -> Run workflow.
+#
+# Vì sao không build trên máy anh: `flutter build apk` cần JDK 17 + Android
+# cmdline-tools (chưa cài), tổng ~2 GB tải về. Máy CI của Ubuntu trên GitHub có
+# sẵn nên đỡ phải cài gì.
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch: {}
+
+permissions:
+  # cần contents: write vì step cuối tạo Release và upload file bằng `gh`
+  contents: write
+
+jobs:
+  apk:
+    name: flutter build apk (release, split-per-abi)
+    runs-on: ubuntu-latest
+    env:
+      # khớp bản đang dùng ở máy anh (flutter --version). Đổi số này khi nâng
+      # Flutter local thì nhớ build lại để hai bên cùng hành vi.
+      FLUTTER_VERSION: "3.38.3"
+      FLUTTER_DIR: ${{ github.workspace }}/flutter-sdk
+
+    steps:
+      - name: Lấy mã nguồn
+        uses: actions/checkout@v4
+
+      - name: Cài JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Cài Flutter (tarball chính chủ, không dùng action bên thứ ba)
+        run: |
+          set -euo pipefail
+          URL="https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_${FLUTTER_VERSION}-stable.tar.xz"
+          echo "Tải Flutter: $URL"
+          curl -fsSL --retry 3 -o /tmp/flutter.tar.xz "$URL"
+          mkdir -p "$FLUTTER_DIR"
+          tar -xJf /tmp/flutter.tar.xz -C "$FLUTTER_DIR" --strip-components=1
+          # Flutter gọi git để lấy version SDK; git từ chối repo không do đúng
+          # user sở hữu ("dubious ownership") nên phải khai báo nó là an toàn.
+          git config --global --add safe.directory "$FLUTTER_DIR"
+          echo "$FLUTTER_DIR/bin" >> "$GITHUB_PATH"
+          flutter config --no-analytics > /dev/null 2>&1 || true
+          flutter --version
+
+      - name: pub get + phân tích mã
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter analyze --no-pub
+
+      - name: Replay fixture oracle + test widget
+        working-directory: app
+        # continue-on-error: mục tiêu của workflow là chiếc APK để anh test; một
+        # test đỏ phải báo cho sửa chứ không được chặn file build.
+        continue-on-error: true
+        run: flutter test --no-pub
+
+      - name: Build APK release, tách theo ABI
+        working-directory: app
+        run: |
+          flutter build apk --release --split-per-abi
+          echo "--- APK đã build ---"
+          ls -lh build/outputs/apk/release/
+
+      - name: Lưu artifact (mặc định workflow không cho tải APK nếu không có Release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: vocal-vision-apk
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Tạo Release và đính APK
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE/app/build/outputs/apk/release"
+          gh release create "$GITHUB_REF_NAME" \
+            --title "VocalVision $GITHUB_REF_NAME (APK cài thử trên điện thoại)" \
+            --notes-file "$GITHUB_WORKSPACE/docs/RELEASE_ANDROID.md" \
+            app-arm64-v8a-release.apk \
+            app-armeabi-v7a-release.apk \
+            app-x86_64-release.apk
+          echo "Release: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$GITHUB_REF_NAME"

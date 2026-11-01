@@ -6,7 +6,7 @@ import pytest
 from app.alerting.phrasing import (CLEAR_VI, DISCLAIMER_VI, DISCLAIMER_EN, Subject,
                                    alert_text, budget_of, clear_text, limit_for, summarize,
                                    within_budget)
-from app.vision.classes import get_spec_by_key
+from app.vision.classes import MotionGroup, enabled_specs, get_spec_by_key
 from app.vision.geometry import Band, Zone
 from app.vision.risk import Tier
 
@@ -126,3 +126,68 @@ def test_summarize_counts_match_item_number():
 def test_unknown_language_falls_back_to_vietnamese():
     t = alert_text(subj(PERSON), "fr")
     assert "phía trước" in t
+
+
+# ------------------------------------------------------------------ bất biến câu nói
+# Máy duyệt toàn bộ không gian câu thay vì vài ví dụ hand-picked: bug cắt chữ
+# (_trim ăn mất "nhanh" trong "đang tới rất nhanh") chỉ lộ ra ở tổ hợp hiếm.
+_ENDINGS_VI = ("rất nhanh", "đang tới", "rất gần", "hai bước", "phía xa",
+               "phía trước", "bên trái", "bên phải")
+_ENDINGS_EN = ("fast", "approaching", "close", "away", "ahead", "left", "right")
+_ZONE_VI = ("phía trước", "bên trái", "bên phải")
+_ZONE_EN = ("ahead", "on your left", "on your right")
+_BAND_VI = ("rất gần", "cách hai bước", "phía xa")
+_BAND_EN = ("very close", "two steps away", "far ahead")
+
+
+def _every_combo():
+    """Mọi lớp được cảnh báo × mức × hướng × dải × chuyển động × trên cao."""
+    for spec in enabled_specs():
+        for tier in (Tier.INFO, Tier.WARNING, Tier.CRITICAL):
+            for zone in Zone:
+                for band in (Band.NEAR, Band.MID, Band.FAR):
+                    for closing in (False, True):
+                        for overhead in (False, True):
+                            meters = {Band.NEAR: 1.0, Band.MID: 2.2, Band.FAR: 5.0}[band]
+                            yield Subject(spec.key, spec.vi, spec.en, zone, band, tier,
+                                          meters, closing, overhead, spec.low_obstacle)
+
+
+@pytest.mark.parametrize("lang", ["vi", "en"])
+def test_no_sentence_is_cut_or_overlong(lang):
+    endings = _ENDINGS_EN if lang == "en" else _ENDINGS_VI
+    zones = _ZONE_EN if lang == "en" else _ZONE_VI
+    bands = _BAND_EN if lang == "en" else _BAND_VI
+    n = 0
+    for s in _every_combo():
+        t = alert_text(s, lang)
+        n += 1
+        assert t.endswith("."), t
+        assert within_budget(t, lang), f"{lang}: {t}"
+        assert any(z in t for z in zones), f"mất hướng: {t}"
+        # câu phải kết thúc bằng một cụm trọn nghĩa, không phải chữ bị cắt giữa chừng
+        assert any(t.rstrip(".").endswith(e) for e in endings), f"cụt hơi: {t}"
+        if s.tier is Tier.CRITICAL:
+            assert t.startswith(("Dừng lại.", "Stop.")), t
+        if s.overhead:
+            assert ("Overhead" if lang == "en" else "trên cao") in t, t
+        if s.tier is Tier.INFO:
+            assert not any(b in t for b in bands), f"INFO không được nói khoảng cách: {t}"
+    assert n > 800, "không gian câu quá nhỏ, tổ hợp duyệt bị thiếu"
+
+
+def test_vietnamese_sentences_never_leak_english_class_names():
+    """Câu tiếng Việt chỉ được dùng tên tiếng Việt của lớp đang bật.
+
+    Bug cũ: id 26 (handbag -> "túi xách") và id 62 (lớp IGNORE, tên "handbag")
+    trùng key, nên lọc theo key nhặt luôn lớp IGNORE vào câu tiếng Việt.
+    Kiểm ở tầng registry vì "tivi"/"laptop" là từ mượn ASCII hợp lệ.
+    """
+    loanwords = {"tivi", "laptop", "con voi", "va li"}
+    bad = [s.key for s in enabled_specs() if s.vi.isascii() and s.vi not in loanwords]
+    assert not bad, f"lớp không có tên tiếng Việt: {bad}"
+    assert all(s.group is not MotionGroup.IGNORE for s in enabled_specs())
+    t = alert_text(Subject("handbag", "túi xách", "handbag", Zone.CENTER,
+                           Band.MID, Tier.WARNING, 2.0), "vi").lower()
+    assert "túi xách" in t and "handbag" not in t, t
+

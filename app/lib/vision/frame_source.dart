@@ -1,0 +1,238 @@
+/// Nguồn khung hình: camera trên điện thoại, ảnh phát lại trên máy tính.
+///
+/// Tách thành interface vì Windows desktop **không** có plugin `camera`: muốn
+/// verify end-to-end trên PC (không cần Android SDK) thì pipeline ăn ảnh mẫu,
+/// còn khi có điện thoại thì ăn CameraX. Logic phía sau (tensor -> YOLO ->
+/// AlertEngine -> TTS) dùng chung một đường, không phân nhánh trong thuật toán.
+library;
+
+import 'dart:async';
+import 'dart:ui' as ui;
+
+import 'package:camera/camera.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:permission_handler/permission_handler.dart';
+
+import 'preprocess.dart';
+
+/// Một nguồn khung hình đang chạy.
+abstract class FrameSource {
+  /// Mô tả ngắn để UI và nhật ký hiển thị.
+  String get label;
+
+  /// Phát khung về `onFrame`; gọi `start` nhiều lần là lỗi dùng.
+  Future<void> start(void Function(RawFrame frame) onFrame);
+
+  /// Dừng nhận khung nhưng giữ phiên để có thể `start` lại.
+  Future<void> stop();
+
+  Future<void> dispose();
+}
+
+/// Giải mã một ảnh (JPEG/PNG) thành `RawFrame` RGBA.
+///
+/// Chạy trên luồng giao diện vì `dart:ui` không dùng được trong isolate phụ.
+/// Chỉ dành cho chế độ phát lại (phát triển/kiểm tra trên PC), không phải
+/// đường camera thật.
+Future<RawFrame> decodeImageToFrame(Uint8List bytes, {int? tMs}) async {
+  final codec = await ui.instantiateImageCodec(bytes);
+  final frame = await codec.getNextFrame();
+  final image = frame.image;
+  final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+  image.dispose();
+  codec.dispose();
+  if (data == null) throw StateError('giải mã ảnh thất bại');
+  return RawFrame(
+    pixels: data.buffer.asUint8List(),
+    width: image.width,
+    height: image.height,
+    format: FrameFormat.rgba8888,
+    tMs: tMs ?? DateTime.now().millisecondsSinceEpoch,
+  );
+}
+
+/// Phát lại một loạt ảnh, quay vòng. Dùng trên desktop và trong test.
+class ReplayFrameSource implements FrameSource {
+  ReplayFrameSource(this.assetKeys, {this.interval = const Duration(milliseconds: 400)});
+
+  /// Ảnh đóng gói trong app (khai báo ở pubspec).
+  final List<String> assetKeys;
+  final Duration interval;
+
+  final List<Uint8List> _blobs = [];
+  bool _running = false;
+  int _cursor = 0;
+  Timer? _timer;
+
+  @override
+  String get label => 'phát lại ${assetKeys.length} ảnh';
+
+  @override
+  Future<void> start(void Function(RawFrame frame) onFrame) async {
+    if (_running) return;
+    if (_blobs.isEmpty) {
+      for (final key in assetKeys) {
+        try {
+          final data = await rootBundle.load(key);
+          _blobs.add(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
+        } catch (e) {
+          throw StateError('thiếu ảnh mẫu $key ($e)');
+        }
+      }
+      if (_blobs.isEmpty) throw StateError('danh sách ảnh phát lại rỗng');
+    }
+    _running = true;
+    var busy = false;
+    _timer = Timer.periodic(interval, (_) async {
+      if (!_running || busy) return;
+      busy = true;
+      try {
+        final blob = _blobs[_cursor % _blobs.length];
+        _cursor++;
+        onFrame(await decodeImageToFrame(blob));
+      } catch (e) {
+        debugPrint('ReplayFrameSource: $e');
+      } finally {
+        busy = false;
+      }
+    });
+  }
+
+  @override
+  Future<void> stop() async {
+    _running = false;
+    _timer?.cancel();
+    _timer = null;
+  }
+
+  @override
+  Future<void> dispose() => stop();
+}
+
+/// Camera sau của điện thoại, ra NV21 rồi xoay về hướng cầm máy.
+class CameraFrameSource implements FrameSource {
+  CameraFrameSource({this.preset = ResolutionPreset.medium, this.targetFps = 15});
+
+  final ResolutionPreset preset;
+  final int targetFps;
+
+  CameraController? _controller;
+  bool _running = false;
+  int _rotation = 0;
+  String _label = 'camera';
+
+  @override
+  String get label => _label;
+
+  /// Xin quyền rồi mở camera. Ném `StateError` có mô tả để UI đọc ra lời,
+  /// người dùng không nhìn thấy thông báo on-screen thì phải được nghe.
+  @override
+  Future<void> start(void Function(RawFrame frame) onFrame) async {
+    if (_running) return;
+    if (!await Permission.camera.request().isGranted) {
+      throw StateError('chưa được cấp quyền camera');
+    }
+    final cameras = await availableCameras();
+    if (cameras.isEmpty) throw StateError('máy không có camera nào');
+    final back = cameras.firstWhere(
+      (c) => c.lensDirection == CameraLensDirection.back,
+      orElse: () => cameras.first,
+    );
+    final controller = CameraController(
+      back,
+      preset,
+      enableAudio: false,
+      fps: targetFps,
+      imageFormatGroup: ImageFormatGroup.nv21,
+    );
+    await controller.initialize();
+    _controller = controller;
+    // App khóa chiều dọc: ảnh phải xoay thêm đúng sensorOrientation để đứng.
+    _rotation = ((back.sensorOrientation / 90).round() * 90) % 360;
+    _label = 'camera ${back.name} ${controller.value.previewSize ?? ''}'.trim();
+
+    await controller.startImageStream((CameraImage image) {
+      if (!_running) return;
+      final frame = nv21Frame(image, rotation: _rotation);
+      if (frame != null) onFrame(frame);
+    });
+    _running = true;
+  }
+
+  @override
+  Future<void> stop() async {
+    _running = false;
+    final controller = _controller;
+    if (controller == null) return;
+    try {
+      await controller.stopImageStream();
+    } catch (_) {
+      // stream có thể đã đóng trước đó (app bị nền hóa)
+    }
+  }
+
+  @override
+  Future<void> dispose() async {
+    await stop();
+    final controller = _controller;
+    _controller = null;
+    await controller?.dispose();
+  }
+}
+
+/// Đệm NV21 kế tiếp: Y rồi VU xen kẽ. Hai thành phần đầu của một điểm ảnh màu
+/// thuộc hai ô chẵn, nên width/height phải chẵn - CameraX luôn trả như vậy.
+RawFrame? nv21Frame(CameraImage image, {int rotation = 0, int? tMs}) {
+  final width = image.width;
+  final height = image.height;
+  final yBytes = width * height;
+  final cBytes = (width >> 1) * (height >> 1) * 2;
+  final out = Uint8List(yBytes + cBytes);
+  final planes = image.planes;
+  if (planes.isEmpty) return null;
+
+  // thân NV21: một plane duy nhất
+  if (planes.length == 1) {
+    final src = planes.first.bytes;
+    final row = planes.first.bytesPerRow == 0 ? width : planes.first.bytesPerRow;
+    if (row == width && src.length >= out.length) {
+      out.setRange(0, out.length, src);
+    } else {
+      // có padding cuối dòng: chép từng hàng, phần màu theo nửa hàng
+      for (var y = 0; y < height; y++) {
+        out.setRange(y * width, y * width + width, src.sublist(y * row, y * row + width));
+      }
+      final chromaRows = height >> 1;
+      for (var y = 0; y < chromaRows; y++) {
+        final at = yBytes + y * width;
+        out.setRange(at, at + width, src.sublist(row * height + y * row, row * height + y * row + width));
+      }
+    }
+  } else {
+    // YUV420 ba plane -> đan VU thành NV21
+    final y = planes[0], u = planes[1], v = planes[2];
+    final rowY = y.bytesPerRow == 0 ? width : y.bytesPerRow;
+    for (var i = 0; i < height; i++) {
+      out.setRange(i * width, i * width + width, y.bytes.sublist(i * rowY, i * rowY + width));
+    }
+    final rowU = u.bytesPerRow == 0 ? (width >> 1) : u.bytesPerRow;
+    final rowV = v.bytesPerRow == 0 ? (width >> 1) : v.bytesPerRow;
+    var at = yBytes;
+    for (var i = 0; i < (height >> 1); i++) {
+      for (var j = 0; j < (width >> 1); j++) {
+        out[at++] = v.bytes[i * rowV + j];
+        out[at++] = u.bytes[i * rowU + j];
+      }
+    }
+  }
+
+  return RawFrame(
+    pixels: out,
+    width: width,
+    height: height,
+    format: FrameFormat.nv21,
+    rotation: rotation,
+    tMs: tMs ?? DateTime.now().millisecondsSinceEpoch,
+  );
+}

@@ -1,14 +1,15 @@
-# 🛡️ ObjectGuard
+# 🛡️ VocalVision
 
-**Ứng dụng di động cảnh báo vật cản bằng giọng nói cho người khiếm thị**
-YOLOv8 phát hiện đối tượng · FastAPI suy luận trên máy tính · Expo Go đọc cảnh báo.
+**Ứng dụng điện thoại cảnh báo vật cản bằng giọng nói cho người khiếm thị — chạy hoàn toàn trên máy.**
+YOLOv8 nhìn chướng ngại vật · Piper đọc cảnh báo tiếng Việt · **không backend, không internet, không tài khoản.**
 
 | | |
 |---|---|
 | Đề bài | App hỗ trợ cảnh báo cho người khiếm thị (YOLO + Text-to-Speech) |
-| Stack | Expo SDK 51 (React Native/TypeScript) · Python FastAPI · Ultralytics YOLOv8n |
-| Tài liệu | [đặc tả kỹ thuật](docs/SPEC.md) · [tiến độ](docs/PROGRESS.md) |
-| Trạng thái | MVP code xong — 111 test xanh — chờ đo trên điện thoại thật |
+| Stack | Flutter 3.38 (Dart) · ONNX Runtime qua `flutter_onnxruntime` · `sherpa_onnx` + giọng Piper `vi_VN-vais1000-medium` |
+| Kiến trúc | Mọi thứ nhúng trong app: 2 model AI + toàn bộ thuật toán chạy trên thiết bị (ADR-08) |
+| Tài liệu | [đặc tả kỹ thuật](docs/SPEC.md) · [tiến độ](docs/PROGRESS.md) · [hướng dẫn cài APK](docs/RELEASE_ANDROID.md) |
+| Trạng thái | Build chạy được trên Windows desktop + APK release từ GitHub Actions · 17 test xanh · **chưa đo trên điện thoại thật** |
 
 > ⚠️ **Ứng dụng chỉ hỗ trợ nhận biết, KHÔNG đảm bảo an toàn.** Gậy trắng vẫn là công cụ chính.
 > App im lặng **không có nghĩa** đường trống.
@@ -17,55 +18,44 @@ YOLOv8 phát hiện đối tượng · FastAPI suy luận trên máy tính · Ex
 
 ## Chạy trong 3 phút
 
-Cần: Python 3.11+, Node 18+, một điện thoại Android có app **Expo Go**, và **cùng một mạng WiFi**.
+Cần: Flutter 3.38 (đã có ở `D:\flutter`), Windows có Visual Studio Build Tools **hoặc** Android SDK + JDK 17.
 
-**Cửa sổ 1 — máy chủ suy luận (chạy trên laptop):**
 ```powershell
-cd backend
-python -m pip install -r requirements.txt
-python run.py
-```
-Lần đầu tự tải `yolov8n.pt` (~6 MB). Console sẽ in ra địa chỉ cần dùng:
-```
-==== ObjectGuard API ===============================
-  Docs   : http://127.0.0.1:8000/docs
-  Health : http://127.0.0.1:8000/health
-  Điền vào app (Cài đặt -> Máy chủ), điện thoại phải cùng WiFi:
-    http://192.168.1.23:8000
-  Lưu ý: Expo Go trên Android KHÔNG gọi được localhost của PC.
-====================================================
+cd app
+flutter pub get
+flutter run -d windows      # bản desktop: không có camera nên app dùng ảnh mẫu
 ```
 
-**Cửa sổ 2 — app trên điện thoại:**
+Desktop không có plugin camera, nên mặc định app chạy **chế độ phát lại** (2 ảnh mẫu
+`bus.jpg`, `zidane.jpg`) — vẫn đi qua đúng pipeline thuật toán: tensor → YOLO → chấm rủi ro
+→ AlertEngine → Piper → loa. Trên điện thoại thì camera thật được dùng tự động.
+
 ```powershell
-cd mobile
-npm install
-npx expo start
+flutter run -d android                  # cắm điện thoại qua USB
+flutter build apk --release --split-per-abi
 ```
-Quét QR bằng Expo Go → trong app vào **Cài đặt → Máy chủ**, dán `http://192.168.1.23:8000`
-→ **Lưu địa chỉ** → **Kiểm tra máy chủ** (app đọc to kết quả) → về **Home** → **BẮT ĐẦU BẢO VỆ**.
 
-Cầm máy ngang ngực, camera hướng về phía trước. Đứng cách một người ~2 m, app sẽ đọc:
-
-> 🔊 *"Cẩn thận. Người phía trước, cách hai bước."*
-
-Không có điện thoại? Chạy `python tools\demo_client.py` để xem toàn bộ luồng cảnh báo trên máy tính — xem mục **Kiểm chứng nhanh**.
+Muốn có APK mà máy chưa có JDK 17 + Android cmdline-tools: push tag `v*` lên GitHub,
+Actions build và đính vào Release (xem `.github/workflows/android-apk.yml`).
 
 ---
 
-## Nó hoạt động thế nào
+## Luồng xử lý (tất cả trong một tiến trình trên máy)
 
 ```
-Điện thoại (Expo Go)                      Máy tính (FastAPI)
-Camera ──JPEG 640px──▶ HTTP/LAN ──▶ YOLOv8n + tracking
-   ▲                                        │  ước lượng khoảng cách (hình học 1 camera)
-   │  câu nói ≤12 âm tiết                   │  chấm điểm rủi ro → INFO / WARNING / CRITICAL
-   └── expo-speech ◀── AlertEngine ◀────────┘  (debounce, cooldown, ngân sách lời nói)
-       + earcon + rung
+Camera/CameraX ──YUV──▶ isolate tiền xử lý ──▶ tensor 1x3x640x640 (letterbox)
+                                                      │ ONNX Runtime CPU, 8,4 triệu tham số
+                                                      ▼
+                       geometry (dải khoảng cách + vùng trái/giữa/phải)
+                                                      │ risk 5 thành phần + TTC
+                                                      ▼
+AlertEngine (debounce · cooldown 8/5/2 s · ngân sách 1,5 s giữa 2 câu · CRITICAL chen ngang)
+                                                      │ câu ≤12 âm tiết, thang rút thông tin
+                                                      ▼
+   Piper VITS (sherpa-onnx, espeak-ng phonemize) ──▶ PCM 22,05 kHz ──▶ loa + rung
 ```
 
-**Server là bộ não** — quyết định *im lặng hay lên tiếng* và nói câu nào.
-**App là thiết bị đầu cuối** — nhịp gửi ảnh 500 ms, hàng đợi đọc, UI cho người không nhìn.
+Không có một dòng network nào ở runtime. Ảnh không rời khỏi RAM của app.
 
 Ba ràng buộc định hình toàn bộ thiết kế (chi tiết trong [SPEC §1.2](docs/SPEC.md)):
 1. Tai người nghe **một câu một lúc** → phải chọn lọc, có cooldown, không "thấy gì đọc nấy".
@@ -75,24 +65,44 @@ Ba ràng buộc định hình toàn bộ thiết kế (chi tiết trong [SPEC §
 
 ---
 
-## Kiểm chứng nhanh trên máy anh
+## Kiểm chứng trên máy này
 
 ```powershell
-# Test tự động
-cd backend; python -m pytest                        # 108 test nhanh, ~2 s, không cần torch
-cd backend; python -m pytest -m slow -o addopts=""  # 3 test chạy YOLO thật
-
-# End-to-end (cần `python run.py` chạy ở cửa sổ khác)
-cd backend; python tools\demo_client.py             # mở phiên, gửi ảnh, in câu sẽ đọc
-
-# Đo độ trễ
-cd backend; python tools\bench_latency.py --frames 60
-
-# Kiểm tra app
-cd mobile;  npx tsc --noEmit
+cd app
+flutter analyze --no-pub    # No issues found!
+flutter test                # 17 test: 12 thuật toán + 5 UI, ~2 s
+flutter build windows --debug
+flutter run -d windows --dart-define=SELFTEST=1   # tự kiểm end-to-end, in PASS/FAIL từng bước
 ```
 
-Số đã đo trên máy này (CPU): **p50 56,5 ms / p95 130 ms** mỗi khung, round-trip **50–102 ms**.
+`flutter test` replay **fixture của oracle Python** (`app/test/fixtures/`): 81 lớp vật,
+1200 ca geometry, 1200 ca risk, **10 584 câu nói**, 8 kịch bản quay camera — Dart phải khớp
+từng con số và từng chuỗi. Oracle đã được gỡ khỏi cây làm việc khi chuyển sang Flutter;
+toàn bộ mã Python vẫn nằm trong lịch sử git dưới tag `oracle-last`.
+
+Số đã đo trên Windows (CPU, ảnh mẫu 640×640): suy luận ~110–190 ms/khung, Piper TTS
+RTF 0,12–0,17 (câu 2 s audio tổng hợp trong ~250 ms).
+
+---
+
+## Cấu trúc thư mục
+
+```
+app/                    toàn bộ ứng dụng Flutter
+  lib/engine/           class_spec · geometry · risk · alert_engine · phrasing · settings
+                        (thuật toán, thuần Dart, không phụ thuộc Flutter)
+  lib/vision/           detector (ONNX) · postprocess (decode+NMS) · preprocess · frame_source
+  lib/tts/              speech_service · speech_worker (isolate sherpa) · tts_assets · wav
+  lib/app/              guard_controller (điều phối) · settings_store · self_check
+  lib/ui/               screens (consent/home/help) · guard_screen · settings_screen · kit · copy
+  assets/models/        yolov8n.onnx (12 MB)
+  assets/tts/           vi_VN-vais1000-medium.onnx (60 MB) + espeak-ng-data (bản cắt cho tiếng Việt)
+  assets/samples/       ảnh mẫu cho chế độ phát lại
+  tool/stage_app_assets.py  sinh/ vá metadata asset (chỉ cần khi đổi model)
+docs/                   SPEC.md · PROGRESS.md · RELEASE_ANDROID.md · demo_output.txt · flutter_doctor.txt
+```
+
+Model và giọng nói **đã commit trong repo** nên clone về là build được ngay, không tải gì từ mạng.
 
 ---
 
@@ -100,62 +110,24 @@ Số đã đo trên máy này (CPU): **p50 56,5 ms / p95 130 ms** mỗi khung, r
 
 - **20+ lớp có nguy cơ** (người, xe máy, ô tô, xe đạp, chó, cột, ghế, hàng rào, cây chậu…),
   80 lớp COCO ánh xạ sang tên tiếng Việt + chiều cao vật lý + trọng số nguy hiểm + ngưỡng tin cậy riêng.
-- **3 mức cảnh báo** — INFO / WARNING / CRITICAL — mỗi mức có câu, âm báo (earcon) và rung khác nhau.
+- **3 mức cảnh báo** INFO / WARNING / CRITICAL — khác nhau ở câu nói, màu, và kiểu rung.
 - **Chống báo lặp**: debounce theo từng vật đang theo dõi, cooldown theo mức, nghỉ ≥1,5 s giữa hai câu.
-- **Nút "Quanh tôi có gì?"** — hỏi chủ động, luôn trả một câu tóm tắt tối đa 3 vật.
-- **Hiệu chuẩn tiêu cự** bằng cách đứng cách một người thật đúng khoảng cách đã biết.
-- **Giao diện tiếp cận**: nút ≥64 dp, tương phản ≥7:1, phân biệt mức bằng *màu + ký tự + lời*,
-  TalkBack-friendly, điều khiển được hoàn toàn bằng giọng đọc.
-- **Riêng tư**: ảnh chỉ đi qua RAM rồi bỏ; SQLite chỉ ghi số liệu thống kê; không internet, không telemetry.
-- Bật/tắt từng lớp vật, đổi ngôn ngữ vi/en, đổi độ nhạy và lượng thông tin đọc.
-
----
-
-## Cấu trúc thư mục
-
-```
-backend/            Python FastAPI — bộ não
-  app/vision/       classes · geometry · risk · detector   (nhìn + đo + chấm rủi ro)
-  app/alerting/     engine · phrasing                      (chọn câu, chống lặp)
-  app/session/      settings, cooldown, phiên
-  app/api/v1.py     12 route
-  tools/            bench_latency · demo_client · gen_earcons
-  tests/            111 test
-mobile/             Expo Go — thiết bị đầu cuối
-  src/engine/       guardController (vòng lặp 500 ms) · frameSource (camera)
-  src/services/     api · speech (hàng đợi TTS) · earcon · haptics · storage
-  src/screens/      Consent · Home · Guard · Settings · Help
-  assets/sounds/    8 WAV sinh bằng Python stdlib
-docs/               SPEC.md · PROGRESS.md · demo_output.txt
-```
-
----
-
-## Tùy chọn khi chạy
-
-Tạo `backend/.env` từ `backend/.env.example` (mọi thứ đều có mặc định hợp lý). Hay dùng:
-
-| Biến | Mặc định | Ý nghĩa |
-|---|---|---|
-| `GUARD_DETECTOR` | `auto` | `stub` = chạy không cần YOLO (test luồng app, CI) |
-| `GUARD_IMGSZ` | `640` | 416 nhanh gấp 2 nhưng **mất ~1/3 số vật** — xem ADR-07 |
-| `GUARD_DEVICE` | `auto` | `cuda` nếu máy có GPU |
-| `GUARD_MIN_INTERVAL_MS` | `1500` | ngân sách lời nói: số ms tối thiểu giữa 2 câu |
-| `GUARD_MAX_SESSIONS` | `8` | số điện thoại kết nối cùng lúc |
-
-```powershell
-cd backend; python run.py --stub    # server giả lập: app vẫn chạy trọn luồng, không cần YOLO
-```
+- **Chạm màn hình = "quanh tôi có gì?"** — luôn trả một câu tóm tắt tối đa 3 vật.
+- **Định kỳ tự mô tả** (tắt/mỗi 10/20/30 s) cho lúc đứng yên.
+- **Giao diện tiếp cận**: nút ≥96 dp, tương phản ≥7:1, phân biệt mức bằng *màu + ký tự + lời*,
+  nhãn Semantics cho TalkBack, màn hình đọc được bằng một chạm.
+- **Cài đặt đổi được**: ngôn ngữ vi/en, lượng thông tin, độ nhạy, tốc độ đọc, mute, từng lớp vật.
+- **Riêng tư**: không internet, không telemetry, không tài khoản; chỉ lưu cấu hình trên máy.
 
 ---
 
 ## Giới hạn đã biết (nói thẳng)
 
-- **Mất WiFi = mất cảnh báo.** App có đọc to khi rớt mạng, nhưng khoảng trống đó vẫn nguy hiểm.
-- Kém hiệu quả ban đêm / ngược sáng / kính trong suốt.
-- Không phát hiện vật thấp < 20 cm (bậc thang, dây dưới chân) — phase 2.
-- Chưa nhận dạng chữ / biển báo giao thông — phase 2.
-- **Chưa đo trên điện thoại thật** — xem [PROGRESS §3](docs/PROGRESS.md).
+- **Chưa chạy trên điện thoại thật** — đây là việc cần anh nghiệm thu (độ trễ cảm nhận, nhiệt, pin).
+- Kém hiệu quả ban đêm / ngược sáng / kính cường lực trong suốt / vật thấp < 20 cm (bậc thang, dây).
+- Không nhận dạng chữ / biển báo giao thông — phase 2.
+- ONNX Runtime chạy CPU; chưa bật GPU NNAPI/XNNPACK tuning.
+- App tự thức màn hình khi canh (wakelock) nên **tốn pin**; chưa đo con số cụ thể.
 
 ---
 
@@ -163,8 +135,8 @@ cd backend; python run.py --stub    # server giả lập: app vẫn chạy trọ
 
 | Phase | Nội dung |
 |---|---|
-| **P0** | ✅ MVP: YOLO server-LAN + app Expo Go, tiếng Việt, 3 mức cảnh báo |
-| **P1** | ⏳ Dò thực địa: độ trễ cảm nhận, nhiệt/pin 45 phút, tinh chỉnh ngưỡng |
-| **P2** | OCR biển báo, vật thấp, gậy thông minh qua BLE |
-| **P3** | YOLO on-device (TFLite/CoreML), TLS + pairing |
-| **P4** | Đánh giá lâm sàng với người khiếm thị thật |
+| P0 | ✅ Thuật toán + TTS on-device, UI tiếp cận, test khớp oracle |
+| **P1** | ⏳ **Dò thực địa trên điện thoại**: độ trễ, nhiệt/pin 45 phút, tinh chỉnh ngưỡng |
+| P2 | OCR biển báo, vật thấp, gậy thông minh qua BLE |
+| P3 | Tăng tốc suy luận (NNAPI/GPU), app bundle AAB để lên CH Play |
+| P4 | Đánh giá lâm sàng với người khiếm thị thật |

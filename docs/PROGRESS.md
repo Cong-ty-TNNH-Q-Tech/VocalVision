@@ -1,198 +1,169 @@
-# ObjectGuard — Tiến độ thực thi
+# VocalVision — Tiến độ thực thi
 
-> File này ghi **đã làm được gì + đã kiểm chứng tới đâu**, cập nhật sau mỗi lần làm.
-> Thiết kế & lý do nằm ở [`SPEC.md`](SPEC.md). Khi hai file mâu thuẫn, **code là sự thật**,
-> và file nào sai thì sửa file đó.
->
-> Cập nhật lần cuối: **v0.3 — backend + app xong, e2e xanh, chờ đo trên điện thoại thật.**
-
----
+> Cập nhật: **v0.4 — kiến trúc on-device (Flutter)**. Đặc tả thiết kế ở [SPEC.md](SPEC.md),
+> hướng dẫn cài bản thử ở [RELEASE_ANDROID.md](RELEASE_ANDROID.md).
 
 ## 1. Trạng thái tổng
 
-```
-Phân tích ─► Spec ─► Backend ─► Test ─► Đo latency ─► App Expo ─► E2E ─► [MÁY THẬT] ─► Demo
-   ✅         ✅      ✅        ✅       ✅           ✅        ✅      ⏳ ANH CẦN LÀM  ⏳
-```
-
-| Mã | Hạng mục | Trạng thái | Bằng chứng |
-|---|---|---|---|
-| t1 | Cấu trúc thư mục + weights `yolov8n.pt` | ✅ | `backend/models/yolov8n.pt` (6,3 MB) |
-| t2 | Core vision: detector / geometry / classes / risk | ✅ | 1.875 dòng `backend/app/`, 66 test unit |
-| t3 | Alert engine + câu cảnh báo vi/en | ✅ | 45 test (debounce, cooldown, ngân sách lời nói) |
-| t4 | Session, SQLite, FastAPI routes, `main.py` | ✅ | 22 test API qua `TestClient` |
-| t5 | Bộ test tự động | ✅ **111 pass** (108 nhanh + 3 YOLO thật) | `python -m pytest` |
-| t6 | Đo độ trễ thật | ✅ | p50 56,5 ms · p95 130 ms · RTT 50–102 ms |
-| t7 | App: config + services (speech/earcon/haptics) | ✅ | `npx tsc --noEmit` exit 0 |
-| t8 | App: vòng lặp bảo vệ + camera + UI tiếp cận | ✅ | 2.256 dòng TS/TSX, bundle 1,71 MB |
-| t9 | Earcon sinh bằng Python stdlib | ✅ | 8 file WAV, 83 KB, `tools/gen_earcons.py` |
-| t10 | Docs (`SPEC.md`, `PROGRESS.md`, `README.md`) | ✅ | 3 file, số liệu lấy từ lệnh chạy thật |
-| **t11** | **Chạy trên điện thoại Android thật** | ⏳ **chưa** | cần anh làm — xem §4 |
-| t12 | NF3/NF6 (độ trễ tai-cảm nhận, chạy 45 phút) | ⏳ chưa | phụ thuộc t11 |
-| t13 | Tinh chỉnh ngưỡng theo người dùng thật | ⏳ chưa | phụ thuộc t11 |
-
-**Kích thước code**: backend 1.875 dòng + 267 dòng tools + 729 dòng test · app 2.256 dòng TS/TSX.
-
----
-
-## 2. Đã kiểm chứng (lệnh chạy được, kết quả ở dưới)
-
-### 2.1 Test tự động — 111 pass
-```powershell
-cd backend
-python -m pytest                      # 108 passed, 3 deselected in ~2 s (không cần torch)
-python -m pytest -m slow -o addopts=""  # 3 passed  (YOLOv8n thật + tracking)
-```
-| File test | Số test | Phạm vi phủ |
+| Khối | Trạng thái | Ghi chú |
 |---|---|---|
-| `test_geometry.py` | 25 | tiêu cự fx/fy, dải khoảng cách, zone 3 vùng, vật trên cao, vật ra khỏi tầm |
-| `test_risk.py` | 16 | trọng số từng thành phần, ngưỡng tier, ghi đè TTC, vật động vs tĩnh |
-| `test_phrasing.py` | 23 | khuôn câu vi/en, ≤12 âm tiết, **cấm từ "an toàn"**, dấu chấm ngắt hơi |
-| `test_alert_engine.py` | 22 | debounce ≥2 khung, cooldown theo mức, escalation, heartbeat, nhịp nói ≥1,5 s |
-| `test_api.py` | 22 | mọi route + 400/404/413/429 + hết hạn phiên + multipart & base64 |
-| `test_yolo_smoke.py` | 3 | model thật nạp, có detection, tracking không crash |
+| Thuật toán (classes/geometry/risk/engine/phrasing) | ✅ xong, **đã port Dart** | khớp oracle Python từng con số + từng chuỗi |
+| Nhìn trên máy (ONNX Runtime + decode + NMS) | ✅ xong | `flutter_onnxruntime`, đã đối chiếu golden fixture |
+| TTS tiếng Việt on-device | ✅ xong | Piper `vi_VN-vais1000-medium` qua `sherpa_onnx` 1.13.8, RTF 0,12–0,17 |
+| UI tiếp cận (consent/home/canh/cài đặt/trợ giúp) | ✅ xong | nút ≥96 dp, Semantics, live region, chạm = hỏi |
+| Test tự động | ✅ 17/17 xanh | 12 thuật toán + 5 UI; `flutter analyze` sạch |
+| Chạy trên Windows desktop | ✅ build + launch được | tự kiểm end-to-end: xem §2.4 |
+| **APK cho điện thoại** | ⏳ **chờ CI build** | máy anh thiếu JDK 17 + Android cmdline-tools |
+| **Nghiệm thu trên điện thoại thật** | ❌ **chưa** | việc của anh — xem §4 |
 
-### 2.2 E2E thật (server YOLO + client giả lập app)
+Đã gỡ khỏi cây làm việc: `backend/` (FastAPI) và `mobile/` (Expo Go). Không còn đường nào
+chạy server: app tự chứa. Mã Python vẫn trong git dưới tag **`oracle-last`** (§5).
+
+## 2. Đã kiểm chứng (lệnh chạy được trên máy này)
+
+### 2.1 Test tự động — 17 pass
+
 ```powershell
-cd backend; python run.py            # cửa sổ 1
-cd backend; python tools\demo_client.py   # cửa sổ 2
-```
-Kết quả (`docs/demo_output.txt`, chạy trên máy anh):
-- `detector=yolo ready=True avg_infer=74 ms device=cpu`
-- payload 1 khung hình: **JPEG 69 KB → 93 KB base64**
-- RTT stable **50–80 ms** (frame đầu sau warm-up có thể 250 ms)
-- 5 object `người` ở 1,88–2,07 m → tier `warning`
-- 10 khung hình chỉ phát **2 câu** + 1 câu miễn trừ → debounce/cooldown/chống lặp **đúng thiết kế**
-- câu đọc ra: `Cẩn thận. Người bên trái, cách hai bước.`
-
-### 2.3 Độ trễ suy luận (`bench_latency.py`, 60 frame)
-| `imgsz` | p50 | p95 | max | số vật nhiều nhất |
-|---|---|---|---|---|
-| 640 (mặc định) | 56,5 ms | 130,1 ms | 245,5 ms | **6** |
-| 416 | 29,7 ms | 43,1 ms | 212,9 ms | 4 |
-
-➡ **Quyết định**: giữ 640. 416 nhanh gấp 1,9× nhưng **rớt 2/6 vật** — với app an toàn thì
-mất vật là lỗi nghiêm trọng, chậm 70 ms thì không (ADR-07 trong SPEC).
-
-### 2.4 App build
-```powershell
-cd mobile
-npx tsc --noEmit                        # EXIT=0, không lỗi kiểu
-npx expo export --platform android      # bundle Metro hợp lệ 1,71 MB
+cd app; flutter test
 ```
 
----
+| Test | Nội dung | Số liệu |
+|---|---|---|
+| `oracle_test.dart` | registry Dart khớp `classes.jsonl` | 81 lớp |
+| | geometry khớp Python | 1200 hộp random |
+| | risk khớp Python | 1200 tổ hợp |
+| | phrasing khớp **từng câu** vi + en | **10 584 câu** |
+| | AlertEngine replay kịch bản quay camera | 8 kịch bản |
+| | câu nói không bao giờ cắt chữ giữa chừng | bất biến trên mọi câu |
+| `detector_test.dart` | letterbox + decode tensor + NMS khớp golden | `golden_detector.json` |
+| `widget_test.dart` | consent lưu + về home; 4 nút lớn; nhãn Semantics cho TalkBack; `GuardScope` nhìn xuyên Navigator; cài đặt đổi là lưu | 5 test |
+
+```powershell
+cd app; flutter analyze --no-pub   # No issues found!
+```
+
+### 2.2 Tài sản đóng gói
+
+```powershell
+python app/tool/stage_app_assets.py
+```
+
+In ra: `yolo 12,9 MB / voice 63,2 MB / espeak 11 file / 2 ảnh mẫu / total 77,0 MB`.
+Toàn bộ đã commit trong `app/assets/` nên clone về build được ngay, **không tải gì từ mạng**.
+
+### 2.3 Build + chạy desktop
+
+```powershell
+cd app; flutter build windows --debug   # √ Built build\windows\x64\runner\Debug\vocal_vision.exe
+cd app; flutter run -d windows          # giao diện chạy được, dùng ảnh mẫu vì Windows không có camera
+```
+
+Số đo trên Windows (CPU): suy luận **110–190 ms/khung**, Piper tổng hợp câu 2 s audio
+trong **~250 ms** (RTF 0,12–0,17).
+
+### 2.4 Tự kiểm end-to-end (`SELFTEST`)
+
+```powershell
+cd app; flutter run -d windows --dart-define=SELFTEST=1
+```
+
+In PASS/FAIL cho 6 bước: nạp YOLO → nạp giọng Piper → mở nguồn khung → suy luận ≥8 khung
+→ sinh được cảnh báo → phát thành tiếng (`speech.spokenCount > 0`), rồi in danh sách vật
+đang theo dõi + nhật ký lời đã nói và `exit(0|1)`. Đây là cách chứng minh chuỗi
+*camera → tensor → YOLO → engine → Piper → loa* chạy trên **đúng asset đóng gói trong app**,
+chứ không chỉ trong test.
 
 ## 3. Chưa kiểm chứng — đọc kỹ mục này trước khi demo
 
-| # | Việc | Vì sao chưa | Rủi ro nếu bỏ qua |
-|---|---|---|---|
-| 1 | **Chạy thật trên điện thoại** | em không có máy trong phiên này | TTS Android/Expo Go có thể lỗi voice, audio mode, quyền camera |
-| 2 | **Độ trễ cảm nhận (NF3)** | cần bấm giờ từ lúc có vật → lúc nghe | nếu >1,5 s thì cảnh báo vô nghĩa với người đi bộ |
-| 3 | **Chạy liên tục 45 phút (NF6)** | cần máy thật | điện thoại nóng → tụt FPS → mất cảnh báo |
-| 4 | **Voice tiếng Việt trên máy cụ thể** | phụ thuộc TTS hãng | không có voice vi → phải chọn en hoặc cài Google TTS |
-| 5 | **Độ chính xác ước lượng khoảng cách** | cần người đứng đúng vị trí đo | dải sai → câu cảnh báo sai mức |
-| 6 | **TalkBack đọc trùng với TTS app** | cần bật TalkBack thật | loạn âm, người dùng không nghe được cảnh báo |
+1. **Mọi thứ trên Android.** CameraX, quyền camera, ONNX Runtime arm64, sherpa-onnx
+   `.so`, audioplayers, wakelock: mới chỉ xác minh bằng *đọc mã nguồn package + tài liệu*,
+   chưa lần nào chạy trên máy thật. Rủi ro cao nhất: hai gói cùng nạp `libonnxruntime.so`
+   (1.28.0 và 1.28.2) — em đã đặt `pickFirsts` trong `android/app/build.gradle.kts`, nhưng
+   chỉ điện thoại mới trả lời được.
+2. **Độ trễ cảm nhận + pin + nhiệt trên điện thoại** — KPI P1, cần số đo thật.
+3. **TalkBack thật** chưa bật trên máy nào; mới kiểm chứng nhãn Semantics bằng widget test.
+4. **Ánh xạ FPS** từ ảnh mẫu 640×480 sang camera thật (góc nhìn, độ rung) chưa nghiệm thu.
 
----
+## 4. Bước tiếp theo — phần của anh
 
-## 4. Bước tiếp theo — phần của anh (ước tính 15 phút)
+1. Đợi GitHub Actions build xong (xem §6), mở Release `v0.1.0`, tải
+   **`app-arm64-v8a-release.apk`** (~130 MB).
+2. Cài + mở app, bấm "Tôi hiểu", bấm **BẮT ĐẦU**, cấp quyền Camera.
+3. Làm 6 phép thử trong [RELEASE_ANDROID.md §3](RELEASE_ANDROID.md) — rồi báo em:
+   fps cảm nhận, câu nói có lặp không, máy nóng đến đâu sau 15 phút, và app **nói gì** khi lỗi.
 
-1. **Cùng WiFi**: điện thoại và máy tính phải cắm chung một mạng.
-2. **Chạy server** (cửa sổ PowerShell 1):
-   ```powershell
-   cd d:\STEM_1\backend
-   python run.py
-   ```
-   Dòng in ra có `http://192.168.x.x:8000` → **chép lại IP này**.
-3. **Chạy app**:
-   ```powershell
-   cd d:\STEM_1\mobile
-   npm install          # chỉ lần đầu
-   npx expo start
-   ```
-   Mở app **Expo Go** trên Android → quét QR.
-4. Trong app: **Cài đặt → Máy chủ** → dán `http://<IP>:8000` → **Kiểm tra máy chủ**
-   (app sẽ đọc "Máy chủ sẵn sàng…") → về **Home** → bấm **BẮT ĐẦU BẢO VỆ**.
-5. Cầm máy ngang ngực, camera hướng về phía trước, đứng cách một người ~2 m → phải nghe
-   `Cẩn thận. Người phía trước, cách hai bước.`
+## 5. Khôi phục oracle Python khi cần
 
-**Nếu lỗi**, gửi em 3 thứ: (a) app dừng ở bước nào, (b) log cửa sổ `run.py`,
-(c) ảnh chụp mục `debug` trong Cài đặt. Lỗi thường gặp đã liệt kê ở §6.
+```powershell
+cd d:\STEM_1
+git checkout oracle-last -- backend
+python -m pip install -r backend/requirements.txt
+cd backend; python tools/gen_flutter_fixtures.py   # sinh *.jsonl.gz
+python tools/export_onnx.py                        # sinh golden_detector.json + yolov8n.onnx
+```
 
-Sau khi chạy được, em làm tiếp:
-- [ ] Nút đo NF3: bấm "vật xuất hiện" → "bắt đầu đọc", in số ms.
-- [ ] Test 45 phút, ghi nhiệt/pin (`t12`).
-- [ ] Tinh chỉnh `min_interval_ms`, cooldown, ngưỡng tier theo phản hồi thật (`t13`).
-- [ ] (Tùy chọn) trang bị thêm: mode "đứng yên" giảm báo khi không di chuyển.
+Sau đó copy từ `backend/test_fixtures/` (hoặc đường script in ra) sang `app/test/fixtures/`.
+Chỉ cần làm khi **đổi thuật toán**; còn thì fixture đã commit nên `flutter test` chạy ngay.
 
----
+## 6. Build APK
 
-## 5. Nhật ký thay đổi
+**Cách đang dùng (không cần cài gì thêm):**
 
-### v0.3 — phiên này
-- **Sửa spec theo số đo thật**: NF1 đổi ngưỡng 120→200 ms (CPU) sau khi đo p95 = 130 ms;
-  ghi rõ lý do không hạ `imgsz` (ADR-07).
-- Sửa typo `dector.py` → `detector.py` trong SPEC §5.1.
-- **Thêm nút “Kiểm tra máy chủ” vào màn Cài đặt** (ngay cạnh ô nhập địa chỉ, kiểm tra cả URL
-  *chưa lưu*): trước đây nút này chỉ có ở Home nên người dùng nhập sai IP phải lưu rồi mới
-  biết lỗi. `run.py` cũng đổi nhãn hướng dẫn từ “Cấu hình -> Server URL” thành “Cài đặt -> Máy chủ”
-  cho khớp UI thật. `tsc --noEmit` vẫn exit 0.
-- README: sửa khối output mẫu của `run.py` theo đúng text in ra thật (trước đó bịa sai format).
-- Sinh lại `docs/demo_output.txt` bằng UTF-8 (tiếng Việt không còn lỗi font).
-- Thêm `docs/PROGRESS.md` (file này) + `README.md` ở gốc.
-- Xác minh lại toàn bộ: pytest 108 pass · `tsc --noEmit` exit 0 · e2e với YOLO thật xanh.
-- Phát hiện & ghi nhận: frame đầu sau warm-up RTT tới 250–270 ms (do lazily nạp ảnh mẫu) —
-  chấp nhận được vì app đã khởi tạo phiên trước khi vào màn Guard.
+```powershell
+cd d:\STEM_1
+git tag v0.1.0; git push origin v0.1.0    # đẩy workflow chạy build + tự tạo Release
+gh run list --workflow android-apk        # theo dõi
+```
 
-### v0.2
-- App Expo: `guardController` (vòng lặp 500 ms, không gửi chồng request, backoff 1→8 s,
-  nói to khi mất kết nối), `frameSource` (camera → JPEG 640 q0.45 base64), 5 màn hình
-  tiếp cận, `speech` (hàng đợi 3 câu, CRITICAL cắt ngang), `earcon`, `haptics`, `storage`.
-- `tools/gen_earcons.py` sinh 8 WAV bằng stdlib `wave` (ADR-04).
+**Cách tại chỗ** (cần JDK 17 + Android cmdline-tools, ~2 GB tải về — máy anh đang chỉ có
+Java 1.8 và SDK 36 chưa nhận license):
 
-### v0.1
-- Spec + kiến trúc; quyết định YOLO ở server LAN (ADR-01) và logic cảnh báo ở server (ADR-02).
-- Backend: `classes.py` (80 lớp COCO → 32 bật mặc định), `geometry.py` (hợp nhất height+ground,
-  thiên về dải gần khi mâu thuẫn), `risk.py` (5 thành phần + TTC override), `alerting/engine.py`
-  (debounce/hysteresis/ngân sách lời nói/heartbeat), `api/v1.py` (12 route), SQLite chỉ ghi số liệu.
-- 108 test nhanh không cần torch + StubDetector.
+```powershell
+cd app; flutter build apk --release --split-per-abi
+```
 
----
+## 7. Nhật ký thay đổi
 
-## 6. Lỗi thường gặp khi chạy máy thật
+### v0.4 — phiên này: chuyển hẳn sang Flutter, dọn repo, đóng gói APK
+- UI hoàn thiện: `guard_screen.dart` (overlay hộp theo mức + chạm để hỏi + `PopScope` dừng
+  canh), `settings_screen.dart` (ngôn ngữ/lượng thông tin/độ nhạy/tốc độ/định kỳ mô tả/
+  nguồn khung hình/từng lớp vật), `main.dart` dựng cây `MaterialApp.builder` đặt
+  `GuardScope` **bên trên Navigator** (route push không phải con của `home`; đổi `home`
+  sẽ đá người dùng về trang chủ).
+- `self_check.dart` thêm chế độ `SELFTEST` để nghiệm thu end-to-end không cần điện thoại.
+- 5 widget test tìm ra **lỗi thật**: `StatusChip` tràn hàng ở bề rộng 360 dp → `Flexible`.
+- Android: thêm quyền `CAMERA`/`VIBRATE`, nhãn app `VocalVision`, khoá portrait;
+  `pickFirsts` cho `libonnxruntime.so`; giữ `gradlew` + wrapper jar trong git (CI cần).
+- `.gitignore` viết lại cho Flutter. **Hai lỗi chết người đã bắt được khi dry-run**: rule
+  `tts/` ăn luôn `app/assets/tts/` (63 MB giọng nói sẽ không lên git → APK câm), và bản
+  backup repo cũ của Expo 97 MB định vào lịch sử git.
+- Gỡ `backend/` + `mobile/`; chuyển công cụ staging asset sang `app/tool/stage_app_assets.py`
+  (giữ nguyên cách vá metadata Piper — tri thức không có chỗ nào khác ghi lại).
+- `wakelock_plus` để màn hình không tắt khi đang canh; `permission_handler` hỏi camera.
+- `version: 0.1.0+1`, workflow `android-apk.yml`, `docs/RELEASE_ANDROID.md`, SPEC §13.
 
-| Triệu chứng | Nguyên nhân hay gặp | Cách xử |
+### v0.3
+Backend + Expo Go, 111 test Python, đo độ trễ 60 frame, e2e trên server thật.
+
+### v0.1–v0.2
+Phân tích bài toán, đặc tả, pipeline thị giác + AlertEngine + phrasing bằng Python.
+
+## 8. Lỗi thường gặp
+
+| Hiện tượng | Nguyên nhân đã biết | Cách xử lý |
 |---|---|---|
-| App báo "Không gọi được máy chủ" | đổi IP / tường lửa chặn / khác WiFi | chạy lại `run.py`, lấy IP mới; cho phép uvicorn qua tường lửa (Private) |
-| Camera không bật | chưa cấp quyền trong Expo Go | đặt lại quyền app Android → vào lại app |
-| Không có tiếng | volume media thấp / đang cắm tai nghe / TTS chưa có voice `vi` | bật âm lượng; Cài đặt → bật earcon; Cài đặt TTS mặc định của máy |
-| Đọc toàn câu tiếng Anh | voice Việt không khả dụng | app tự fallback — cài "Google TTS" trên máy |
-| Báo quá nhiều ở nơi đông | `sensitivity=high` + `verbosity=detailed` | Home → chỉnh nhanh: Độ nhạy Thấp, Lượng đọc Tối thiểu |
-| Im lặng hoàn toàn khi có người | sai `pitch/height` camera hoặc quá `MAX_RANGE_M` | Cài đặt → Hiệu chuẩn (§8.4 SPEC); bấm "Quanh tôi có gì?" để kiểm tra |
-| Máy nóng, FPS tụt | giữ máy + WiFi + camera liên tục | tăng `capturePeriodMs` lên 700 ms trong Cài đặt |
+| App im bặt ngay từ đầu | thiếu asset TTS trong bundle | `python app/tool/stage_app_assets.py` rồi build lại |
+| Lỗi `"Failed to set eSpeak-ng voice"` | metadata `voice` trong ONNX không phải `vi` | chạy lại script staging (schema 2) |
+| TTS không phonemize dấu tiếng Việt | `sherpa_onnx` ≥ 2.0 bỏ qua `vits-data-dir` | chốt 1.13.8 trong pubspec |
+| `flutter build apk` báo trùng `libonnxruntime.so` | sherpa + flutter_onnxruntime cùng gói | `packaging.jniLibs.pickFirsts` (đã cấu hình) |
+| Không mở được camera trên desktop | plugin `camera` không có bản Windows | app tự chuyển sang chế độ phát lại ảnh mẫu |
+| PowerShell báo exit 1 khi build Windows thành công | stderr "Nuget.exe not found" bị coi là lỗi | nhìn dòng `√ Built ...exe` là đủ |
+| Log tiếng Việt bị lỗi font | console không phải UTF-8 | `[Console]::OutputEncoding = UTF8` |
 
----
-
-## 7. Bản thư mục
+## 9. Bản thư mục
 
 ```
-backend/
-  app/
-    vision/    classes.py geometry.py risk.py detector.py     # mắt + hình học + rủi ro
-    alerting/  engine.py phrasing.py                          # quyết định nói câu nào
-    session/   models.py                                      # settings, cooldown, phiên
-    api/       v1.py deps.py                                  # 12 route
-    config.py db.py schemas.py state.py main.py
-  tools/       bench_latency.py demo_client.py gen_earcons.py
-  tests/       5 file, 111 test
-  run.py  requirements.txt  .env.example  pytest.ini
-mobile/
-  App.tsx                                   # điều hướng state (ADR-03)
-  src/engine/    guardController.ts frameSource.ts   # vòng lặp + camera
-  src/services/  api.ts speech.ts earcon.ts haptics.ts storage.ts permissions.ts
-  src/screens/   Consent Home Guard Settings Help
-  src/ui/        controls.tsx panels.tsx theme.ts     # size chạm ≥64dp, tương phản ≥7:1
-  src/types.ts  hooks/useGuard.ts  assets/sounds/*.wav
-docs/         SPEC.md  PROGRESS.md  demo_output.txt
+app/            26 file Dart + 77 MB asset — toàn bộ sản phẩm
+docs/           SPEC.md · PROGRESS.md · RELEASE_ANDROID.md · demo_output.txt · flutter_doctor.txt
+.github/        workflows/android-apk.yml
 ```

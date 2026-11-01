@@ -1,0 +1,316 @@
+/// Replay fixture sinh từ Python oracle và so sánh từng con số/chuỗi.
+///
+/// Chạy: flutter test test/oracle_test.dart
+///
+/// Fixture trong `test/fixtures/` là bản ghi vàng của oracle Python (81 lớp,
+/// 1200 ca geometry, 1200 ca risk, 10584 câu nói, 8 kịch bản engine). Oracle đã
+/// gỡ khỏi cây làm việc khi app chuyển sang chạy một mình trên FE; toàn bộ mã
+/// Python vẫn nằm trong lịch sử git dưới tag `oracle-last`. Cần sinh lại số liệu
+/// thì chạy từ thư mục `app/`:
+///     git checkout oracle-last -- ../backend
+///     python ../backend/tools/gen_flutter_fixtures.py
+library;
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:vocal_vision/engine/alert_engine.dart';
+import 'package:vocal_vision/engine/class_spec.dart';
+import 'package:vocal_vision/engine/classes_generated.dart';
+import 'package:vocal_vision/engine/detection.dart';
+import 'package:vocal_vision/engine/geometry.dart';
+import 'package:vocal_vision/engine/phrasing.dart';
+import 'package:vocal_vision/engine/risk.dart';
+import 'package:vocal_vision/engine/settings.dart';
+
+const double eps = 1e-9;
+
+List<Map<String, dynamic>> loadFixture(String name) {
+  final file = File('test/fixtures/$name.gz'); // name = 'classes.jsonl'
+  if (!file.existsSync()) {
+    throw StateError(
+      'thiếu fixture ${file.path} - các file này được commit cùng repo; nếu mất '
+      'thì khôi phục oracle bằng "git checkout oracle-last -- ../backend" rồi '
+      'chạy "python ../backend/tools/gen_flutter_fixtures.py"',
+    );
+  }
+  final text = utf8.decode(GZipCodec().decode(file.readAsBytesSync()));
+  return [
+    for (final line in text.split('\n'))
+      if (line.trim().isNotEmpty) jsonDecode(line) as Map<String, dynamic>,
+  ];
+}
+
+double _d(Object? v) => (v as num).toDouble();
+int _i(Object? v) => (v as num).toInt();
+
+/// So map theo từng khoá bên expected, trả về danh sách mô tả lệch.
+List<String> diffs(Map<String, Object?> actual, Map<String, dynamic> expected,
+    [String path = '']) {
+  final out = <String>[];
+  for (final entry in expected.entries) {
+    final key = entry.key;
+    final want = entry.value;
+    final base = path.isEmpty ? key : '$path.$key';
+    if (!actual.containsKey(key)) {
+      out.add('$base: thiếu khoá');
+      continue;
+    }
+    final got = actual[key];
+    if (want is Map<String, dynamic>) {
+      out.addAll(diffs((got as Map).cast<String, Object?>(), want, base));
+    } else if (want is List) {
+      final g = (got as List);
+      if (g.length != want.length) {
+        out.add('$base: độ dài ${g.length} != ${want.length}');
+        continue;
+      }
+      for (var i = 0; i < want.length; i++) {
+        final w = want[i];
+        if (w is Map<String, dynamic>) {
+          out.addAll(diffs((g[i] as Map).cast<String, Object?>(), w, '$base[$i]'));
+        } else if (w is num && g[i] is num) {
+          if ((g[i] as num) - w > eps || (g[i] as num) - w < -eps) {
+            out.add('$base[$i]: ${g[i]} != $w');
+          }
+        } else if (g[i] != w) {
+          out.add('$base[$i]: ${g[i]} != $w');
+        }
+      }
+    } else if (want is num && got is num) {
+      if (got - want > eps || got - want < -eps) {
+        out.add('$base: $got != $want');
+      }
+    } else if (got != want) {
+      out.add('$base: $got != $want');
+    }
+  }
+  return out;
+}
+
+void expectMatch(List<String> problems, Object? context) {
+  if (problems.isNotEmpty) {
+    fail('${problems.length} lệch tại $context:\n  '
+        '${problems.take(12).join('\n  ')}');
+  }
+}
+
+Box _box(List<dynamic> v) => Box(_d(v[0]), _d(v[1]), _d(v[2]), _d(v[3]));
+
+CameraModel _cam(Map<String, dynamic> c) => CameraModel(
+  hfovDeg: _d(c['hfov']),
+  pitchDeg: _d(c['pitch']),
+  heightM: _d(c['height_m']),
+  fPx: c['f_px'] == null ? null : _d(c['f_px']),
+  aspect: _d(c['aspect']),
+);
+
+void main() {
+  test('registry Dart khớp classes.jsonl của Python', () {
+    final rows = loadFixture('classes.jsonl');
+    expect(kClassRegistry.length, rows.length);
+    for (var i = 0; i < rows.length; i++) {
+      final r = rows[i];
+      final s = kClassRegistry[i];
+      expectMatch(
+        diffs({
+          'coco_id': s.cocoId,
+          'key': s.key,
+          'vi': s.vi,
+          'en': s.en,
+          'height_m': s.heightM,
+          'danger': s.danger,
+          'group': s.group.wire,
+          'min_conf': s.minConf,
+          'enabled': s.enabled,
+          'low_obstacle': s.lowObstacle,
+          'overhead': s.overhead,
+        }, r),
+        'lớp #${r['coco_id']} ${r['key']}',
+      );
+    }
+    // danh sách bật mặc định phải trùng thứ tự Python
+    expect(defaultEnabledKeys(),
+        (loadFixture('engine.jsonl').first['settings']['enabled_keys'] as List)
+            .cast<String>());
+  });
+
+  test('geometry Dart khớp oracle Python (1200 hộp random)', () {
+    for (final r in loadFixture('geometry.jsonl')) {
+      final spec = getSpec(_i(r['spec']['coco_id']));
+      final img = r['img'] as List;
+      final box = _box(r['box'] as List);
+      final cam = _cam(r['cam'] as Map<String, dynamic>);
+      final est = estimateDistance(box, spec, cam, _i(img[0]), _i(img[1]));
+      final e = r['expect'] as Map<String, dynamic>;
+      expectMatch(
+        diffs({
+          'meters': est.meters,
+          'band': est.band.name,
+          'method': est.method.name,
+          'confidence': est.confidence,
+          'zone': zoneOf(box, _i(img[0]), spec.danger).name,
+          'overhead': isOverhead(box, cam, _i(img[1])),
+        }, e),
+        '${spec.key} box=${r['box']}',
+      );
+    }
+  });
+
+  test('risk Dart khớp oracle Python (1200 tổ hợp)', () {
+    for (final r in loadFixture('risk.jsonl')) {
+      final input = RiskInput(
+        spec: getSpec(_i(r['spec']['coco_id'])),
+        band: Band.parse(r['band'] as String),
+        zone: Zone.parse(r['zone'] as String),
+        meters: _d(r['meters']),
+        closingSpeed: r['closing_speed'] == null ? null : _d(r['closing_speed']),
+        ageS: _d(r['age_s']),
+        group: MotionGroup.parse(r['group'] as String),
+        confidence: _d(r['confidence']),
+        overhead: r['overhead'] as bool,
+      );
+      final res = evaluate(input, sensitivity: r['sensitivity'] as String);
+      final e = r['expect'] as Map<String, dynamic>;
+      expectMatch(
+        diffs({
+          'tier': res.tier.name,
+          'risk': res.risk,
+          // fixture lưu ttc tròn 6 chữ số để tránh nhiễu bit cuối của phép chia
+          'ttc': res.ttc == null ? null : (res.ttc! * 1e6).roundToDouble() / 1e6,
+        }, e),
+        '${r['spec']['key']} ${r['band']}/${r['zone']} m=${r['meters']}',
+      );
+    }
+  });
+
+  test('phrasing Dart khớp từng câu với Python (10584 câu)', () {
+    var checked = 0;
+    final wrong = <String>[];
+    for (final r in loadFixture('phrasing.jsonl')) {
+      final s = Subject(
+        key: r['spec_key'] as String,
+        nameVi: r['name_vi'] as String,
+        nameEn: r['name_en'] as String,
+        zone: Zone.parse(r['zone'] as String),
+        band: Band.parse(r['band'] as String),
+        tier: Tier.parse(r['tier'] as String),
+        meters: _d(r['meters']),
+        closing: r['closing'] as bool,
+        overhead: r['overhead'] as bool,
+        low: r['low'] as bool,
+      );
+      final got = alertText(s, r['lang'] as String);
+      checked++;
+      if (got != r['expect']) {
+        wrong.add('${r['lang']} ${s.nameVi}/${s.zone.name}/${s.band.name}/'
+            '${s.tier.name} clos=${s.closing} ohead=${s.overhead} low=${s.low}\n'
+            '   Dart   : $got\n   Python : ${r['expect']}');
+      }
+    }
+    expect(checked, greaterThan(5000));
+    if (wrong.isNotEmpty) {
+      fail('${wrong.length}/$checked câu lệch. Ví dụ:\n${wrong.take(10).join('\n')}');
+    }
+  });
+
+  test('AlertEngine Dart replay 8 kịch bản quay camera', () {
+    for (final sc in loadFixture('engine.jsonl')) {
+      final name = sc['name'] as String;
+      final settingsJson = sc['settings'] as Map<String, dynamic>;
+      final camJson = settingsJson['camera'] as Map<String, dynamic>;
+      final settings = GuardSettings(
+        language: settingsJson['language'] as String,
+        verbosity: settingsJson['verbosity'] as String,
+        sensitivity: settingsJson['sensitivity'] as String,
+        enabledKeys: (settingsJson['enabled_keys'] as List).cast<String>(),
+        announceDisclaimer: settingsJson['announce_disclaimer'] as bool,
+        camera: CameraModel(
+          hfovDeg: _d(camJson['hfov']),
+          pitchDeg: _d(camJson['pitch']),
+          heightM: _d(camJson['height_m']),
+        ),
+      );
+      final img = sc['img'] as List;
+      final engine = AlertEngine(settings);
+      final frames = sc['frames'] as List;
+      final expected = sc['expect'] as List;
+      expect(frames.length, expected.length, reason: '$name: số khung');
+      for (var i = 0; i < frames.length; i++) {
+        final f = frames[i] as Map<String, dynamic>;
+        final dets = <RawDetection>[
+          for (final d in (f['dets'] as List))
+            RawDetection(
+              trackId: d['track_id'] == null ? null : _i(d['track_id']),
+              cocoId: _i(d['coco_id']),
+              conf: _d(d['conf']),
+              box: _box(d['box'] as List),
+            ),
+        ];
+        final res = engine.process(
+          dets,
+          _i(img[0]),
+          _i(img[1]),
+          tMs: _i(f['t_ms']),
+          describe: name == 'query_scene',
+        );
+        final exp = expected[i] as Map<String, dynamic>;
+        final actual = <String, Object?>{
+          't_ms': res.tMs,
+          'alerts': [for (final a in res.alerts) a.toJson()],
+          'objects': [for (final o in res.objects) o.toJson()],
+          'heartbeat': res.heartbeat,
+          'dropped': res.dropped,
+        };
+        expectMatch(diffs(actual, exp), '$name khung #${_i(f['t_ms'])}');
+      }
+    }
+  });
+
+  test('câu cảnh báo không bao giờ cắt chữ giữa chừng', () {
+    // bất biến an toàn: mọi câu kết thúc bằng một cụm trọn nghĩa
+    const endings = [
+      'rất nhanh', 'đang tới', 'rất gần', 'hai bước', 'phía xa',
+      'phía trước', 'bên trái', 'bên phải',
+    ];
+    var n = 0;
+    for (final spec in enabledSpecs()) {
+      for (final tier in [Tier.info, Tier.warning, Tier.critical]) {
+        for (final zone in Zone.values) {
+          for (final band in [Band.near, Band.mid, Band.far]) {
+            for (final closing in [false, true]) {
+              for (final overhead in [false, true]) {
+                final s = Subject(
+                  key: spec.key,
+                  nameVi: spec.vi,
+                  nameEn: spec.en,
+                  zone: zone,
+                  band: band,
+                  tier: tier,
+                  meters: 2.0,
+                  closing: closing,
+                  overhead: overhead,
+                  low: spec.lowObstacle,
+                );
+                final t = alertText(s, 'vi');
+                n++;
+                expect(withinBudget(t, 'vi'), isTrue, reason: t);
+                expect(t.endsWith('.'), isTrue, reason: t);
+                final stem = t.substring(0, t.length - 1);
+                expect(
+                  endings.any(stem.endsWith),
+                  isTrue,
+                  reason: 'câu cụt hơi: $t',
+                );
+                expect(stem.contains(zoneVi[zone]!), isTrue, reason: 'mất hướng: $t');
+                if (overhead) expect(stem.contains('trên cao'), isTrue, reason: t);
+              }
+            }
+          }
+        }
+      }
+    }
+    expect(n, greaterThan(800));
+  });
+}

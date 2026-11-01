@@ -1,0 +1,228 @@
+/// Điểm vào của app: mở cài đặt, nạp model + giọng nói, rồi chọn màn hình đầu.
+///
+/// Hai quyết định kiến trúc nằm trong file này:
+///  * `GuardScope` đặt ở `MaterialApp.builder`, tức BÊN TRÊN Navigator. Route được
+///    push không phải con của `home`, nên nếu bọc controller trong `home` thì
+///    `HelpScreen`/`SettingsScreen` không bao giờ tìm thấy nó.
+///  * `home` là một widget có identity cố định (`_shell`). Đổi `home` của
+///    MaterialApp khiến Navigator dựng lại cấu hình route và đá người dùng từ màn
+///    hình canh đường về trang chủ, nên mọi rebuild trạng thái nằm bên trong
+///    `_AppShell` chứ không nằm ở `home`.
+library;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import 'app/guard_controller.dart';
+import 'app/self_check.dart';
+import 'app/settings_store.dart';
+import 'tts/speech_service.dart';
+import 'ui/kit.dart';
+import 'ui/screens.dart';
+
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const VocalVisionApp());
+}
+
+class VocalVisionApp extends StatefulWidget {
+  const VocalVisionApp({super.key});
+
+  @override
+  State<VocalVisionApp> createState() => _VocalVisionAppState();
+}
+
+class _VocalVisionAppState extends State<VocalVisionApp> {
+  GuardController? _controller;
+
+  /// Instance cố định để `home` của MaterialApp không đổi identity khi rebuild.
+  late final Widget _shell = _AppShell(
+    onReady: (controller) => setState(() => _controller = controller),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _lockPortrait();
+  }
+
+  /// Engine giả định khung đứng (chia vùng trái/giữa/phải theo chiều ngang, đo
+  /// khoảng cách bằng chiều cao vật). Windows không hỗ trợ khoá hướng nên chỉ gọi
+  /// trên mobile.
+  void _lockPortrait() {
+    if (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS) {
+      SystemChrome.setPreferredOrientations([
+        DeviceOrientation.portraitUp,
+        DeviceOrientation.portraitDown,
+      ]);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    title: 'VocalVision',
+    debugShowCheckedModeBanner: false,
+    theme: buildTheme(),
+    builder: (context, child) {
+      final controller = _controller;
+      if (controller == null || child == null) return child!;
+      return GuardScope(controller: controller, child: child);
+    },
+    home: _shell,
+  );
+}
+
+/// Nạp cài đặt + model + giọng nói, rồi chọn consent hay trang chủ.
+class _AppShell extends StatefulWidget {
+  const _AppShell({required this.onReady});
+
+  /// Báo cho `main` biết controller đã sẵn sàng, để bọc GuardScope và dispose.
+  final void Function(GuardController controller) onReady;
+
+  @override
+  State<_AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends State<_AppShell> {
+  GuardController? _controller;
+  bool _consented = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _setUp());
+  }
+
+  Future<void> _setUp() async {
+    try {
+      final store = await SettingsStore.open();
+      final speech = SpeechService();
+      final controller = GuardController(speech: speech, store: store);
+      if (!mounted) return;
+      setState(() {
+        _controller = controller;
+        _consented = store.consented;
+        _error = null;
+      });
+      widget.onReady(controller);
+      if (kSelfTest) setState(() => _consented = true);
+      // boot() tự bắt lỗi và ghi vào statusMessage; ở đây chỉ bắt lỗi của phần
+      // mở cài đặt để còn hiện màn hình sự cố
+      await controller.boot();
+      if (kSelfTest) {
+        final check = SelfCheck(controller);
+        await check.run();
+        check.finish();
+      }
+    } catch (e, st) {
+      debugPrint('startup failed: $e\n$st');
+      if (!mounted) return;
+      setState(() => _error = '$e');
+    }
+  }
+
+  void _retry() {
+    setState(() {
+      _error = null;
+      _controller = null;
+    });
+    _setUp();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_error != null) return _FatalScreen(_error!, onRetry: _retry);
+    final controller = _controller;
+    if (controller == null) return const _SplashScreen(text: 'Đang mở ứng dụng...');
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) {
+        if (!_consented) {
+          return ConsentScreen(
+            controller: controller,
+            onAccepted: () => setState(() => _consented = true),
+          );
+        }
+        return HomeScreen(controller: controller);
+      },
+    );
+  }
+}
+
+class _SplashScreen extends StatelessWidget {
+  const _SplashScreen({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.visibility_rounded, size: 72, color: Tone.accent),
+          const SizedBox(height: 20),
+          Text('VocalVision', style: Theme.of(context).textTheme.displaySmall),
+          const SizedBox(height: 24),
+          const SizedBox(
+            width: 30,
+            height: 30,
+            child: CircularProgressIndicator(strokeWidth: 4, color: Tone.accent),
+          ),
+          const SizedBox(height: 16),
+          BodyText(text, color: Tone.dim),
+        ],
+      ),
+    ),
+  );
+}
+
+/// Màn hình lỗi khởi động. Im lặng ở đây là nguy hiểm nhất: người dùng không nhìn
+/// thấy lỗi, chỉ thấy app không nói gì, rồi hiểu nhầm là "đường thoáng".
+class _FatalScreen extends StatelessWidget {
+  const _FatalScreen(this.message, {required this.onRetry});
+
+  final String message;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(24, 40, 24, 24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('Ứng dụng chưa chạy được', style: Theme.of(context).textTheme.displaySmall),
+            const SizedBox(height: 16),
+            BodyText(
+              'App không mở được cài đặt, mô hình hoặc giọng nói. '
+              'Khi app không nói gì thì chưa chắc đường đã thoáng.',
+              color: Tone.dim,
+            ),
+            const SizedBox(height: 12),
+            BodyText(message, color: Tone.critical),
+            const Spacer(),
+            BigButton(label: 'Thử lại', icon: Icons.refresh_rounded, onTap: onRetry),
+            const SizedBox(height: 12),
+            BigButton(
+              label: 'Đọc hướng dẫn',
+              icon: Icons.help_rounded,
+              color: Tone.surface,
+              filled: false,
+              onTap: () => pushScreen(context, const HelpScreen()),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}

@@ -1,0 +1,4 @@
+Piper voice : vi_VN-vais1000-medium (medium, 22050 Hz, 1 speaker)
+Nguồn       : HuggingFace rhasspy/piper-voices
+espeak-ng   : bản cắt riêng cho tiếng Việt
+Tái tạo     : python app/tool/stage_app_assets.py (model gốc đặt ở model_sources/)
