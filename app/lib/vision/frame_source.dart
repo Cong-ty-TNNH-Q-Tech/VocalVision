@@ -12,7 +12,6 @@ import 'dart:ui' as ui;
 import 'package:camera/camera.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:permission_handler/permission_handler.dart';
 
 import 'preprocess.dart';
 
@@ -125,14 +124,18 @@ class CameraFrameSource implements FrameSource {
   @override
   String get label => _label;
 
-  /// Xin quyền rồi mở camera. Ném `StateError` có mô tả để UI đọc ra lời,
+  /// Mở camera rồi phát khung. Ném `StateError` có mô tả để UI đọc ra lời,
   /// người dùng không nhìn thấy thông báo on-screen thì phải được nghe.
+  ///
+  /// Không xin quyền bằng tay: CameraX đã tự làm ngay trong `initialize()`
+  /// (`camera_android_camerax`: `CameraPermissionsManager.requestPermissions` ->
+  /// `ActivityCompat.requestPermissions`), thiếu quyền thì trả `CameraException`
+  /// mã `CameraAccessDenied`. Bỏ hẳn `permission_handler` vì mỗi module native
+  /// thêm vào là thêm một kiểu hỏng lúc build APK (bản 14.1.1 không biên dịch
+  /// được với Kotlin 2.2), mà app cũng không cần quyền nào khác ngoài CAMERA.
   @override
   Future<void> start(void Function(RawFrame frame) onFrame) async {
     if (_running) return;
-    if (!await Permission.camera.request().isGranted) {
-      throw StateError('chưa được cấp quyền camera');
-    }
     final cameras = await availableCameras();
     if (cameras.isEmpty) throw StateError('máy không có camera nào');
     final back = cameras.firstWhere(
@@ -146,7 +149,19 @@ class CameraFrameSource implements FrameSource {
       fps: targetFps,
       imageFormatGroup: ImageFormatGroup.nv21,
     );
-    await controller.initialize();
+    // initialize() là chỗ CameraX hỏi quyền, nên lỗi quyền nổi lên ở đây.
+    try {
+      await controller.initialize();
+    } on CameraException catch (e) {
+      await controller.dispose();
+      throw StateError(switch (e.code) {
+        'CameraAccessDenied' =>
+          'chưa được cấp quyền camera - bật quyền Camera cho app trong Cài đặt rồi thử lại',
+        'CameraPermissionsRequestOngoing' =>
+          'đang có một lần xin quyền chưa xong, chờ chút rồi bấm lại',
+        _ => 'mở camera thất bại (${e.code}: ${e.description ?? 'không rõ lý do'})',
+      });
+    }
     _controller = controller;
     // App khóa chiều dọc: ảnh phải xoay thêm đúng sensorOrientation để đứng.
     _rotation = ((back.sensorOrientation / 90).round() * 90) % 360;
