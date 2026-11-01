@@ -52,8 +52,10 @@ jobs:
           # user sở hữu ("dubious ownership") nên phải khai báo nó là an toàn.
           git config --global --add safe.directory "$FLUTTER_DIR"
           echo "$FLUTTER_DIR/bin" >> "$GITHUB_PATH"
-          flutter config --no-analytics > /dev/null 2>&1 || true
-          flutter --version
+          # GITHUB_PATH chỉ có hiệu lực từ BƯỚC KẾ TIẾP, nên trong bước này phải
+          # gọi bằng đường dẫn đầy đủ - gọi `flutter` không sẽ gặp 127 command not found.
+          "$FLUTTER_DIR/bin/flutter" config --no-analytics > /dev/null 2>&1 || true
+          "$FLUTTER_DIR/bin/flutter" --version
 
       - name: pub get + phân tích mã
         working-directory: app
