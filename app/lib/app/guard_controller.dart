@@ -28,6 +28,15 @@ import 'settings_store.dart';
 
 enum GuardPhase { idle, booting, starting, running, stopped, failed }
 
+/// Câu phải nói ra mỗi lần nguồn khung hình là ảnh diễn, không phải camera thật.
+///
+/// Lý do tồn tại: khi camera hỏng (bị app khác chiếm, HAL treo, từ chối quyền) app
+/// tự chuyển sang hai tấm ảnh mẫu quay vòng. Nếu vẫn đọc "bên phải có người",
+/// "dừng lại - xe" rút từ một tấm ảnh xe buýt chụp từ bao giờ, thì app đang báo
+/// động tự tin trên dữ liệu bịa. Với người khiếm thị, sai lệch đó đắt hơn nhiều so
+/// với "im lặng".
+const String kDemoNotice = 'Chế độ kiểm tra: đang dùng ảnh mẫu, không phát hiện vật cản thật.';
+
 /// Một dòng nhật ký để người nhìn được còn thấy app đang nói gì.
 class AlertLine {
   const AlertLine({
@@ -72,6 +81,17 @@ class GuardController extends ChangeNotifier {
   /// Hộp quá nhỏ bị AlertEngine bỏ qua để khỏi lải nhải. `dropped` trong engine là
   /// số LŨY KẾ từ đầu ca (chỉ reset khi `reset()`), nên phải gán chứ không cộng.
   int boxesIgnored = 0;
+
+  /// Cảnh báo bị **giữ lại** vì nguồn khung hình không phải thế giới thật (ảnh
+  /// mẫu). Đếm để người lập trình biết engine vẫn chạy, còn người dùng thì không
+  /// được nghe lời cảnh báo rút từ một tấm ảnh diễn.
+  int alertsSuppressed = 0;
+
+  /// `true` khi ca trực đang ăn hình từ camera thật.
+  ///
+  /// Đọc từ field chứ không từ `source` để `_process` (đang await suy luận) không
+  /// bị một lần dừng ca trực xen vào đổi mất câu trả lời.
+  bool _liveSource = false;
   double fps = 0;
 
   List<TrackedObject> lastObjects = const [];
@@ -111,12 +131,25 @@ class GuardController extends ChangeNotifier {
 
   /// Nạp model YOLO + giọng nói + cài đặt. Chậm, chỉ chạy một lần khi mở app.
   ///
-  /// Mỗi bước đều có trần thời gian: nếu một plugin kẹt (isolate sherpa không bao
-  /// giờ trả lời, ONNX kẹt lúc giải nén asset) thì app phải BÁO THẤT BẠI chứ
-  /// không đứng im vĩnh viễn ở màn "Đang chuẩn bị..." - người dùng không nhìn
-  /// thấy spinner, chỉ thấy thiết bị câm.
-  Future<void> boot() async {
-    if (phase != GuardPhase.idle && phase != GuardPhase.failed) return;
+  /// Lần gọi thứ hai khi lần thứ nhất còn đang chạy phải chờ đúng lần đó. Bản
+  /// trước `return` lập tức, nên kịch bản rất thật này hỏng: người dùng sốt ruột
+  /// bấm Dừng giữa lúc đang copy 63 MB giọng rồi bấm Bắt đầu lại -> `detector`
+  /// vẫn null, `boot()` trả về ngay, và app nói "Ứng dụng gặp sự cố. Đang chuẩn
+  /// bị..." - từ chối bảo vệ mà không nêu lý do thật.
+  Future<void>? _bootInFlight;
+
+  Future<void> boot() {
+    final inflight = _bootInFlight;
+    if (inflight != null) return inflight;
+    if (phase != GuardPhase.idle && phase != GuardPhase.failed) {
+      return Future<void>.value();
+    }
+    final f = _bootImpl();
+    _bootInFlight = f;
+    return f.whenComplete(() => _bootInFlight = null);
+  }
+
+  Future<void> _bootImpl() async {
     phase = GuardPhase.booting;
     statusMessage = 'Đang chuẩn bị...';
     notifyListeners();
@@ -126,7 +159,20 @@ class GuardController extends ChangeNotifier {
       speech.setMuted(store.muted);
       selfTrace('boot: cai dat xong, muted=${store.muted}');
 
-      detector ??= await YoloDetector.load().timeout(const Duration(seconds: 60));
+      if (detector == null) {
+        // `.timeout()` chỉ hoàn tất cái future derived, còn `YoloDetector.load()`
+        // bên dưới vẫn chạy tới cùng và tạo một OrtSession native mà không ai gán
+        // vào `detector` -> không ai close(). Bắt lại để đóng cái đến muộn, nếu
+        // không mỗi lần bấm thử là thêm một session (model 6 MB + plugin giải nén
+        // asset ra tmp) cho tới khi Android giết app giữa đường.
+        final loadFuture = YoloDetector.load();
+        try {
+          detector = await loadFuture.timeout(const Duration(seconds: 60));
+        } on TimeoutException {
+          unawaited(loadFuture.then((d) => d.dispose()).catchError((Object _) {}));
+          rethrow;
+        }
+      }
       selfTrace('boot: yolo nap xong');
       // TTS cất tiếng được thì mới nói lời từ chối - nên nạp giọng trước khi mở ca trực
       await speech.boot(
@@ -155,7 +201,10 @@ class GuardController extends ChangeNotifier {
     }
     final shift = ++_shift;
     if (_disposed) return;
-    if (detector == null) await boot();
+    // failed cũng phải cho nạp lại: `boot()` mở đường từ `failed` nên người dùng
+    // sửa được lỗi (cấp quyền, bật tiếng) rồi bấm Bắt đầu là đi tiếp, không cần
+    // thoát app.
+    if (detector == null || phase == GuardPhase.failed) await boot();
     if (_shift != shift || _disposed) return; // người dùng đã thoát màn hình
     if (phase == GuardPhase.failed || detector == null) {
       await _failAndSay(statusMessage ?? 'không nạp được model');
@@ -180,40 +229,52 @@ class GuardController extends ChangeNotifier {
     await _closeSource();
     if (_shift != shift || _disposed) return;
 
-    source = await _pickSource();
+    // `src` là biến CỤC BỘ: ca trực này chỉ được dọn đúng cái nó đã mở.
+    // Trước đây code đọc/ghi field `source` suốt, mà `_closeSource()` gán
+    // `source = null` TRƯỚC khi kịp đóng -> nếu người dùng bấm Dừng ngay trong
+    // lúc `initialize()` còn chờ dialog quyền camera (cửa sổ hàng chục giây) thì
+    // lệnh dừng đóng một object chưa tồn tại, `start()` tỉnh dậy mở
+    // `startImageStream` trên nguồn không còn ai tham chiếu: camera sáng mãi.
+    final src = await _pickSource();
+    source = src;
     try {
-      await source!.start(_onFrame);
+      await src.start(_onFrame);
     } catch (e) {
-      final broken = source;
-      source = null;
-      await _shutSource(broken);
-      if (broken is! ReplayFrameSource && !_disposed) {
-        // camera hỏng mà còn chế độ phát lại thì đừng bỏ người dùng giữa đường
-        statusMessage = 'Camera lỗi ($e), chuyển sang ảnh mẫu.';
-        speech.announce(statusMessage!);
-        source = _replaySource();
-        try {
-          await source!.start(_onFrame);
-        } catch (e2) {
-          await _closeSource();
-          await _failAndSay('không mở được nguồn khung hình: $e2');
-          return;
-        }
-      } else {
+      await _releaseSource(src);
+      // Phải kiểm tra ca trực TRƯỚC khi mở thứ gì khác: `start()` ném lỗi "đã hủy"
+      // chính vì người dùng vừa bấm Dừng, mà nhánh dự phòng dưới đây thì mở lại
+      // một nguồn mới - tức là bật lại đúng cái họ vừa tắt.
+      if (_shift != shift || _disposed) return;
+      if (src is ReplayFrameSource) {
         await _failAndSay('không mở được nguồn khung hình: $e');
+        return;
+      }
+      // Camera hỏng mà còn chế độ phát lại thì đừng bỏ người dùng giữa đường.
+      // Nguồn diễn KHÔNG thay được camera thật về mặt an toàn: nó chỉ để app còn
+      // nói được gì đó, và `_process` sẽ chặn mọi cảnh báo vật cản từ nó.
+      statusMessage = 'Camera lỗi ($e), chuyển sang ảnh mẫu.';
+      final demo = _replaySource();
+      source = demo;
+      try {
+        await demo.start(_onFrame);
+      } catch (e2) {
+        await _releaseSource(demo);
+        if (_shift != shift || _disposed) return;
+        await _failAndSay('không mở được nguồn khung hình: $e2');
         return;
       }
     }
 
     if (_shift != shift || _disposed) {
-      // màn hình đã bị đóng trong lúc mở nguồn: dọn sạch rồi mới về stopped
-      await _closeSource();
-      engine?.reset();
-      _clock.stop();
-      phase = GuardPhase.stopped;
-      statusMessage = 'Đã dừng.';
-      notifyListeners();
+      // màn hình đã bị đóng trong lúc mở nguồn: dọn sạch phần CA NÀY đã mở
+      await _releaseSource(src);
       return;
+    }
+    _liveSource = source?.isLive ?? false;
+    if (!_liveSource) {
+      // Nói ngay từ đầu: người dùng phải biết thứ app đang "nhìn" là ảnh diễn.
+      // Không nói được (muted/mất giọng) thì rung là kênh cuối cùng còn lại.
+      if (!speech.announce(kDemoNotice)) HapticFeedback.heavyImpact();
     }
 
     _clock
@@ -227,25 +288,43 @@ class GuardController extends ChangeNotifier {
     await WakelockPlus.enable();
     _startDescribeTimer();
     _startWatchdog();
-    statusMessage = 'Đang quét: ${source!.label}';
+    statusMessage = _liveSource
+        ? 'Đang quét: ${source?.label ?? ''}'
+        : 'Chế độ kiểm tra (ảnh mẫu): ${source?.label ?? ''}';
     notifyListeners();
+  }
+
+  /// Đóng và rút hẳn `s` khỏi field, nhưng chỉ khi `source` vẫn chính là `s`.
+  Future<void> _releaseSource(FrameSource? s) async {
+    if (identical(source, s)) source = null;
+    await _shutSource(s);
   }
 
   Future<void> stopGuard() async {
     _shift++; // hủy mọi `startGuard` đang dở, nó sẽ tự dọn phần nó đã mở
     if (phase == GuardPhase.idle) return;
     final wasRunning = phase == GuardPhase.running;
+    // `booting`: một `_bootImpl` còn đang chạy nền dưới một future đang chờ. Đặt
+    // phase = stopped giữa lúc đó là nói dối - model/giọng chưa xong, và lần Bắt
+    // đầu sau sẽ đọc `statusMessage` ('Đang chuẩn bị...') làm nguyên nhân sự cố.
+    final booting = phase == GuardPhase.booting;
+    // `failed`: lý do hỏng đang nằm trong `statusMessage` và người dùng cần được
+    // nghe nó, không phải bị đè bằng 'Đã dừng.'
+    final wasFailed = phase == GuardPhase.failed;
     _describeTimer?.cancel();
     _describeTimer = null;
     _watchdog?.cancel();
     _watchdog = null;
     await _closeSource();
+    _liveSource = false;
     engine?.reset();
     _clock.stop();
-    phase = GuardPhase.stopped;
     await WakelockPlus.disable();
     await speech.silence();
-    statusMessage = 'Đã dừng.';
+    if (!booting) {
+      phase = wasFailed ? GuardPhase.failed : GuardPhase.stopped;
+      if (!wasFailed) statusMessage = 'Đã dừng.';
+    }
     if (wasRunning) speech.announce('Đã dừng canh đường.');
     notifyListeners();
   }
@@ -281,15 +360,21 @@ class GuardController extends ChangeNotifier {
         _watchdogStalls = 0;
         return;
       }
-      // 3 nhịp liên tiếp (9 s) không có khung nào: nói ra + rung, không để người
-      // dùng tưởng im lặng nghĩa là an toàn.
       _watchdogStalls++;
-      if (_watchdogStalls == 1) {
-        HapticFeedback.heavyImpact();
-        speech.announce('Không nhận được hình nào. App đang không nhìn thấy đường.');
-        statusMessage = 'Không nhận được khung hình.';
+      // Nhịp ĐẦU TIÊN (3 s): chưa nói gì cả. `framesProcessed` chỉ tăng khi
+      // `_process` XONG, nên một lần suy luận đầu chậm (mmap model, máy nóng,
+      // khung trước đang bận) là đủ vượt 3 s. Báo động sớm thì người mù đứng
+      // khựng giữa đường vì một lời kêu oan - mà `announce` còn cắt mất cảnh báo
+      // vật cản thật đang xếp hàng sau nó.
+      if (_watchdogStalls == 2) {
+        // 6 s: cảnh báo NHẸ, vào hàng đợi thường (không preempt) để câu nào quan
+        // trọng hơn vẫn được nói trước.
+        HapticFeedback.mediumImpact();
+        statusMessage = 'Chậm: chưa nhận được khung hình mới.';
+        speech.enqueue(const Utterance('Chưa nhận được khung hình mới.', tag: 'watchdog'));
         notifyListeners();
-      } else if (_watchdogStalls >= 3) {
+      } else if (_watchdogStalls >= 4) {
+        // 12 s: im lặng kéo dài thì không còn là "chậm" nữa, app mất mắt.
         unawaited(_failAndSay('camera ngừng gửi khung hình'));
       }
     });
@@ -405,6 +490,22 @@ class GuardController extends ChangeNotifier {
       boxesIgnored = frameResult.dropped;
       _countFps();
 
+      if (!_liveSource) {
+        // Nguồn diễn: engine vẫn chạy và vẫn ghi nhật ký để người lập trình đo
+        // thuật toán, nhưng KHÔNG rung, KHÔNG đọc cảnh báo vật cản. Xem kDemoNotice.
+        alertsSuppressed += frameResult.alerts.length;
+        for (final a in frameResult.alerts) {
+          log.insert(
+            0,
+            AlertLine(text: a.text, tier: a.tier, kind: 'demo', at: DateTime.now()),
+          );
+          if (log.length > 8) log.removeLast();
+        }
+        if (describe && !speech.announce(kDemoNotice)) HapticFeedback.heavyImpact();
+        _maybeNotify();
+        return;
+      }
+
       emitAlerts(frameResult.alerts);
       if (frameResult.heartbeat) {
         // nhịp "vẫn đang quét": chạm nhẹ, không tốn ngân sách lời nói
@@ -492,6 +593,11 @@ class GuardController extends ChangeNotifier {
   Future<void> _failAndSay(String why) async {
     debugPrint('guard failed: $why');
     statusMessage = why;
+    // Đặt `failed` TRƯỚC khi gọi stopGuard: stopGuard giữ nguyên `statusMessage`
+    // khi thấy phase đã là failed. Nếu làm ngược thứ tự thì người dùng chỉ nghe
+    // "Ứng dụng gặp sự cố. Đã dừng." và không bao giờ biết thứ gì hỏng (camera?
+    // model? giọng nói?) để tự xử lý - cấp quyền, bật tiếng, hoặc sạc máy.
+    phase = GuardPhase.failed;
     await stopGuard();
     if (_disposed) return;
     phase = GuardPhase.failed;
@@ -504,9 +610,17 @@ class GuardController extends ChangeNotifier {
   }
 
   /// Tóm tắt trạng thái bằng lời cho người dùng hỏi hoặc cho màn hình kiểm tra.
+  ///
+  /// Phải phân biệt "vào được hàng đợi" với "thực sự tới loa": `alertsSpoken` đếm
+  /// lúc `enqueue` nhận câu, còn số đã phát thật là `speech.spokenCount`. Nói
+  /// "12 cảnh báo đã nói" trong khi 5 câu bị hàng đầy chưa từng thành tiếng là để
+  /// app tự xác nhận mình còn sống - sai theo cách nguy hiểm nhất.
   String healthLine() =>
       '${fps.toStringAsFixed(1)} khung/giây, $lastFrameMs ms mỗi khung, '
-      '$framesSkipped khung bị bỏ, $alertsSpoken cảnh báo đã nói';
+      '$framesSkipped khung bị bỏ, '
+      '$alertsSpoken cảnh báo vào hàng, ${speech.spokenCount} câu đã phát, '
+      '$alertsDropped cảnh báo không nói được'
+      '${_liveSource ? '' : ', $alertsSuppressed cảnh báo bị giữ lại vì là ảnh mẫu'}';
 
   Duration get elapsed => _since == null ? Duration.zero : DateTime.now().difference(_since!);
 
@@ -516,8 +630,10 @@ class GuardController extends ChangeNotifier {
     _shift++; // mọi await đang dở trong startGuard/_process sẽ tự hủy
     _describeTimer?.cancel();
     _watchdog?.cancel();
-    unawaited(source?.dispose());
+    _liveSource = false;
+    final s = source;
     source = null;
+    unawaited(_shutSource(s));
     unawaited(detector?.dispose());
     detector = null;
     // SpeechService giữ isolate sherpa (~63 MB) + AudioPlayer: không đóng là

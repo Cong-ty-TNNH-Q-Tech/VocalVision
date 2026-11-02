@@ -36,11 +36,19 @@ class FakeSynth implements SpeechSynthesizer {
   /// true -> mọi câu ném lỗi ngay (sherpa chết, hết RAM...).
   bool throws = false;
 
+  /// true -> bộ máy đã CHẾT hẳn, như khi isolate nhận `onExit`. Khác `throws`:
+  /// chết thì không câu nào còn được nhận, và hàng đợi phải sang `broken` NGAY
+  /// thay vì chờ hết trần thời gian của từng câu.
+  bool dead = false;
+
   /// Khi set, `synthesize` trả future của completer này thay vì tiếng giả.
   Completer<SynthesizedAudio>? gate;
 
   @override
   int get sampleRate => 22050;
+
+  @override
+  bool get healthy => !disposed && !dead;
 
   static SynthesizedAudio audio([double seconds = 0.2]) => SynthesizedAudio(
     wav: Uint8List(8),
@@ -51,6 +59,7 @@ class FakeSynth implements SpeechSynthesizer {
 
   @override
   Future<SynthesizedAudio> synthesize(String text, {double speed = 1.0}) async {
+    if (!healthy) throw StateError('bộ máy giọng nói đã tắt');
     requests.add(text);
     if (throws) throw StateError('sherpa died');
     final g = gate;
@@ -189,7 +198,10 @@ void main() {
     test('CRITICAL chen ngang: câu thường đang chờ bị xóa, khẩn tới loa trước', () async {
       final gate = Completer<SynthesizedAudio>();
       final synth = FakeSynth()..gate = gate;
-      final out = FakeOut();
+      // `slow = true`: loa thật sự còn đang đọc dở khi câu khẩn tới. Để mặc định
+      // (play xong ngay) thì `Future.any` luôn thắng bằng nhánh 'done' và test
+      // này xanh dù lệnh cắt lời chưa từng chạy.
+      final out = FakeOut()..slow = true;
       final service = readyService(synth: synth, out: out);
 
       expect(service.enqueue(Utterance('đang đọc dở', tag: 'summary')), isTrue);
@@ -199,13 +211,22 @@ void main() {
 
       expect(service.enqueue(Utterance('NGUY HIỂM', preempt: true, tag: 'alert')), isTrue);
       expect(service.backlog, 1, reason: 'chen ngang phải dọn lời thường đang xếp hàng');
+      expect(synth.cancels, 1, reason: 'phải hủy phần đang tổng hợp dở, không để câu '
+          'khẩn chờ trọn lượt của câu đã bị vô hiệu');
 
       gate.complete(FakeSynth.audio());
-      await waitUntil(() => service.spokenCount == 1);
+      await waitUntil(() => out.played.length == 1);
       // Câu cũ (đã bị generation vô hiệu) không được phát, và hai câu thường
       // trong hàng không bao giờ được tổng hợp -> không tốn công vô ích.
       expect(synth.requests, ['đang đọc dở', 'NGUY HIỂM']);
-      expect(out.played.length, 1);
+      expect(service.spokenCount, 1);
+
+      // CRITICAL thứ hai đến lúc câu thứ nhất ĐANG PHÁT: phải cắt thật.
+      expect(service.enqueue(Utterance('TRÁNH RA', preempt: true, tag: 'alert')), isTrue);
+      await waitUntil(() => out.stops >= 1, why: 'chen ngang phải cắt lời đang phát');
+      await waitUntil(() => out.played.length == 2);
+      expect(synth.requests, ['đang đọc dở', 'NGUY HIỂM', 'TRÁNH RA']);
+      expect(service.spokenCount, 2);
       await service.dispose();
     });
 
@@ -255,6 +276,33 @@ void main() {
       service.attachSynthesizer(FakeSynth());
       expect(service.enqueue(Utterance('e')), isTrue);
       await waitUntil(() => service.spokenCount == 1);
+      await service.dispose();
+    });
+
+    test('isolate CHẾT (onExit): broken ngay, không đốt 8 giây cho từng câu', () async {
+      // Đây là cái bẫy mà bản trước vướng: onExit chỉ fail các câu đang chờ chứ
+      // không đánh dấu bộ máy đã chết, nên mỗi câu sau đó chờ trọn synthTimeout
+      // và phải ~24 s (3 câu x 8 s) app mới nhận ra mình câm.
+      final synth = FakeSynth();
+      final service = readyService(
+        synth: synth,
+        synthTimeout: const Duration(seconds: 8),
+      );
+      expect(service.enqueue(Utterance('câu một')), isTrue);
+      await waitUntil(() => synth.requests.length == 1);
+
+      synth.dead = true;
+      expect(service.enqueue(Utterance('câu hai')), isTrue);
+
+      await waitUntil(
+        () => service.phase == SpeechPhase.broken,
+        timeout: const Duration(seconds: 2),
+        why: 'phải chuyển sang broken ngay, không chờ hết synthTimeout',
+      );
+      expect(service.error, contains('đã tắt'));
+      expect(haptics, contains('HapticFeedbackType.heavyImpact'));
+      expect(synth.requests, ['câu một'], reason: 'sau khi chết không được nạp thêm câu');
+      expect(service.enqueue(Utterance('câu ba')), isFalse);
       await service.dispose();
     });
 

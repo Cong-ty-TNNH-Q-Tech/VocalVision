@@ -113,8 +113,16 @@ android.sourceSets.getByName("main").jniLibs.srcDir(extractOrtNativeLibs)
 // mất dependency, và khi đó merge đọc thư mục rỗng -> KHÔNG lỗi gì cả vì
 // pickFirsts ở trên đã nuốt xung đột, app âm thầm đóng gói bản .so của sherpa.
 // Nên khai báo phụ thuộc tường minh cho mọi task merge jni/lib của mọi variant.
-tasks.matching { it.name.contains("JniLib") || it.name.contains("NativeLib") }
-    .configureEach { dependsOn(extractOrtNativeLibs) }
+//
+// `t.name != "extractOrtNativeLibs"` KHÔNG phải thừa: chính cái tên đó chứa
+// "NativeLib", nên khớp điều kiện bên cạnh và task tự dependsOn chính nó. Gradle
+// báo "Circular dependency between the following tasks: :app:extractOrtNativeLibs
+// --- :app:extractOrtNativeLibs (*)" - một lỗi trông như hỏng hóc kiến trúc Gradle
+// trong khi chỉ là cái filter quá rộng.
+tasks.matching { t ->
+    t.name != "extractOrtNativeLibs" &&
+        (t.name.contains("JniLib") || t.name.contains("NativeLib"))
+}.configureEach { dependsOn(extractOrtNativeLibs) }
 
 flutter {
     source = "../.."

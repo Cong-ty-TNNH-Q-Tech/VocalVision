@@ -12,6 +12,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/services.dart' show HapticFeedback;
 
 import 'speech_worker.dart';
@@ -162,13 +163,22 @@ class SpeechService {
   }
 
   /// Copy asset + nạp model. Chậm (63 MB lần đầu, ~2 s khởi tạo sherpa) nên chỉ
-  /// chạy lúc mở app, tuyệt đối không chạy trong khung cảnh báo.
-  Future<void> boot({void Function(int done, int total)? onStageProgress}) async {
-    if (_phase == SpeechPhase.ready ||
-        _phase == SpeechPhase.staging ||
-        _phase == SpeechPhase.loading) {
-      return;
-    }
+  /// chạy lúc mở app, tuyệt đối không chạy lúc đang cảnh báo.
+  ///
+  /// Lần gọi thứ hai khi lần thứ nhất còn đang chạy phải CHỜ đúng lần đó, không
+  /// được "return ngay" rồi để caller tưởng giọng đã sẵn sàng.
+  Future<void> boot({void Function(int done, int total)? onStageProgress}) {
+    final inflight = _bootInFlight;
+    if (inflight != null) return inflight;
+    if (_phase == SpeechPhase.ready) return Future<void>.value();
+    final f = _stageAndLoad(onStageProgress);
+    _bootInFlight = f;
+    return f.whenComplete(() => _bootInFlight = null);
+  }
+
+  Future<void>? _bootInFlight;
+
+  Future<void> _stageAndLoad(void Function(int done, int total)? onStageProgress) async {
     _phase = SpeechPhase.staging;
     _error = null;
     try {
@@ -206,6 +216,10 @@ class SpeechService {
     }
     if (u.preempt) {
       _generation++;
+      // Hủy luôn phần đang tổng hợp dở: nếu không, câu CRITICAL vừa được ưu tiên
+      // vẫn phải chờ trọn lượt của câu đã bị tuyên bố vô hiệu (+150-800 ms), mà
+      // một giây với người đang đi là một giây không kịp phản ứng.
+      _worker?.cancelPending();
       _queue.removeWhere((x) => !x.preempt);
       _queue.insert(0, u);
       unawaited(_interruptPlayback());
@@ -241,6 +255,15 @@ class SpeechService {
         final u = _queue.first;
         final worker = _worker;
         if (worker == null) break;
+        if (!worker.healthy) {
+          // Bộ máy đã chết hẳn (isolate sập, hoặc đã dispose): nói ra cũng không
+          // được, nên chuyển sang broken NGAY và rung, thay vì nạp tiếp câu cho
+          // một cái máy không bao giờ trả lời rồi chờ hết trần thời gian từng câu.
+          _phase = SpeechPhase.broken;
+          _error = 'bộ máy giọng nói đã tắt';
+          unawaited(HapticFeedback.heavyImpact());
+          break;
+        }
         SynthesizedAudio audio;
         try {
           // Có giới hạn thời gian: isolate có thể chết âm thầm (sherpa chạm chỗ
@@ -251,8 +274,17 @@ class SpeechService {
               .timeout(synthTimeout);
         } catch (e) {
           _queue.remove(u);
-          // câu bị hủy do chen ngang: bỏ qua im lặng, chưa phải lỗi hệ thống
-          if ('$e'.contains('hủy')) continue;
+          // câu bị hủy do chen ngang hoặc do bấm Im lặng: bỏ qua im lặng, chưa
+          // phải lỗi hệ thống. So bằng KIỂU ngoại lệ chứ không bằng chuỗi: dựa
+          // vào `'$e'.contains('hủy')` thì sửa một dấu câu cũng biến mỗi lần cancel
+          // thành một "lỗi loa", đủ 3 lần là app tự báo mất giọng giữa ca.
+          if (e is UtteranceCancelled) continue;
+          if (!worker.healthy) {
+            _phase = SpeechPhase.broken;
+            _error = '$e';
+            unawaited(HapticFeedback.heavyImpact());
+            break;
+          }
           _error = '$e';
           if (++_voiceFailures >= 3) {
             _phase = SpeechPhase.broken;
@@ -298,9 +330,24 @@ class SpeechService {
     _interrupt = interrupt;
     try {
       final playing = _out.play(bytes, seconds);
-      await Future.any<void>([playing, interrupt.future]);
-      // chỉ tính là "còn nói được" khi phát xong không ném lỗi
-      _voiceFailures = 0;
+      // Lỗi đến MUỘN (sau khi câu đã bị cắt) vẫn phải được ghi lại: Future.any đã
+      // complete nên nhánh catch dưới đây không chạy nữa, nếu không chặn sẵn thì
+      // hỏng hóc của driver biến mất không dấu vết.
+      unawaited(
+        playing.catchError((Object e) {
+          _error = 'không phát được: $e';
+          debugPrint('loa báo lỗi muộn: $e');
+        }),
+      );
+      final winner = await Future.any<String>([
+        playing.then((_) => 'done'),
+        interrupt.future.then((_) => 'cut'),
+      ]);
+      // Chỉ được coi là "còn nói được" khi phát XONG. Bị cắt giữa câu không phải
+      // bằng chứng loa tốt - nếu xóa bộ đếm hỏng ở cả hai nhánh thì một driver hỏng
+      // đúng kiểu "chết khi đang phát" sẽ không bao giờ đưa app sang `broken`, và
+      // người mù hiểu im lặng là "đường thoáng".
+      if (winner == 'done') _voiceFailures = 0;
     } catch (e) {
       _error = 'không phát được: $e';
       // Loa chết thì app câm vĩnh viễn mà người dùng không hề biết. Đếm lần hỏng,

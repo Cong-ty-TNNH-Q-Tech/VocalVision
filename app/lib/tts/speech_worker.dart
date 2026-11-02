@@ -35,6 +35,19 @@ class SynthesizedAudio {
   final int synthMs;
 }
 
+/// Câu bị hủy vì chen ngang hoặc vì người dùng tắt tiếng - KHÔNG phải lỗi.
+///
+/// Trước đây hàng đợi phân biệt "bị hủy" bằng `'$e'.contains('hủy')`, tức nối
+/// cứng hành vi điều khiển với một chuỗi tiếng Việt có dấu trong message. Đổi
+/// câu chữ đó (sửa chính tả, Việt hóa lại, dịch ngôn ngữ khác) là mỗi lần cancel
+/// bắt đầu bị đếm như hỏng loa -> đủ 3 câu -> app tự báo "mất giọng" giữa ca trực.
+class UtteranceCancelled implements Exception {
+  const UtteranceCancelled();
+
+  @override
+  String toString() => 'UtteranceCancelled: câu đọc đã bị hủy';
+}
+
 /// Hợp đồng của một bộ tổng hợp giọng nói.
 ///
 /// Tách thành interface vì `SpeechService` là nơi chứa toàn bộ logic an toàn
@@ -45,12 +58,31 @@ abstract interface class SpeechSynthesizer {
   /// Tần số lấy mẫu của giọng, để tính ngân sách thời lượng câu tiếp theo.
   int get sampleRate;
 
+  /// `false` ngay khi bộ tổng hợp không còn khả năng trả lời (isolate chết, đã
+  /// dispose). Caller phải dùng để chuyển thẳng sang "mất giọng" thay vì kiên
+  /// nhẫn chờ hết trần thời gian của từng câu.
+  bool get healthy;
+
   Future<SynthesizedAudio> synthesize(String text, {double speed = 1.0});
 
   /// Hủy mọi câu đang chờ (CRITICAL chen ngang, người dùng tắt tiếng).
   void cancelPending();
 
   Future<void> dispose();
+}
+
+/// Ô chứa cờ "isolate đã chết".
+///
+/// Tách ra một object riêng vì cái chết có thể đến TRƯỚC khi `SpeechWorker` kịp
+/// tồn tại: `start()` còn đang await handshake thì `onExit` đã gõ cửa. Một field
+/// của instance thì lúc đó chưa có instance để mà set; tham số constructor thì
+/// không sửa được cái đã truyền vào. Truyền một cái ô mutable giải quyết cả hai,
+/// và (khác với biến tĩnh toàn cục) mỗi worker có ô của riêng nó.
+///
+/// Public chỉ vì nó xuất hiện trong field của `SpeechWorker` (khai báo private sẽ
+/// phạm lint "private type trong public API"); không phải thứ gọi tên từ ngoài.
+class SynthHealth {
+  bool dead = false;
 }
 
 /// Proxy sang isolate nói. Lỗi FFI được dịch thành `StateError` có mô tả để UI
@@ -63,6 +95,7 @@ class SpeechWorker implements SpeechSynthesizer {
     required this.receivePort,
     required this.subscription,
     required this.sampleRate,
+    required this.health,
     required Map<int, Completer<SynthesizedAudio>> pending,
   }) : _pending = pending;
 
@@ -70,6 +103,9 @@ class SpeechWorker implements SpeechSynthesizer {
   final SendPort jobPort;
   final ReceivePort receivePort;
   final StreamSubscription<dynamic> subscription;
+
+  /// Cờ chết do `start()` chia sẻ với listener của cổng.
+  final SynthHealth health;
 
   /// Tần số lấy mẫu của giọng (Piper medium: 22050 Hz).
   @override
@@ -79,6 +115,17 @@ class SpeechWorker implements SpeechSynthesizer {
   int _nextId = 0;
   bool _closed = false;
 
+  /// Set khi isolate tự kết thúc (`onExit`) hoặc báo lỗi chết người.
+  ///
+  /// Đây là mắt xích mà bản trước thiếu: `failAllPending` làm xong việc của nó rồi
+  /// quên mất rằng *cái máy đã chết*. `synthesize` vẫn nhận câu mới, `jobPort.send`
+  /// vào cổng của isolate không còn ai nghe bị bỏ đi im lặng, completer không bao
+  /// giờ complete -> mỗi câu đốt trọn `synthTimeout` 8 giây, và phải 3 câu (~24 s)
+  /// mới đủ đếm tới `broken`. Trong 24 giây đó người đi đường đứng im nghe app
+  /// "nói" trong khi app không phát ra tiếng nào.
+  @override
+  bool get healthy => !_closed && !health.dead;
+
   /// Nạp model trong isolate mới. Future bắn `StateError` nếu sherpa không khởi
   /// tạo được (thiếu asset, sai ABI, hết RAM...).
   static Future<SpeechWorker> start(TtsPaths paths, {int threads = 2}) async {
@@ -86,8 +133,10 @@ class SpeechWorker implements SpeechSynthesizer {
     final pending = <int, Completer<SynthesizedAudio>>{};
     SendPort? jobPort;
     final handshake = Completer<int>();
+    final health = SynthHealth();
 
     late final StreamSubscription<dynamic> sub;
+    late final void Function() markDead;
     // Mọi câu đang chờ phải được bắn lỗi khi isolate không còn trả lời nữa: nếu
     // chỉ báo lỗi handshake thì `_pump` await mãi một completer mồ côi, hàng đợi
     // lời đóng băng vĩnh viễn mà app vẫn im lặng - người dùng không biết gì.
@@ -109,6 +158,17 @@ class SpeechWorker implements SpeechSynthesizer {
           handshake.completeError(err);
         }
         failAllPending(err);
+        markDead();
+        return;
+      }
+      if (message is RemoteError) {
+        // onError gửi một `RemoteError` (không phải List): giữ lại nguyên văn lỗi
+        // sherpa báo để người lập trình còn biết chỗ nào sập, thay vì rơi xuống
+        // nhánh "dữ liệu không hiểu được".
+        final err = StateError('isolate giọng nói sập: $message');
+        if (!handshake.isCompleted) handshake.completeError(err);
+        failAllPending(err);
+        markDead();
         return;
       }
       if (message is! List || message.isEmpty) {
@@ -139,7 +199,6 @@ class SpeechWorker implements SpeechSynthesizer {
             StateError('tổng hợp thất bại: ${message[2]}'),
           );
         default:
-          // 'RemoteError' từ Isolate.onError rơi vào đây
           failAllPending(StateError('isolate giọng nói báo lỗi: $message'));
       }
     }, onError: (Object e) {
@@ -161,6 +220,12 @@ class SpeechWorker implements SpeechSynthesizer {
       errorsAreFatal: true,
     );
 
+    // `onError` và `onExit` dùng CHUNG một SendPort, nên hai tín hiệu đi xen kẽ
+    // nhau trên cùng dòng message; không có cách nào đánh dấu từng nguồn. Bù lại,
+    // cả hai đều có nghĩa "cái máy này không trả lời được nữa" -> đánh dấu chết
+    // cho cả hai, và chỉ khi nhận `null` (exit) mới chắc chắn 100%.
+    markDead = () => health.dead = true;
+
     try {
       final sampleRate = await handshake.future;
       if (jobPort == null) {
@@ -172,6 +237,7 @@ class SpeechWorker implements SpeechSynthesizer {
         receivePort: receivePort,
         subscription: sub,
         sampleRate: sampleRate,
+        health: health,
         pending: pending,
       );
     } catch (_) {
@@ -185,7 +251,9 @@ class SpeechWorker implements SpeechSynthesizer {
   /// Sinh tiếng nói cho [text]. `speed` 1.0 = bình thường, 1.25 = nói nhanh hơn.
   @override
   Future<SynthesizedAudio> synthesize(String text, {double speed = 1.0}) {
-    if (_closed) return Future.error(StateError('bộ máy giọng nói đã đóng'));
+    if (!healthy) {
+      return Future.error(StateError('bộ máy giọng nói đã tắt'));
+    }
     final id = _nextId++;
     final completer = Completer<SynthesizedAudio>();
     _pending[id] = completer;
@@ -197,7 +265,7 @@ class SpeechWorker implements SpeechSynthesizer {
   @override
   void cancelPending() {
     for (final completer in _pending.values) {
-      if (!completer.isCompleted) completer.completeError(StateError('hủy'));
+      if (!completer.isCompleted) completer.completeError(const UtteranceCancelled());
     }
     _pending.clear();
   }

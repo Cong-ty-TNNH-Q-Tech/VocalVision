@@ -7,6 +7,7 @@ library;
 
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_onnxruntime/flutter_onnxruntime.dart';
 
 import '../engine/detection.dart';
@@ -129,11 +130,23 @@ class YoloDetector {
       // đường copy làm fallback cho nền tảng trả List<dynamic>.
       data = flat is Float32List ? flat : Float32List.fromList(flat.cast<num>().map((num v) => v.toDouble()).toList());
       anchors = flat.length ~/ kRows;
-      tDec.stop();
     } finally {
-      await value.dispose();
+      // Hai bước dispose ĐỘC LẬP với nhau. Để `await value.dispose()` trần trụi ở
+      // dòng đầu nghĩa là nếu nó ném lỗi thì vòng for bên dưới KHÔNG chạy - mất
+      // luôn cả output 2.8 MB native, tức đúng cái rò mà khối finally này sinh ra
+      // để chặn. Lỗi dispose cũng không được đè lên lỗi suy luận (thứ người dùng
+      // cần nghe), nên chỉ ghi ra log.
+      try {
+        await value.dispose();
+      } catch (e) {
+        debugPrint('dispose tensor đầu vào: $e');
+      }
       for (final o in outputs?.values ?? const <OrtValue>[]) {
-        await o.dispose();
+        try {
+          await o.dispose();
+        } catch (e) {
+          debugPrint('dispose tensor output: $e');
+        }
       }
     }
 
@@ -145,6 +158,11 @@ class YoloDetector {
       conf: conf,
       anchors: anchors,
     );
+    // Đồng hồ giải mã dừng ở ĐÂY chứ không sau `asFlattenedList`: decodeYolo + NMS
+    // là vòng lặp 8400 anchor trên luồng giao diện, thường tốn hơn cả suy luận.
+    // Ngừng đo sớm thì `totalMs` báo thấp hơn thời gian thật, và `healthLine()`
+    // nói với người dùng rằng app nhanh hơn cái nó đang chạy.
+    tDec.stop();
 
     return DetectionResult(
       detections: boxes,

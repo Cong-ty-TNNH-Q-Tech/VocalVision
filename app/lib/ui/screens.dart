@@ -234,8 +234,12 @@ class HelpScreen extends StatelessWidget {
 
   /// HelpScreen không tự giữ controller; GuardScope đặt quanh Navigator trong
   /// main.dart nên mọi màn hình push từ trang chủ đều tìm thấy controller.
+  ///
+  /// `backlog: true` giống consent: đây là lời hướng dẫn dài, không phải cảnh báo
+  /// vật cản. Để chung `maxQueue = 4` thì một mục 6 dòng sẽ bị cắt mất 2 dòng cuối
+  /// IM LẶNG - đúng phần người dùng đang cần nghe nhất.
   void _speak(BuildContext context, String line) {
-    GuardScope.of(context)?.speech.enqueue(Utterance(line, tag: 'help'));
+    GuardScope.of(context)?.speech.enqueue(Utterance(line, tag: 'help'), backlog: true);
   }
 }
 

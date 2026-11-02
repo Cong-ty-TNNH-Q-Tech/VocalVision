@@ -20,6 +20,14 @@ abstract class FrameSource {
   /// Mô tả ngắn để UI và nhật ký hiển thị.
   String get label;
 
+  /// `true` khi khung hình đến từ thế giới thật (camera).
+  ///
+  /// Bất biến an toàn: nguồn *diễn* (ảnh mẫu quay vòng) không được phép phát ra
+  /// lời cảnh báo vật cản như thật. Người khiếm thị không có cách nào phân biệt
+  /// "app đang nhìn đường" với "app đang chiếu lại tấm ảnh chiếc xe buýt từ 15
+  /// phút trước", mà tin nhầm là nguy hiểm thì cái giá rất đắt.
+  bool get isLive;
+
   /// Phát khung về `onFrame`; gọi `start` nhiều lần là lỗi dùng.
   Future<void> start(void Function(RawFrame frame) onFrame);
 
@@ -61,6 +69,7 @@ class ReplayFrameSource implements FrameSource {
 
   final List<Uint8List> _blobs = [];
   bool _running = false;
+  bool _stopRequested = false;
   int _cursor = 0;
   Timer? _timer;
 
@@ -68,8 +77,12 @@ class ReplayFrameSource implements FrameSource {
   String get label => 'phát lại ${assetKeys.length} ảnh';
 
   @override
+  bool get isLive => false;
+
+  @override
   Future<void> start(void Function(RawFrame frame) onFrame) async {
     if (_running) return;
+    _stopRequested = false;
     if (_blobs.isEmpty) {
       for (final key in assetKeys) {
         try {
@@ -80,6 +93,13 @@ class ReplayFrameSource implements FrameSource {
         }
       }
       if (_blobs.isEmpty) throw StateError('danh sách ảnh phát lại rỗng');
+    }
+    // Đọc asset mất cả giây. Nếu người dùng bấm Dừng trong lúc đó thì lệnh dừng
+    // này *chưa có timer để cancel*; tạo timer sau mới kiểm tra thì timer sẽ chạy
+    // cô độc mãi mãi trên một object không còn ai tham chiếu.
+    if (_stopRequested) {
+      _stopRequested = false;
+      throw StateError('đã hủy lệnh mở nguồn phát lại');
     }
     _running = true;
     var busy = false;
@@ -101,6 +121,7 @@ class ReplayFrameSource implements FrameSource {
   @override
   Future<void> stop() async {
     _running = false;
+    _stopRequested = true;
     _timer?.cancel();
     _timer = null;
   }
@@ -118,11 +139,40 @@ class CameraFrameSource implements FrameSource {
 
   CameraController? _controller;
   bool _running = false;
+
+  /// Cờ "người dùng đã bấm Dừng trong lúc start() còn đang await".
+  ///
+  /// Không có nó thì một `stopGuard()` tới đúng lúc `initialize()` còn chờ dialog
+  /// xin quyền camera sẽ đóng *một object chưa tồn tại*: `stop()` thấy
+  /// `_controller == null` nên return ngay, rồi `start()` tỉnh dậy, gán
+  /// `_controller`, mở `startImageStream` trên một nguồn mà controller đã quên ->
+  /// camera sáng mãi, nóng máy, tốn pin, và lần mở sau bị CameraX báo "camera in
+  /// use". Cửa sổ rủi ro ở đây tính bằng chục giây, không phải milli giây.
+  bool _stopRequested = false;
+
   int _rotation = 0;
   String _label = 'camera';
 
   @override
   String get label => _label;
+
+  @override
+  bool get isLive => true;
+
+  /// Dọn sạch rồi báo "lệnh mở đã bị hủy" nếu người dùng bấm Dừng giữa chừng.
+  /// Ném lỗi để `startGuard` đi đúng một đường xử lý thất bại duy nhất.
+  Future<void> _abortIfCancelled(CameraController? controller) async {
+    if (!_stopRequested) return;
+    _stopRequested = false;
+    _controller = null;
+    _running = false;
+    try {
+      await controller?.dispose();
+    } catch (e) {
+      debugPrint('hủy mở camera: $e');
+    }
+    throw StateError('đã hủy lệnh mở camera (người dùng bấm Dừng)');
+  }
 
   /// Mở camera rồi phát khung. Ném `StateError` có mô tả để UI đọc ra lời,
   /// người dùng không nhìn thấy thông báo on-screen thì phải được nghe.
@@ -136,7 +186,9 @@ class CameraFrameSource implements FrameSource {
   @override
   Future<void> start(void Function(RawFrame frame) onFrame) async {
     if (_running) return;
+    _stopRequested = false;
     final cameras = await availableCameras();
+    await _abortIfCancelled(null);
     if (cameras.isEmpty) throw StateError('máy không có camera nào');
     final back = cameras.firstWhere(
       (c) => c.lensDirection == CameraLensDirection.back,
@@ -163,6 +215,7 @@ class CameraFrameSource implements FrameSource {
       });
     }
     _controller = controller;
+    await _abortIfCancelled(controller);
     // App khóa chiều dọc: ảnh phải xoay thêm đúng sensorOrientation để đứng.
     _rotation = ((back.sensorOrientation / 90).round() * 90) % 360;
     _label = 'camera ${back.name} ${controller.value.previewSize ?? ''}'.trim();
@@ -172,12 +225,14 @@ class CameraFrameSource implements FrameSource {
       final frame = nv21Frame(image, rotation: _rotation);
       if (frame != null) onFrame(frame);
     });
+    await _abortIfCancelled(controller);
     _running = true;
   }
 
   @override
   Future<void> stop() async {
     _running = false;
+    _stopRequested = true;
     final controller = _controller;
     if (controller == null) return;
     try {
@@ -190,6 +245,7 @@ class CameraFrameSource implements FrameSource {
   @override
   Future<void> dispose() async {
     await stop();
+    _stopRequested = true; // chặn start() mở lại sau khi đã dispose
     final controller = _controller;
     _controller = null;
     await controller?.dispose();
