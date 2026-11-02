@@ -76,6 +76,58 @@ jobs:
           # build/outputs/apk/release/ (đường dẫn đó của dự án Android thuần).
           ls -lh build/app/outputs/flutter-apk/
 
+      - name: Lưu artifact (trước bước kiểm chứng)
+        # Đặt TRƯỚC bước kiểm chứng có chủ đích: nếu kiểm chứng fail thì APK vẫn còn
+        # để tải về mổ ra xem, thay vì mất trắng sau 8 phút build.
+        uses: actions/upload-artifact@v4
+        with:
+          name: vocal-vision-apk
+          path: app/build/app/outputs/flutter-apk/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Chẩn đoán các bản libonnxruntime.so mà AGP đã merge
+        working-directory: app
+        # Bước này KHÔNG fail bao giờ. Nó trả lời câu hỏi mà log kiểm chứng không trả
+        # lời được: file nào đang nằm ở đâu trong cây build, bản nào có JNI, và
+        # extractOrtNativeLibs có thật sự tạo ra file không. Không có dữ liệu này thì
+        # mọi lần sửa build.gradle.kts cũng chỉ là đoán.
+        run: |
+          set +e
+          ort=1.28.0
+          curl -fsSL --retry 3 -o /tmp/ort.aar \
+            "https://repo1.maven.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/${ort}/onnxruntime-android-${ort}.aar"
+          echo "=== AAR gốc ==="
+          for a in arm64-v8a armeabi-v7a x86_64; do
+            unzip -p /tmp/ort.aar jni/$a/libonnxruntime.so > /tmp/aar_$a.so 2>/dev/null
+            printf '%-12s %12s byte  nm_D=%-5s strings=%-5s sha=%s\n' "$a" "$(stat -c %s /tmp/aar_$a.so)" \
+              "$(nm -D --defined-only /tmp/aar_$a.so 2>/dev/null | grep -c 'Java_ai_onnxruntime')" \
+              "$(strings -a /tmp/aar_$a.so | grep -c '^Java_ai_onnxruntime')" \
+              "$(sha256sum /tmp/aar_$a.so | cut -c1-12)"
+          done
+          # `nm -D --defined-only` là đo trực tiếp bảng ký hiệu động, còn `strings`
+          # chỉ đoán qua .dynstr. Dùng `strings` để kết luận thì một tệp đã strip
+          # có thể báo JNI=0 trong khi nó vẫn tải được đầy đủ JNI -> nén sai thành
+          # "bắt bug" thật không có. Bước kiểm chứng bên dưới vì vậy dựa vào `nm`.
+          echo "=== các bản libonnxruntime.so trong cây build (mỗi tệp là một ứng viên) ==="
+          find build -name 'libonnxruntime.so' -o -name 'libsherpa-onnx-c-api.so' 2>/dev/null | \
+          while read -r f; do
+            printf '%12s byte nm_D=%-5s strings=%-5s sha=%-12s %s\n' "$(stat -c %s "$f")" \
+              "$(nm -D --defined-only "$f" 2>/dev/null | grep -c 'Java_ai_onnxruntime')" \
+              "$(strings -a "$f" | grep -c '^Java_ai_onnxruntime')" \
+              "$(sha256sum "$f" | cut -c1-12)" "$f"
+          done
+          echo "=== thư mục jniLibs của module app (sản phẩm của extractOrtNativeLibs) ==="
+          # layout.buildDirectory của module :app trong dự án Flutter là
+          # app/build/app/, không phải app/build/ -> phải thử cả hai đường dẫn.
+          ls -lR build/app/ort-native-libs 2>/dev/null \
+            || ls -lR build/ort-native-libs 2>/dev/null \
+            || echo "không tồn tại -> task extract không tạo ra file nào"
+          echo "=== hồ sơ giải trình merge của AGP (nếu có) ==="
+          find build -maxdepth 6 \( -iname '*blame*' -o -iname '*native_libs*' \) 2>/dev/null | head -40
+          echo "=== APK ==="
+          ls -l build/app/outputs/flutter-apk/
+
       - name: Kiểm chứng APK chứa đủ cả hai đường ONNX Runtime
         working-directory: app
         # sherpa_onnx và flutter_onnxruntime cùng ghi libonnxruntime.so vào MỘT
@@ -110,8 +162,9 @@ jobs:
             unzip -p /tmp/ort.aar jni/$a/libonnxruntime.so > /tmp/from_aar.so
             want=$(sha256sum /tmp/from_aar.so | cut -d' ' -f1)
             got=$(sha256sum /tmp/in_apk.so | cut -d' ' -f1)
-            jni=$(strings -a /tmp/in_apk.so | grep -c '^Java_ai_onnxruntime' || true)
-            echo "$a: $(stat -c %s /tmp/in_apk.so) byte, JNI=$jni, jung_van_tay_AAR=$([ "$want" = "$got" ] && echo CO || echo KHONG)"
+            jni=$(nm -D --defined-only /tmp/in_apk.so 2>/dev/null | grep -c 'Java_ai_onnxruntime' || true)
+            str=$(strings -a /tmp/in_apk.so | grep -c '^Java_ai_onnxruntime' || true)
+            echo "$a: $(stat -c %s /tmp/in_apk.so) byte, nm_D=$jni, strings=$str, jung_van_tay_AAR=$([ "$want" = "$got" ] && echo CO || echo KHONG)"
             if [ "$jni" -lt 1 ]; then
               echo "::error::$a: APK đóng gói bản libonnxruntime.so KHÔNG có JNI - YOLO sẽ chết trên máy thật."
               exit 1
@@ -131,14 +184,6 @@ jobs:
             echo "::error::APK chi co $n tai san models/tts - thieu model hoac giong Piper."
             exit 1
           fi
-
-      - name: Lưu artifact (mặc định workflow không cho tải APK nếu không có Release)
-        uses: actions/upload-artifact@v4
-        with:
-          name: vocal-vision-apk
-          path: app/build/app/outputs/flutter-apk/*.apk
-          if-no-files-found: error
-          retention-days: 30
 
       - name: Tạo Release và đính APK
         if: startsWith(github.ref, 'refs/tags/v')

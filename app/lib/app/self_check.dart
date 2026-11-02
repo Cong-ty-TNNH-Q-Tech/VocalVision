@@ -105,14 +105,26 @@ class SelfCheck {
     selfTrace('selfcheck: log=${controller.log.length} spoken=${speech.spokenCount}');
 
     _check(
-      'phát hiện vật thể và sinh cảnh báo',
+      'engine phát hiện vật thể và ghi nhật ký',
       controller.log.isNotEmpty,
       controller.log.isEmpty ? 'trống' : controller.log.first.text,
+    );
+    // B2 - bất biến AN TOÀN, không phải kiểm tra hình thức. Nguồn phát lại là ảnh
+    // diễn, nên thuật toán vẫn tìm ra vật cản (`alertsSuppressed > 0` chứng minh
+    // pipeline còn chạy) nhưng KHÔNG câu nào được phép vào hàng đợi lời nói
+    // (`alertsSpoken == 0`). Ai bỏ gate `!_liveSource` thì đúng dòng này đỏ lên,
+    // thay vì để người mù nghe "tránh ra - xe" rút từ một tấm ảnh xe buýt cũ.
+    _check(
+      'ảnh mẫu không đọc cảnh báo vật cản',
+      controller.alertsSpoken == 0 && controller.alertsSuppressed > 0,
+      '${controller.alertsSuppressed} cảnh báo bị giữ lại, '
+          '${controller.alertsSpoken} câu vật cản vào hàng đợi',
     );
     _check(
       'Piper tổng hợp + phát thành tiếng',
       speech.spokenCount > 0,
-      '${speech.spokenCount} câu, câu gần nhất ${speech.lastSynthMs} ms / '
+      '${speech.spokenCount} câu (riêng chế độ kiểm tra là lời báo "ảnh mẫu", '
+          'không phải cảnh báo vật cản), câu gần nhất ${speech.lastSynthMs} ms / '
           '${speech.lastSeconds.toStringAsFixed(2)} s audio',
     );
     final out = silentOut;

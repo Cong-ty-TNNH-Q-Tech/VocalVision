@@ -222,6 +222,10 @@ class GuardController extends ChangeNotifier {
     alertsSpoken = 0;
     alertsDropped = 0;
     boxesIgnored = 0;
+    // Phải reset cùng lô với hai bộ đếm ở trên: để lại số của ca trước thì
+    // `healthLine()` báo "N cảnh báo bị giữ lại" ngay khi vừa bắt đầu, tức app
+    // nói dối về ca trực hiện tại bằng dữ liệu của ca đã tắt.
+    alertsSuppressed = 0;
 
     // Nguồn cũ phải đóng TRƯỚC khi gán nguồn mới: CameraController cũ vẫn giữ
     // phiên CameraX, mở lần hai trên nhiều máy trả lỗi vĩnh viễn tới khi khởi
@@ -237,6 +241,11 @@ class GuardController extends ChangeNotifier {
     // `startImageStream` trên nguồn không còn ai tham chiếu: camera sáng mãi.
     final src = await _pickSource();
     source = src;
+    // Gán TRƯỚC khi `start()`: camera đã đẩy khung hình ngay sau khi
+    // `startImageStream` thành công, còn `_liveSource` ở dưới thì chỉ gán sau khi
+    // `start()` return. Để muộn thì vài khung đầu của CA THẬT bị xử như ảnh diễn
+    // - tức vật cản thật bị im lặng. Hướng sai này không được phép tồn tại.
+    _liveSource = src.isLive;
     try {
       await src.start(_onFrame);
     } catch (e) {
@@ -255,6 +264,7 @@ class GuardController extends ChangeNotifier {
       statusMessage = 'Camera lỗi ($e), chuyển sang ảnh mẫu.';
       final demo = _replaySource();
       source = demo;
+      _liveSource = demo.isLive;
       try {
         await demo.start(_onFrame);
       } catch (e2) {
