@@ -80,32 +80,57 @@ jobs:
         working-directory: app
         # sherpa_onnx và flutter_onnxruntime cùng ghi libonnxruntime.so vào MỘT
         # đường dẫn trong APK. Bản của sherpa chỉ có C-API (0 symbol
-        # Java_ai_onnxruntime - đã đo trực tiếp trên file 21.2 MB trong pub cache),
+        # Java_ai_onnxruntime - đã đo trực tiếp trên file 21 MB trong pub cache),
         # còn YOLO đi qua ONNX Runtime *Java* nên nếu bản của sherpa thắng lúc
-        # merge thì app chết ngay lúc mở. Bước này mở APK thật ra kiểm, để rủi ro
-        # không phải chờ tới điện thoại của anh.
+        # merge thì app chết ngay lúc mở. Vì `packaging.jniLibs.pickFirsts` biến
+        # xung đột thành "không lỗi", bắt buộc phải mở APK thật ra đối chiếu.
+        # So BẰNG VÂN TAY (sha256 với file trích từ AAR Microsoft), không so số
+        # symbol JNI: dòng `implementation(...)` tự nó cũng đưa một bản có JNI vào
+        # tập merge, nên kiểm JNI một mình có thể XANH DÙ task extractOrtNativeLibs
+        # không chạy - đúng cái bẫy "pass rỗng" mà phiên bản trước của bước này mắc.
         run: |
           set -euo pipefail
-          apk=build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
-          unzip -p "$apk" lib/arm64-v8a/libonnxruntime.so > /tmp/ort.so
-          size=$(stat -c %s /tmp/ort.so)
-          jni=$(strings -a /tmp/ort.so | grep -c '^Java_ai_onnxruntime' || true)
-          capi=$(strings -a /tmp/ort.so | grep -c '^OrtGetApiBase$' || true)
-          echo "libonnxruntime.so: $size byte, JNI=$jni, C-API=$capi"
-          # 1.28.x của sherpa cũng có OrtGetApiBase, nên C-API một mình không chứng
-          # minh được gì; điều kiện sống còn là JNI (cho YOLO) + model/giọng đi kèm.
-          if [ "$jni" -lt 1 ]; then
-            echo "::error::APK đóng gói bản libonnxruntime.so KHÔNG có JNI - YOLO sẽ chết trên máy thật."
+          ort=1.28.0  # khớp ortVersion trong app/android/app/build.gradle.kts
+          curl -fsSL --retry 3 -o /tmp/ort.aar \
+            "https://repo1.maven.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/${ort}/onnxruntime-android-${ort}.aar"
+          for a in arm64-v8a armeabi-v7a x86_64; do
+            apk=build/app/outputs/flutter-apk/app-$a-release.apk
+            if [ "$a" = "arm64-v8a" ]; then
+              # ABI chính: thiếu một trong hai file là app mù hoặc mất tiếng.
+              unzip -l "$apk" | grep -qE "lib/arm64-v8a/libonnxruntime\.so" \
+                || { echo "::error::arm64-v8a thiếu libonnxruntime.so - YOLO không chạy được."; exit 1; }
+              unzip -l "$apk" | grep -qE "lib/arm64-v8a/libsherpa-onnx-c-api\.so" \
+                || { echo "::error::arm64-v8a thiếu libsherpa-onnx-c-api.so - mất tiếng."; exit 1; }
+            fi
+            if ! unzip -l "$apk" | grep -qE "lib/$a/libonnxruntime\.so"; then
+              echo ":warning::$a không có libonnxruntime.so (bỏ qua kiểm vân tay)"
+              continue
+            fi
+            unzip -p "$apk" lib/$a/libonnxruntime.so > /tmp/in_apk.so
+            unzip -p /tmp/ort.aar jni/$a/libonnxruntime.so > /tmp/from_aar.so
+            want=$(sha256sum /tmp/from_aar.so | cut -d' ' -f1)
+            got=$(sha256sum /tmp/in_apk.so | cut -d' ' -f1)
+            jni=$(strings -a /tmp/in_apk.so | grep -c '^Java_ai_onnxruntime' || true)
+            echo "$a: $(stat -c %s /tmp/in_apk.so) byte, JNI=$jni, jung_van_tay_AAR=$([ "$want" = "$got" ] && echo CO || echo KHONG)"
+            if [ "$jni" -lt 1 ]; then
+              echo "::error::$a: APK đóng gói bản libonnxruntime.so KHÔNG có JNI - YOLO sẽ chết trên máy thật."
+              exit 1
+            fi
+            if [ "$want" != "$got" ]; then
+              echo "::error::$a: .so trong APK không cùng vân tay với bản AAR Microsoft - bản của sherpa đã thắng merge."
+              exit 1
+            fi
+          done
+          # Đếm thay vì in danh sách: `| head` sẽ giết bước này một cách bất định
+          # (grep nhận SIGPIPE, pipefail biến thành exit 141) ngay khi số asset
+          # vượt quá số dòng cho phép - mà thêm giọng nói thì chắc chắn vượt.
+          n=$(unzip -l build/app/outputs/flutter-apk/app-arm64-v8a-release.apk \
+            | grep -cE 'assets/(models|tts)/' || true)
+          echo "tai san models/tts trong APK arm64-v8a: $n"
+          if [ "$n" -lt 18 ]; then
+            echo "::error::APK chi co $n tai san models/tts - thieu model hoac giong Piper."
             exit 1
           fi
-          # Chiều ngược lại cũng chết: libsherpa-onnx-c-api.so là thứ sherpa_onnx
-          # DynamicLibrary.open để tổng hợp tiếng. Trước đây từng có cách "xóa
-          # jniLibs của module sherpa" để hết xung đột - xóa luôn file này.
-          unzip -l "$apk" | grep -E 'lib/arm64-v8a/libsherpa-onnx-c-api\.so' \
-            || { echo "::error::APK thiếu libsherpa-onnx-c-api.so - mất tiếng."; exit 1; }
-          echo "--- tài sản trong APK ---"
-          unzip -l "$apk" | grep -E 'assets/(models|tts)/' | head -20
-          unzip -l "$apk" | grep -c 'libsherpa-onnx' | xargs echo "lib sherpa-onnx:" || true
 
       - name: Lưu artifact (mặc định workflow không cho tải APK nếu không có Release)
         uses: actions/upload-artifact@v4
