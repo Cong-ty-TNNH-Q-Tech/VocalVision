@@ -63,23 +63,32 @@ android {
 }
 
 dependencies {
-    // Bản AAR chính thức của Microsoft: file .so vừa có C-API vừa có JNI.
+    // AAR chính thức của Microsoft. Nhắc lại: file core `libonnxruntime.so` KHÔNG
+    // chứa JNI (đo ở run CI 41404439343: 28.637.280 byte, `nm -D` = 0 và `strings`
+    // = 0 ký hiệu `Java_ai_onnxruntime`). Cầu nối Java<->native của binding nằm ở
+    // file RIÊNG `libonnxruntime4j_jni.so` - xem microsoft/onnxruntime issue #6923.
     implementation("com.microsoft.onnxruntime:onnxruntime-android:$ortVersion")
 }
 
-// Hai plugin cần bản ONNX Runtime KHÁC NHAU của cùng một file tên:
-//  * YOLO đi qua ONNX Runtime *Java* (flutter_onnxruntime dùng AAR
-//    com.microsoft.onnxruntime) -> bắt buộc file .so phải xuất khẩu
-//    Java_ai_onnxruntime_*.
-//  * sherpa-onnx chỉ gọi C-API `OrtGetApiBase`, và bản .so nó đóng gói KHÔNG có
-//    JNI (đã đo: 0 ký hiệu Java_ai_onnxruntime trong file 21 MB của
-//    sherpa_onnx_android_arm64). Một file .so duy nhất được nạp cho cả hai, nên
-//    phải là bản của AAR - bản đó có cả C-API lẫn JNI.
+// Hai plugin cần hai THỨ khác nhau mang tên "ONNX Runtime":
+//  * YOLO đi qua ONNX Runtime *Java*: `FlutterOnnxruntimePlugin.kt` import
+//    `ai.onnxruntime.OrtSession`, nên bắt buộc phải có file JNI của binding
+//    (`libonnxruntime4j_jni.so`) - không phải file core - và file core cho binding
+//    gọi ngược lại.
+//  * sherpa-onnx (giọng Piper) chỉ gọi C-API `OrtGetApiBase`; bản .so nó đóng gói
+//    (22.249.560 byte arm64, đã đo trong pub cache) là bản C-API thuần.
+// Cùng tên `libonnxruntime.so` nhưng khác bản, mà `pickFirsts` ở trên biến xung
+// đột merge thành "không lỗi": im lặng đóng gói bản của sherpa thì YOLO chết trên
+// máy thật. Nên module app tự đưa bản của AAR vào jniLibs - jniLibs của app có
+// ưu tiên cao nhất khi AGP merge.
 //
-// jniLibs của module app có độ ưu tiên cao nhất khi AGP merge, nên cách an toàn
-// là TRÍCH file từ AAR về bỏ vào thư mục jniLibs của app. Tuyệt đối không xóa cả
-// thư mục jniLibs của sherpa: làm vậy mất luôn libsherpa-onnx-c-api.so, tức app
-// còn nhìn mà mất tiếng.
+// Không liệt kê đích danh từng file: AAR đặt những file nào trong `jni/<abi>/` là
+// chi tiết đóng gói, đổi theo bản. Pattern `libonnxruntime*.so` lấy đủ cả core lẫn
+// 4j JNI nếu chúng tồn tại, và KHÔNG đụng `libc++_shared.so` - bắt sherpa dùng
+// libc++ của AAR Microsoft là một rủi ro vô ích.
+//
+// Tuyệt đối không xóa cả thư mục jniLibs của sherpa: làm vậy mất luôn
+// `libsherpa-onnx-c-api.so`, tức app còn nhìn mà mất tiếng.
 val ortAar = configurations.detachedConfiguration(
     dependencies.create("com.microsoft.onnxruntime:onnxruntime-android:$ortVersion@aar"),
 ).apply {
@@ -89,18 +98,21 @@ val ortAar = configurations.detachedConfiguration(
 
 val extractOrtNativeLibs = tasks.register<Copy>("extractOrtNativeLibs") {
     group = "build"
-    description = "Giải libonnxruntime.so (bản có JNI) từ AAR ONNX Runtime ra jniLibs của app"
+    description = "Giải các libonnxruntime*.so (core + JNI binding) từ AAR ONNX Runtime ra jniLibs của app"
     inputs.files(ortAar)
     into(layout.buildDirectory.dir("ort-native-libs"))
     includeEmptyDirs = false
     from(ortAar.elements.map { jars -> jars.map { zipTree(it.asFile) } }) {
-        include("jni/*/libonnxruntime.so")
+        // `*.so` chứ không phải `libonnxruntime.so`: xem khối comment ở trên -
+        // binding Java cần thêm file JNI riêng, thiếu nó là UnsatisfiedLinkError
+        // ngay lần suy luận đầu tiên trên điện thoại.
+        include("jni/*/libonnxruntime*.so")
         eachFile {
             // AAR đặt ở jni/<abi>/..., còn jniLibs mong <abi>/...: bỏ một cấp.
-            // Cờ "directory" truyền vào là false vì pattern include chỉ khớp
-            // đúng MỘT file .so mỗi abi (includeEmptyDirs=false nên không có
-            // entry thư mục). Không dùng `relativePath.directories`: field đó
-            // private trong Gradle 8, script sẽ không biên dịch được.
+            // Cờ "directory" truyền vào là false vì mỗi entry khớp pattern là một file .so
+            // (includeEmptyDirs=false nên không có entry thư mục). Không dùng
+            // `relativePath.directories`: field đó private trong Gradle 8, script sẽ không
+            // biên dịch được.
             relativePath = RelativePath(false, *relativePath.segments.drop(1).toTypedArray())
         }
     }

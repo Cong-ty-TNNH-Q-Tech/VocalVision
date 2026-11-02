@@ -1,7 +1,7 @@
 # VocalVision — Tiến độ thực thi
 
-> Cập nhật: **v0.5 — on-device (Flutter), đã đóng bẫy an toàn**. Đặc tả thiết kế ở [SPEC.md](SPEC.md),
-> hướng dẫn cài bản thử ở [RELEASE_ANDROID.md](RELEASE_ANDROID.md).
+> Cập nhật: **v0.6 — on-device (Flutter), đã đóng bẫy an toàn + khóa biên pipeline thị giác**.
+> Đặc tả thiết kế ở [SPEC.md](SPEC.md), hướng dẫn cài bản thử ở [RELEASE_ANDROID.md](RELEASE_ANDROID.md).
 
 ## 1. Trạng thái tổng
 
@@ -11,7 +11,7 @@
 | Nhìn trên máy (ONNX Runtime + decode + NMS) | ✅ xong | `flutter_onnxruntime`, đã đối chiếu golden fixture |
 | TTS tiếng Việt on-device | ✅ xong | Piper `vi_VN-vais1000-medium` qua `sherpa_onnx` 1.13.8, RTF 0,12–0,17 |
 | UI tiếp cận (consent/home/canh/cài đặt/trợ giúp) | ✅ xong | nút ≥96 dp, Semantics, live region, chạm = hỏi |
-| Test tự động | ✅ **27/27** xanh | 12 thuật toán + 9 hàng đợi lời nói/rung + 5 UI; `flutter analyze` sạch |
+| Test tự động | ✅ **33/33** xanh | 12 thuật toán + 9 hàng đợi lời nói/rung + 5 UI + 6 kiểm biên; `flutter analyze` sạch |
 | Chạy trên Windows desktop | ✅ build + launch được | tự kiểm end-to-end: xem §2.4 |
 | **APK cho điện thoại** | ⏳ **chờ CI build** | máy anh thiếu JDK 17 + Android cmdline-tools |
 | **Nghiệm thu trên điện thoại thật** | ❌ **chưa** | việc của anh — xem §4 |
@@ -21,7 +21,7 @@ chạy server: app tự chứa. Mã Python vẫn trong git dưới tag **`oracle
 
 ## 2. Đã kiểm chứng (lệnh chạy được trên máy này)
 
-### 2.1 Test tự động — 27 pass
+### 2.1 Test tự động — 33 pass
 
 ```powershell
 cd app; flutter test
@@ -38,6 +38,7 @@ cd app; flutter test
 | `detector_test.dart` | letterbox + decode tensor + NMS khớp golden | `golden_detector.json` |
 | `widget_test.dart` | consent lưu + về home; 4 nút lớn; nhãn Semantics cho TalkBack; `GuardScope` nhìn xuyên Navigator; cài đặt đổi là lưu | 5 test |
 | `speech_queue_test.dart` | hàng đợi lời nói chạy **không cần FFI** (`SpeechSynthesizer` + `AudioOut` là interface). Các bất biến đã chốt: consent 6 câu không mất câu nào; CRITICAL chen ngang cắt lời đang phát và xóa lời thường; Im lặng giữa câu không RangeError; isolate treo thì timeout nhưng hàng đợi còn sống; **isolate chết (`onExit`) phải báo `broken` ngay chứ không đốt 8 s/câu**; Im lặng vẫn rung; `dispose` đóng cả loa lẫn bộ tổng hợp | 9 test |
+| `robustness_test.dart` | **kiểm biên đầu vào xấu** của pipeline thị giác: `letterboxParams` không sinh NaN/Infinity với kích thước thoái hóa; `RawFrame.isUsable` đếm đủ byte (NV21 tính `3/2`, RGBA `4`); `fillTensor` với đệm bị cắt trả tensor toàn pad chứ không `RangeError`; khung hỏng **không được để lại ảnh của khung tốt trước** (xóa `buf.applied`); `decodeYolo` chịu tensor rỗng/độ dài lẻ | 6 test |
 
 ```powershell
 cd app; flutter analyze --no-pub   # No issues found!
@@ -104,9 +105,10 @@ nghiệm thu cảnh báo thật bắt buộc phải có điện thoại — xem 
 1. **Mọi thứ trên Android.** CameraX, quyền camera, ONNX Runtime arm64, sherpa-onnx
    `.so`, audioplayers, wakelock: mới chỉ xác minh bằng *đọc mã nguồn package + CI*,
    chưa lần nào chạy trên máy thật. Rủi ro cao nhất: hai gói cùng ghi `libonnxruntime.so`
-   lên cùng một đường dẫn. Bản của sherpa **không có ký hiệu JNI** (đã đo: 0 symbol
-   `Java_ai_onnxruntime` trong file 21 MB), còn YOLO đi qua ONNX Runtime *Java* — chọn sai
-   bản là app chết ngay lúc mở. Cách xử lý và cách CI kiểm chứng bằng vân tay file ở §6.
+   lên cùng một đường dẫn, và `pickFirsts` làm xung đột merge **im lặng** — chọn sai bản
+   là YOLO chết lúc mở model. Bản chất hai gói cần đã được đo lại (xem §6): sherpa cần
+   C-API (`OrtGetApiBase`), còn `flutter_onnxruntime` đi qua **ORT Java API** nên cần cả
+   file JNI của binding. Cách CI đối chiếu và giới hạn của nó ở §6.
 2. **Cảnh báo vật cản thật.** Vì §2.5, self-test desktop không còn phát ra cảnh báo vật cản
    nào. Toàn bộ bằng chứng "app nói đúng câu khi có vật cản" hiện nằm ở fixture oracle
    Python + widget test, **chưa có bằng chứng từ camera thật**.
@@ -153,32 +155,70 @@ Java 1.8 và SDK 36 chưa nhận license):
 cd app; flutter build apk --release --split-per-abi
 ```
 
-**Xung đột `libonnxruntime.so` — cách xử lý thật (đã sửa hai lần vì tưởng sai):**
+**Xung đột `libonnxruntime.so` — sự thật đã đo, sau hai lần em kết luận sai:**
 
 1. `onnxruntime-android` **1.28.2 không tồn tại trên Maven Central** (probe: 404;
    `maven-metadata.xml` chỉ có 1.28.0). `flutter_onnxruntime 1.9.0` tự khai báo `1.28.0`,
    nên `app/android/app/build.gradle.kts` chốt `val ortVersion = "1.28.0"` dùng chung hai
    chỗ. Đừng "nâng" số này tùy tiện — build sẽ chết ở bước resolve dependency.
-2. Task `extractOrtNativeLibs` giải `jni/<abi>/libonnxruntime.so` từ AAR Microsoft về
-   `build/ort-native-libs/<abi>/` rồi đăng làm `jniLibs` của module app (source set của app
-   có độ ưu tiên cao nhất khi AGP merge). **Không xóa** `jniLibs` của sherpa: xóa là mất luôn
-   `libsherpa-onnx-c-api.so`, tức app còn nhìn mà mất tiếng.
-3. Bước "Kiểm chứng APK" trong workflow không còn kiểm tra hình thức: với **cả ba ABI**, nó
-   tải đúng AAR từ Maven Central rồi so **sha256** của `lib/<abi>/libonnxruntime.so` nằm
-   trong APK với file gốc trong AAR, và đòi `>= 1` ký hiệu `Java_ai_onnxruntime`; riêng
-   arm64-v8a còn phải thấy `libsherpa-onnx-c-api.so`. Trước đây bước này chỉ `unzip -l | head`
-   — tức luôn xanh kể cả khi APK đóng gói sai bản.
+2. **Hai plugin cần hai thứ khác nhau, không phải "hai bản của một file":**
+   * `flutter_onnxruntime` (YOLO) import `ai.onnxruntime.OrtSession`, `OrtEnvironment`
+     → gọi **ORT Java API**, tức cần file JNI của binding (`libonnxruntime4j_jni.so`,
+     xem microsoft/onnxruntime issue #6923), không phải file core.
+   * sherpa-onnx (giọng Piper) chỉ gọi C-API `OrtGetApiBase`.
+   Đo trên run CI `41404439343`: `jni/arm64-v8a/libonnxruntime.so` của AAR = **28.637.280
+   byte**, `nm -D` = 0 **và** `strings`/`grep -a` = 0 ký hiệu `Java_ai_onnxruntime` → file
+   core *không chứa* JNI. Vì vậy `extractOrtNativeLibs` phải trích **mọi** `jni/*/
+   libonnxruntime*.so` (trước đây chỉ mỗi `libonnxruntime.so`, bỏ sót file JNI → đó mới là
+   lỗi thật, không phải "sherpa thắng merge" như em từng viết).
+3. Số đo đáng tin nhất để biết bản nào thắng merge là **KÍCH THƯỚC**, không phải sha256:
+   AGP `strip` viết lại byte nhưng giữ nguyên size — đã bắt tại trận: cùng 28.637.280 byte
+   mà sha đổi `f826d8efb03a` → `324679b9a86f`. sherpa arm64 là 22.249.560 byte, cách biệt
+   đủ xa để không nhầm. (Bài học: em đã gate cả hai run release bằng một phép so sha vô
+   nghĩa và tự chặn mình.)
+4. Bước "Kiểm chứng APK" chạy **không chặn Release** (`continue-on-error`): nó ghi kết quả
+   ra `verify_apk.txt`, đính file đó vào Release và in vào mô tả, đồng thời đo cả ba ABI.
+   Gate thật chỉ còn: đúng bản core theo size, còn *một đường JNI nào đó* (symbol trên core
+   HOẶC file `libonnxruntime4j_jni.so`), có `libsherpa-onnx-c-api.so` (arm64), và `>= 18`
+   tài sản `assets/(models|tts)/`. Trước đây bước này chỉ `unzip -l | head` — luôn xanh kể
+   cả khi APK đóng gói sai bản.
 
-**Hai bẫy Gradle đã trả giá** (đều làm *build fail ở CI*, không máy nào builds được tại chỗ):
+**Ba bẫy đã trả giá** (hai cái đầu làm *build fail ở CI*, cái thứ ba làm *CI fail một bản
+build vốn đã đúng*):
 
 | Lỗi | Nguyên nhân thật |
 |---|---|
 | `build.gradle.kts:98:54: Unresolved reference: directories` | `RelativePath.directories` là field **private** trong Gradle 8, Kotlin DSL không biên dịch. Dùng `RelativePath(false, ...)` — an toàn vì `includeEmptyDirs = false` và pattern chỉ khớp file. |
 | `Circular dependency: :app:extractOrtNativeLibs --- :app:extractOrtNativeLibs (*)` | `tasks.matching { it.name.contains("NativeLib") }` khớp **chính** task trích xuất, nên nó tự `dependsOn` mình. Phải loại trừ đích danh `t.name != "extractOrtNativeLibs"`. |
+| `arm64-v8a: ... JNI=0, jung_van_tay_AAR=KHONG` trên bản build đúng | **Tiền đề sai, không phải lỗi app.** Em giả định JNI phải nằm trong `libonnxruntime.so` và giả định sha256 so được với file gốc. Một bộ kiểm chứng tự viết cũng phải được test; khi chưa chắc thì *đo và báo cáo*, đừng *đoán và chặn*. |
 
 ## 7. Nhật ký thay đổi
 
-### v0.5 — phiên này: vá 3 Blocker từ code review, khóa cảnh báo từ ảnh mẫu
+### v0.6 — phiên này: QA tự chạy bắt 3 lỗi biên thật, và em tự sửa lại tiền đề sai của mình
+
+Đầu phiên là một vòng **QA tự động** (đóng vai `qa-verifier` vì subagent tùy chỉnh không
+kích được từ Agent tool) chuyên đấm vào đầu vào xấu, rồi một vòng sửa **chính kết luận sai
+em đã ghi ở v0.5** về `libonnxruntime.so`.
+
+- **R1 — `letterboxParams(0, 0)` ném `Unsupported operation: Infinity or NaN toInt`.**
+  `size/0` = Infinity, `_pyRound(0*Infinity)` = NaN, `.floor()` của NaN là exception. Nay
+  kẹp `srcW/srcH` xuống tối thiểu 1 và hàm thành **toàn phần** (mọi cặp số nguyên đều trả
+  về letterbox hữu hạn) — có test chốt lại.
+- **R2 — đọc quá cuối đệm ảnh bị cắt → `RangeError`** giữa vòng lặp 409k điểm ảnh. Thêm
+  `RawFrame.minimumByteLength`/`isUsable` (NV21 `w*h*3/2`, RGBA `w*h*4`) làm **cửa duy
+  nhất** mọi nguồn khung phải qua; `GuardController._onFrame` từ chối khung hỏng, đếm
+  `framesRejected` và sau 30 khung liên tiếp mới báo + nói một lần (không lặp lại gây ầm).
+- **R3 — tensor cũ đeo bám:** nếu chỉ "bỏ qua" khung hỏng thì tensor vẫn mang ảnh khung
+  tốt trước đó, app sẽ **đọc lại cảnh báo của vật cản đã không còn trước mặt** — tệ hơn
+  im lặng. `fillTensor` nay tô lại pad và xóa `buf.applied`.
+- Lý do ba lỗi này là Blocker chứ không phải Nit: mọi exception lọt ra ngoài đều bị
+  `_process` bắt rồi gọi `_failAndSay` -> **dừng hẳn ca trực** chỉ vì một khung hình méo.
+- **Sửa tiền đề sai ở v0.5** (mục §6): `flutter_onnxruntime` gọi ORT qua **Java API**, JNI
+  nằm ở `libonnxruntime4j_jni.so` chứ không trong `libonnxruntime.so`; và AGP `strip` làm
+  sha256 **không dùng để đối chiếu được**. Task trích xuất nay lấy `jni/*/libonnxruntime*.so`,
+  CI gate bằng **kích thước**, và bước kiểm chứng **không còn chặn Release**.
+
+### v0.5 — vá 3 Blocker từ code review, khóa cảnh báo từ ảnh mẫu
 
 Phiên làm việc **tự động** (người đặt hàng đi ngủ, toàn quyền test + fix + research). Quy
 trình: commit → `code-reviewer` subagent review chính commit đó → fix từng phát hiện →

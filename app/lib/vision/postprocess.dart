@@ -75,10 +75,18 @@ int _pyRound(double x) {
 }
 
 /// Tính letterbox y hệt `letterbox()` trong công cụ export của oracle.
+///
+/// Hàm phải **tổng**: không input nào đẩy được nó ra ngoài. Với `srcW = 0` thì
+/// `size / 0` = Infinity, `_pyRound(0 * Infinity)` = NaN, và `double.floor()` của
+/// NaN ném `Unsupported operation: Infinity or NaN toInt` - tức một khung hình
+/// thoái hóa làm chết cả pipeline ngay trong `detect`. Clip về 1 ở đây là lớp
+/// phòng thủ thứ hai; lớp thứ nhất là `RawFrame.isUsable`.
 Letterbox letterboxParams(int srcW, int srcH, {int size = kImgSz}) {
-  final r = math.min(size / srcH, size / srcW);
-  final nw = _pyRound(srcW * r);
-  final nh = _pyRound(srcH * r);
+  final w = srcW < 1 ? 1 : srcW;
+  final h = srcH < 1 ? 1 : srcH;
+  final r = math.min(size / h, size / w);
+  final nw = _pyRound(w * r);
+  final nh = _pyRound(h * r);
   return Letterbox(
     ratio: r,
     padLeft: (size - nw) ~/ 2,

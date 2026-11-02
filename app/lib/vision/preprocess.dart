@@ -50,6 +50,22 @@ class RawFrame {
 
   int get byteLength => pixels.length;
 
+  /// Số byte **tối thiểu** đệm ảnh phải có để đọc được toàn khung theo [format].
+  ///
+  /// NV21 lưu Y cho hết khung rồi tới một plane UV bằng nửa số điểm ảnh, nên
+  /// `w*h*3/2`; RGBA8888 là `w*h*4`. Đếm đủ chứ không đoán: phần giải mã ảnh
+  /// (`ReplayFrameSource`) và CameraX đều có thể trả đệm bị cắt khi tiến trình
+  /// bị áp lực bộ nhớ, và đọc quá cuối đệm là `RangeError` giữa vòng lặp 409k
+  /// điểm ảnh.
+  int get minimumByteLength =>
+      format == FrameFormat.rgba8888 ? width * height * 4 : (width * height * 3) ~/ 2;
+
+  /// Khung này có an toàn để lấy điểm ảnh không?
+  ///
+  /// `false` khi kích thước thoái hóa (0) HOẶC đệm ngắn hơn khai báo. Đây là cửa
+  /// duy nhất mà mọi nguồn khung phải đi qua: xem `fillTensor`.
+  bool get isUsable => width > 0 && height > 0 && pixels.length >= minimumByteLength;
+
   /// Bề ngang sau khi xoay - không gian mà geometry/risk làm việc.
   int get displayWidth => rotated ? height : width;
   int get displayHeight => rotated ? width : height;
@@ -178,6 +194,23 @@ Float32List fillTensor({
 }) {
   final size = buf.size;
   final dst = buf.data;
+
+  // Khung hỏng -> trả về tensor toàn màu pad 114 (model sẽ không thấy gì), tức
+  // đường đi an toàn nhất, không phải RangeError hay NaN giữa chót suy luận. Lý
+  // do đặt ở đây: `GuardController._process` bắt mọi exception và gọi
+  // `_failAndSay` - một khung hình hỏng sẽ **dừng cả ca trực** và nói "Lỗi xử lý
+  // khung hình". Với người mù đang đi đường, thiết bị nghỉ giữa chừng nguy hiểm
+  // gần bằng nó im lặng.
+  //
+  // `buf.applied = null` buộc lần kế tiếp phải tô lại pad: nếu chỉ return mà giữ
+  // `applied` thì tensor còn mang ảnh của khung tốt trước đó, và app sẽ đọc lại
+  // cảnh báo của một vật cản đã không còn trước mặt - tệ hơn cả im lặng.
+  if (!frame.isUsable) {
+    _repad(dst);
+    buf.applied = null;
+    return dst;
+  }
+
   final bw = frame.width; // đệm theo trục cảm biến
   final bh = frame.height;
   final dw = frame.displayWidth; // không gian hiển thị sau khi xoay

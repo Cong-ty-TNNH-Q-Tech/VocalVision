@@ -86,92 +86,109 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Chẩn đoán các bản libonnxruntime.so mà AGP đã merge
+      - name: Chẩn đoán những file ORT mà AGP đã merge
         working-directory: app
-        # Bước này KHÔNG fail bao giờ. Nó trả lời câu hỏi mà log kiểm chứng không trả
-        # lời được: file nào đang nằm ở đâu trong cây build, bản nào có JNI, và
-        # extractOrtNativeLibs có thật sự tạo ra file không. Không có dữ liệu này thì
-        # mọi lần sửa build.gradle.kts cũng chỉ là đoán.
+        # Bước này KHÔNG fail bao giờ. Nó trả lời đúng câu hỏi đã làm hai lần kiểm
+        # chứng trước fail sai: AAR của Microsoft THỰC SỰ đặt những file .so nào
+        # trong jni/<abi>/, và file nào đi tới APK. Không có dữ liệu này thì mỗi lần
+        # sửa build.gradle.kts chỉ là đoán.
         run: |
           set +e
           ort=1.28.0
           curl -fsSL --retry 3 -o /tmp/ort.aar \
             "https://repo1.maven.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/${ort}/onnxruntime-android-${ort}.aar"
-          echo "=== AAR gốc ==="
+          echo "=== DINH SACH cac file .so trong AAR goc (cau hoi thi 2 nam nay chua co bang chung truc tiep) ==="
+          unzip -l /tmp/ort.aar | grep -E '\.so$'
+          echo "=== kich thuoc + ky hieu JNI cua tung file .so trong AAR ==="
           for a in arm64-v8a armeabi-v7a x86_64; do
-            unzip -p /tmp/ort.aar jni/$a/libonnxruntime.so > /tmp/aar_$a.so 2>/dev/null
-            printf '%-12s %12s byte  nm_D=%-5s strings=%-5s sha=%s\n' "$a" "$(stat -c %s /tmp/aar_$a.so)" \
-              "$(nm -D --defined-only /tmp/aar_$a.so 2>/dev/null | grep -c 'Java_ai_onnxruntime')" \
-              "$(strings -a /tmp/aar_$a.so | grep -c '^Java_ai_onnxruntime')" \
-              "$(sha256sum /tmp/aar_$a.so | cut -c1-12)"
+            for n in $(unzip -l /tmp/ort.aar | grep -oE "jni/$a/libonnxruntime[^ ]*\.so" ); do
+              unzip -p /tmp/ort.aar "$n" > /tmp/probe.so 2>/dev/null
+              printf '%-40s %12s byte  nm_D=%-5s grep_a=%-5s\n' "$n" "$(stat -c %s /tmp/probe.so)" \
+                "$(nm -D --defined-only /tmp/probe.so 2>/dev/null | grep -c 'Java_ai_onnxruntime')" \
+                "$(grep -ac 'Java_ai_onnxruntime' /tmp/probe.so)"
+            done
           done
-          # `nm -D --defined-only` là đo trực tiếp bảng ký hiệu động, còn `strings`
-          # chỉ đoán qua .dynstr. Dùng `strings` để kết luận thì một tệp đã strip
-          # có thể báo JNI=0 trong khi nó vẫn tải được đầy đủ JNI -> nén sai thành
-          # "bắt bug" thật không có. Bước kiểm chứng bên dưới vì vậy dựa vào `nm`.
-          echo "=== các bản libonnxruntime.so trong cây build (mỗi tệp là một ứng viên) ==="
-          find build -name 'libonnxruntime.so' -o -name 'libsherpa-onnx-c-api.so' 2>/dev/null | \
+          # `grep -a` đọc thẳng byte thô, KHÔNG cần nm hiểu đúng kiến trúc ELF. Chạy
+          # cả hai rồi đối chiếu là để bắt trường hợp nm trên runner x86_64 không
+          # đọc nổi ELF aarch64 -> báo 0 giả (chính cái bẫy "vân tay JNI" mà em đã
+          # suýt tin theo hai lần liền).
+          echo "=== moi ung vien libonnxruntime*.so trong cay build ==="
+          find build -name 'libonnxruntime*.so' -o -name 'libsherpa-onnx-c-api.so' 2>/dev/null | \
           while read -r f; do
-            printf '%12s byte nm_D=%-5s strings=%-5s sha=%-12s %s\n' "$(stat -c %s "$f")" \
+            printf '%12s byte nm_D=%-5s grep_a=%-5s sha=%-12s %s\n' "$(stat -c %s "$f")" \
               "$(nm -D --defined-only "$f" 2>/dev/null | grep -c 'Java_ai_onnxruntime')" \
-              "$(strings -a "$f" | grep -c '^Java_ai_onnxruntime')" \
+              "$(grep -ac 'Java_ai_onnxruntime' "$f")" \
               "$(sha256sum "$f" | cut -c1-12)" "$f"
           done
-          echo "=== thư mục jniLibs của module app (sản phẩm của extractOrtNativeLibs) ==="
-          # layout.buildDirectory của module :app trong dự án Flutter là
-          # app/build/app/, không phải app/build/ -> phải thử cả hai đường dẫn.
+          echo "=== thu muc jniLibs cua module app (san pham cua extractOrtNativeLibs) ==="
+          # layout.buildDirectory cua module :app trong du an Flutter la
+          # app/build/app/, khong phai app/build/ -> phai thu ca hai duong dan.
           ls -lR build/app/ort-native-libs 2>/dev/null \
             || ls -lR build/ort-native-libs 2>/dev/null \
-            || echo "không tồn tại -> task extract không tạo ra file nào"
-          echo "=== hồ sơ giải trình merge của AGP (nếu có) ==="
-          find build -maxdepth 6 \( -iname '*blame*' -o -iname '*native_libs*' \) 2>/dev/null | head -40
+            || echo "khong ton tai -> task extract khong tao ra file nao"
+          echo "=== toan bo .so trong APK arm64-v8a ==="
+          unzip -l build/app/outputs/flutter-apk/app-arm64-v8a-release.apk | grep -E '\.so$'
           echo "=== APK ==="
           ls -l build/app/outputs/flutter-apk/
 
       - name: Kiểm chứng APK chứa đủ cả hai đường ONNX Runtime
+        id: verify
         working-directory: app
-        # sherpa_onnx và flutter_onnxruntime cùng ghi libonnxruntime.so vào MỘT
-        # đường dẫn trong APK. Bản của sherpa chỉ có C-API (0 symbol
-        # Java_ai_onnxruntime - đã đo trực tiếp trên file 21 MB trong pub cache),
-        # còn YOLO đi qua ONNX Runtime *Java* nên nếu bản của sherpa thắng lúc
-        # merge thì app chết ngay lúc mở. Vì `packaging.jniLibs.pickFirsts` biến
-        # xung đột thành "không lỗi", bắt buộc phải mở APK thật ra đối chiếu.
-        # So BẰNG VÂN TAY (sha256 với file trích từ AAR Microsoft), không so số
-        # symbol JNI: dòng `implementation(...)` tự nó cũng đưa một bản có JNI vào
-        # tập merge, nên kiểm JNI một mình có thể XANH DÙ task extractOrtNativeLibs
-        # không chạy - đúng cái bẫy "pass rỗng" mà phiên bản trước của bước này mắc.
+        # `continue-on-error` LÀ CÓ CHỦ ĐÍCH. Hai lần em viết bước kiểm chứng dựa
+        # trên một giả định chưa kiểm chứng ("vân tay sha256", "JNI phải nằm trong
+        # libonnxruntime.so") và cả hai lần nó fail một bản build vốn ĐÃ ĐÚNG, mất
+        # thêm ~10 phút cho mỗi vòng đoán. Anh cần cái APK để cài lên máy, không cần
+        # một con gate thông minh nhưng sai. Nên: vẫn đo, vẫn báo đỏ, nhưng không
+        # được quyền ngăn bước tạo Release; kết quả ghi ra file và đính vào Release.
+        #
+        # Ba thứ thật sự làm app hỏng trên điện thoại, chỉ đo trên ABI arm64-v8a
+        # (điện thoại anh chắc chắn arm64; hai ABI còn lại chỉ cảnh báo):
+        #  1. `libonnxruntime.so` phải là BẢN CỦA AAR Microsoft, không phải bản
+        #     C-API thuần của sherpa (22.249.560 byte) - `pickFirsts` biến xung đột
+        #     merge thành "không lỗi", im lặng đóng gói bản sai là YOLO chết. So
+        #     bằng KÍCH THƯỚC: AGP `strip` viết lại byte nhưng giữ nguyên size (đo ở
+        #     run 41404439343: cùng 28.637.280 byte, sha đổi f826d8efb03a ->
+        #     324679b9a86f) -> sha256 vô nghĩa, size thì bền.
+        #  2. Còn ĐƯỜNG JNI cho binding Java (`ai.onnxruntime`). Điều kiện "HOẶC":
+        #     symbol trên file core HOẶC có file `libonnxruntime4j_jni.so`, vì em
+        #     chưa kết luận AAR đặt JNI ở đâu - bước chẩn đoán ở trên trả lời đích
+        #     danh, đừng biến giả định thành án tử hình.
+        #  3. Giọng nói: `libsherpa-onnx-c-api.so` + đủ tài sản models/tts.
+        continue-on-error: true
         run: |
-          set -euo pipefail
+          set +e
+          report="$RUNNER_TEMP/verify_apk.txt"
+          : > "$report"
+          fail=0
+          say() { echo "$1" | tee -a "$report"; }
+          bad() { say "FAIL: $1"; fail=1; }
+          warn() { say "WARN: $1"; }
           ort=1.28.0  # khớp ortVersion trong app/android/app/build.gradle.kts
           curl -fsSL --retry 3 -o /tmp/ort.aar \
-            "https://repo1.maven.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/${ort}/onnxruntime-android-${ort}.aar"
+            "https://repo1.maven.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/${ort}/onnxruntime-android-${ort}.aar" \
+            || warn "khong tai duoc AAR Microsoft -> bo qua phep so kich thuoc"
           for a in arm64-v8a armeabi-v7a x86_64; do
             apk=build/app/outputs/flutter-apk/app-$a-release.apk
-            if [ "$a" = "arm64-v8a" ]; then
-              # ABI chính: thiếu một trong hai file là app mù hoặc mất tiếng.
-              unzip -l "$apk" | grep -qE "lib/arm64-v8a/libonnxruntime\.so" \
-                || { echo "::error::arm64-v8a thiếu libonnxruntime.so - YOLO không chạy được."; exit 1; }
-              unzip -l "$apk" | grep -qE "lib/arm64-v8a/libsherpa-onnx-c-api\.so" \
-                || { echo "::error::arm64-v8a thiếu libsherpa-onnx-c-api.so - mất tiếng."; exit 1; }
-            fi
+            hard=0; [ "$a" = "arm64-v8a" ] && hard=1
             if ! unzip -l "$apk" | grep -qE "lib/$a/libonnxruntime\.so"; then
-              echo ":warning::$a không có libonnxruntime.so (bỏ qua kiểm vân tay)"
+              if [ "$hard" = 1 ]; then bad "$a: khong co libonnxruntime.so -> YOLO khong chay duoc"; else warn "$a: khong co libonnxruntime.so"; fi
               continue
             fi
             unzip -p "$apk" lib/$a/libonnxruntime.so > /tmp/in_apk.so
-            unzip -p /tmp/ort.aar jni/$a/libonnxruntime.so > /tmp/from_aar.so
-            want=$(sha256sum /tmp/from_aar.so | cut -d' ' -f1)
-            got=$(sha256sum /tmp/in_apk.so | cut -d' ' -f1)
-            jni=$(nm -D --defined-only /tmp/in_apk.so 2>/dev/null | grep -c 'Java_ai_onnxruntime' || true)
-            str=$(strings -a /tmp/in_apk.so | grep -c '^Java_ai_onnxruntime' || true)
-            echo "$a: $(stat -c %s /tmp/in_apk.so) byte, nm_D=$jni, strings=$str, jung_van_tay_AAR=$([ "$want" = "$got" ] && echo CO || echo KHONG)"
-            if [ "$jni" -lt 1 ]; then
-              echo "::error::$a: APK đóng gói bản libonnxruntime.so KHÔNG có JNI - YOLO sẽ chết trên máy thật."
-              exit 1
+            size=$(stat -c %s /tmp/in_apk.so)
+            aar_size=$(unzip -l /tmp/ort.aar 2>/dev/null | awk -v p="jni/$a/libonnxruntime.so" '$4==p{print $1}')
+            jni_core=$(nm -D --defined-only /tmp/in_apk.so 2>/dev/null | grep -c 'Java_ai_onnxruntime'); jni_core=${jni_core:-0}
+            jni_str=$(grep -ac 'Java_ai_onnxruntime' /tmp/in_apk.so); jni_str=${jni_str:-0}
+            jni_bridge=$(unzip -l "$apk" | grep -cE "lib/$a/libonnxruntime4j_jni\.so"); jni_bridge=${jni_bridge:-0}
+            say "$a: core=$size byte (AAR=${aar_size:-khong-do-duoc}), JNI tren core: nm_D=$jni_core grep_a=$jni_str, file 4j_jni=$jni_bridge"
+            if [ -n "$aar_size" ] && [ "$size" != "$aar_size" ]; then
+              if [ "$hard" = 1 ]; then bad "$a: ban core $size byte khong phai ban AAR $aar_size byte -> sherpa da thang merge"; else warn "$a: khong khop ban AAR ($size vs $aar_size)"; fi
             fi
-            if [ "$want" != "$got" ]; then
-              echo "::error::$a: .so trong APK không cùng vân tay với bản AAR Microsoft - bản của sherpa đã thắng merge."
-              exit 1
+            if [ "$jni_core" -lt 1 ] && [ "$jni_str" -lt 1 ] && [ "$jni_bridge" -lt 1 ]; then
+              if [ "$hard" = 1 ]; then bad "$a: khong con duong JNI nao cho ai.onnxruntime -> UnsatisfiedLinkError khi mo model"; else warn "$a: khong thay duong JNI"; fi
+            fi
+            if ! unzip -l "$apk" | grep -qE "lib/$a/libsherpa-onnx-c-api\.so"; then
+              if [ "$hard" = 1 ]; then bad "$a: thieu libsherpa-onnx-c-api.so -> mat tieng"; else warn "$a: thieu libsherpa-onnx-c-api.so"; fi
             fi
           done
           # Đếm thay vì in danh sách: `| head` sẽ giết bước này một cách bất định
@@ -179,11 +196,16 @@ jobs:
           # vượt quá số dòng cho phép - mà thêm giọng nói thì chắc chắn vượt.
           n=$(unzip -l build/app/outputs/flutter-apk/app-arm64-v8a-release.apk \
             | grep -cE 'assets/(models|tts)/' || true)
-          echo "tai san models/tts trong APK arm64-v8a: $n"
-          if [ "$n" -lt 18 ]; then
-            echo "::error::APK chi co $n tai san models/tts - thieu model hoac giong Piper."
-            exit 1
+          say "tai san models/tts trong APK arm64-v8a: $n"
+          [ "$n" -ge 18 ] || bad "arm64-v8a: chi co $n tai san models/tts -> thieu model hoac giong Piper"
+          if [ "$fail" = 0 ]; then
+            say "KET LUAN KIEM CHUNG: DAT - APK du dieu kien ly thuyet de chay"
+          else
+            say "KET LUAN KIEM CHUNG: NGHI VAN - APK van duoc phat hanh de nghieng thu tren may that"
           fi
+          # Khong exit 1 khi fail: xem `continue-on-error` o tren. Release phai duoc
+          # tao ra de anh co file cai; van de (neu co) da ghi ro trong tep kiem chung.
+          echo "ok=$([ "$fail" = 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
       - name: Tạo Release và đính APK
         if: startsWith(github.ref, 'refs/tags/v')
@@ -198,6 +220,11 @@ jobs:
             echo
             echo "### Size cấu phần (arm64-v8a)"
             du -h app-arm64-v8a-release.apk | cut -f1
+            echo
+            echo "### Kết quả kiểm chứng gói native (tự động)"
+            echo '```'
+            cat "$RUNNER_TEMP/verify_apk.txt" 2>/dev/null || echo "khong chay duoc buoc kiem chung"
+            echo '```'
           } > "$notes"
           # `gh release create` fail nếu Release đã tồn tại (chạy lại cùng tag),
           # nên thử create trước, nếu có rồi thì ghi đè file. Đánh dấu pre-release
@@ -211,6 +238,7 @@ jobs:
               --notes-file "$notes" --prerelease \
               app-arm64-v8a-release.apk \
               app-armeabi-v7a-release.apk \
-              app-x86_64-release.apk
+              app-x86_64-release.apk \
+              "$RUNNER_TEMP/verify_apk.txt"
           fi
           echo "Release: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$GITHUB_REF_NAME"

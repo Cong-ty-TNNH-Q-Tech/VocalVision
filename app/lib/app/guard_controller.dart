@@ -87,6 +87,12 @@ class GuardController extends ChangeNotifier {
   /// được nghe lời cảnh báo rút từ một tấm ảnh diễn.
   int alertsSuppressed = 0;
 
+  /// Khung hình bị **từ chối trước khi suy luận** vì đệm ảnh thoái hóa (0x0) hoặc
+  /// ngắn hơn khai báo. Khác `framesSkipped` (bỏ vì đang bận): đây là khung hỏng.
+  int framesRejected = 0;
+  int _consecutiveRejects = 0;
+  bool _rejectReported = false;
+
   /// `true` khi ca trực đang ăn hình từ camera thật.
   ///
   /// Đọc từ field chứ không từ `source` để `_process` (đang await suy luận) không
@@ -219,6 +225,9 @@ class GuardController extends ChangeNotifier {
     log.clear();
     framesProcessed = 0;
     framesSkipped = 0;
+    framesRejected = 0;
+    _consecutiveRejects = 0;
+    _rejectReported = false;
     alertsSpoken = 0;
     alertsDropped = 0;
     boxesIgnored = 0;
@@ -464,6 +473,22 @@ class GuardController extends ChangeNotifier {
       framesSkipped++;
       return;
     }
+    if (!frame.isUsable) {
+      // Đếm ở đây không phải cho có: watchdog chỉ phát hiện camera **ngừng gửi**
+      // khung hình. Loại gửi liên tục những khung 0x0 hoặc bị cắt thì watchdog im
+      // lặng, `fillTensor` trả tensor màu xám, và người dùng đứng trước xe tải mà
+      // vẫn nghe app báo "đang quét". 30 khung liên tiếp ~ 2 giây ở 15 fps: đủ ngắn
+      // để khỏi nhiễu vì một trạm lỏng le, đủ dài để kết luận nguồn hỏng thật.
+      framesRejected++;
+      _consecutiveRejects++;
+      if (_consecutiveRejects >= 30 && !_rejectReported) {
+        _rejectReported = true;
+        unawaited(_failAndSay('khung hình từ ${source?.label ?? 'nguồn khung hình'} không hợp lệ'));
+      }
+      return;
+    }
+    _consecutiveRejects = 0;
+    _rejectReported = false;
     _busy = true;
     unawaited(_process(frame));
   }
@@ -628,6 +653,7 @@ class GuardController extends ChangeNotifier {
   String healthLine() =>
       '${fps.toStringAsFixed(1)} khung/giây, $lastFrameMs ms mỗi khung, '
       '$framesSkipped khung bị bỏ, '
+      '${framesRejected > 0 ? '$framesRejected khung hỏng bị từ chối, ' : ''}'
       '$alertsSpoken cảnh báo vào hàng, ${speech.spokenCount} câu đã phát, '
       '$alertsDropped cảnh báo không nói được'
       '${_liveSource ? '' : ', $alertsSuppressed cảnh báo bị giữ lại vì là ảnh mẫu'}';
