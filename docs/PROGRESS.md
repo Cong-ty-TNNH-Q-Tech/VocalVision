@@ -1,7 +1,8 @@
 # VocalVision — Tiến độ thực thi
 
 > Cập nhật: **v0.7 — on-device (Flutter), Release APK đã lên GitHub, màn hình canh báo sống sót qua chữ 3.0x**.
-> Đặc tả thiết kế ở [SPEC.md](SPEC.md), hướng dẫn cài bản thử ở [RELEASE_ANDROID.md](RELEASE_ANDROID.md).
+> Đặc tả thiết kế ở [SPEC.md](SPEC.md), hướng dẫn cài bản thử ở [RELEASE_ANDROID.md](RELEASE_ANDROID.md),
+> toàn bộ bằng chứng test/CI ở [QA_REPORT.md](QA_REPORT.md).
 
 ## 1. Trạng thái tổng
 
@@ -13,7 +14,7 @@
 | UI tiếp cận (consent/home/canh/cài đặt/trợ giúp) | ✅ xong | nút ≥96 dp, Semantics, live region, chạm = hỏi |
 | Test tự động | ✅ **44/44** xanh | 12 thuật toán + 9 hàng đợi lời nói/rung + 5 UI + 6 kiểm biên + **11 tiếp cận (tương phản/tràn hộp/node ngữ nghĩa)**; `flutter analyze` sạch |
 | Chạy trên Windows desktop | ✅ build + launch được | tự kiểm end-to-end: xem §2.4 |
-| **APK cho điện thoại** | ✅ **có Release** | `v0.1.2` (3 APK + `verify_apk.txt`); `v0.1.3` kèm bản sửa giao diện đang build |
+| **APK cho điện thoại** | ✅ **có Release** | Mới nhất **`v0.1.3`** (arm64 125.704.000 B) — kèm bản sửa giao diện/tiếp cận; `v0.1.2` vẫn còn trên GitHub. Bằng chứng: [QA_REPORT.md](QA_REPORT.md) |
 | **Nghiệm thu trên điện thoại thật** | ❌ **chưa** | việc của anh — xem §4 |
 
 Đã gỡ khỏi cây làm việc: `backend/` (FastAPI) và `mobile/` (Expo Go). Không còn đường nào
@@ -121,8 +122,8 @@ nghiệm thu cảnh báo thật bắt buộc phải có điện thoại — xem 
 
 ## 4. Bước tiếp theo — phần của anh
 
-1. Đợi GitHub Actions build xong (xem §6), mở Release **`v0.1.3`** (bản có sửa giao
-diễn; nếu chưa kịp thì `v0.1.2` vẫn cài được), tải
+1. Mở Release **`v0.1.3`** (link ở §2.4 QA_REPORT, hoặc
+   `gh release view v0.1.3 --web`), tải
    **`app-arm64-v8a-release.apk`** (~120–130 MB). Bản `armeabi-v7a` cho máy cũ, còn
    `x86_64` chỉ để chạy trên máy ảo — đừng dùng bản "universal" vì nó mang cả ba ABI.
 2. Cài + mở app, bấm "Tôi hiểu", bấm **BẮT ĐẦU**, cấp quyền Camera.
