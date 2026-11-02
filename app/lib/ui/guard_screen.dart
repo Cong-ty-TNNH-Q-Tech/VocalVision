@@ -82,25 +82,54 @@ class _GuardScreenState extends State<GuardScreen> {
     },
   );
 
-  Widget _statusRow(GuardController c) => Wrap(
-    children: [
-      StatusChip(
-        text: 'Nguồn: ${c.source?.label ?? c.statusMessage ?? '...'}',
-        color: c.phase == GuardPhase.running ? Tone.info : Tone.warning,
-        icon: Icons.camera_rounded,
-      ),
-      StatusChip(
-        text: '${c.fps.toStringAsFixed(1)} fps',
-        color: c.fps >= 3 ? Tone.info : Tone.warning,
-        icon: Icons.speed_rounded,
-      ),
-      StatusChip(
-        text: c.speech.muted ? 'Đang im lặng' : 'Có tiếng',
-        color: c.speech.muted ? Tone.critical : Tone.info,
-        icon: Icons.volume_up_rounded,
-      ),
-    ],
-  );
+  Widget _statusRow(GuardController c) {
+    // Chip nguồn KHÔNG được lấy `statusMessage` làm nội dung như bản cũ: đó là một
+    // câu lỗi dài ("Không mở được camera: ..."), nhét vào chip maxLines 2 là hàng
+    // trạng thái cao thêm ~60 dp và đẩy cả màn hình tràn xuống dưới (đo thật: 62 px
+    // overflow ở 360x640 dp, chữ 1.0x). Câu lỗi đã có chỗ của nó - dòng chữ trong
+    // khung hình và nhật ký cảnh báo - còn chip thì phải NGẮN.
+    final source =
+        c.source?.label ??
+        switch (c.phase) {
+          GuardPhase.booting => 'đang chuẩn bị',
+          GuardPhase.starting => 'đang mở',
+          GuardPhase.running => 'chưa rõ',
+          GuardPhase.failed => 'lỗi',
+          GuardPhase.stopped => 'đã dừng',
+          GuardPhase.idle => '...',
+        };
+    final scale = MediaQuery.textScalerOf(context).scale(100) / 100;
+    // Ở chữ to, `Wrap` biến ba chip thành BA HÀNG: mỗi chip một mình một hàng vì
+    // nhãn dài hơn cả bề ngang 328 dp. Hàng trạng thái cao thêm ~100 dp ăn mất chỗ
+    // của khung hình và gây tràn cả màn hình (đo: 49 px ở 2.0x, 17 px ở 1.3x).
+    // Chip nguồn là thứ duy nhất không thể bỏ - nó cho biết app đang nhìn bằng gì.
+    return Wrap(
+      children: [
+        StatusChip(
+          text: 'Nguồn: $source',
+          color: c.phase == GuardPhase.running ? Tone.info : Tone.warning,
+          icon: Icons.camera_rounded,
+        ),
+        // fps là số cho người lập trình, không phải cho người mù: nó đã có trong
+        // `healthLine()` khi ai đó bấm nghe. Ở chữ to nó chiếm một hàng đắt giá.
+        // Ngưỡng 1.3 (không phải 1.5) là do đo: ở 1.3x + 360x640 dp, ba chip thành
+        // ba hàng ~106 dp và màn hình tràn đúng 17 px. Trạng thái tiếng cũng KHÔNG
+        // cần chip: nó đã là CHÍNH NHÃN của nút "Im lặng"/"Có tiếng" bên dưới.
+        if (scale < 1.3)
+          StatusChip(
+            text: '${c.fps.toStringAsFixed(1)} fps',
+            color: c.fps >= 3 ? Tone.info : Tone.warning,
+            icon: Icons.speed_rounded,
+          ),
+        if (scale < 1.3)
+          StatusChip(
+            text: c.speech.muted ? 'Đang im lặng' : 'Có tiếng',
+            color: c.speech.muted ? Tone.critical : Tone.info,
+            icon: Icons.volume_up_rounded,
+          ),
+      ],
+    );
+  }
 
   Widget _frameView(BuildContext context, GuardController c) {
     final hint = switch (c.phase) {
@@ -116,12 +145,19 @@ class _GuardScreenState extends State<GuardScreen> {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: c.requestDescribe,
+        // TalkBack mà thấy HAI node cùng hành động chạm (node `Semantics` ở trên +
+        // node do `GestureDetector` tự tạo) thì đọc đúp "chạm hai lần để kích hoạt",
+        // và người nghe phải lần tiêu điểm qua một ô giả. Vùng chạm thật vẫn là
+        // GestureDetector; chỉ bỏ nó khỏi cây ngữ nghĩa.
+        excludeFromSemantics: true,
         child: Container(
           decoration: BoxDecoration(
             color: const Color(0xFF070707),
             borderRadius: BorderRadius.circular(18),
             border: Border.all(
-              color: c.phase == GuardPhase.failed ? Tone.critical : Tone.surface,
+              color: c.phase == GuardPhase.failed
+                  ? Tone.critical
+                  : Tone.surface,
               width: 3,
             ),
           ),
@@ -146,7 +182,9 @@ class _GuardScreenState extends State<GuardScreen> {
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 17,
-                    color: c.phase == GuardPhase.failed ? Tone.critical : Tone.dim,
+                    color: c.phase == GuardPhase.failed
+                        ? Tone.critical
+                        : Tone.dim,
                   ),
                 ),
               ),
@@ -154,7 +192,9 @@ class _GuardScreenState extends State<GuardScreen> {
                 Center(
                   child: Text(
                     'Không thấy vật nào trong tầm',
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Tone.dim),
+                    style: Theme.of(
+                      context,
+                    ).textTheme.bodyMedium?.copyWith(color: Tone.dim),
                   ),
                 ),
             ],
@@ -167,11 +207,26 @@ class _GuardScreenState extends State<GuardScreen> {
   /// Ba dòng gần nhất, màu theo mức. `liveRegion` để trình đọc màn hình nói lại.
   Widget _alertPanel(BuildContext context, GuardController c) {
     final lines = c.log.take(3).toList();
+    final scale = MediaQuery.textScalerOf(context).scale(100) / 100;
     return Semantics(
       liveRegion: true,
-      label: lines.isEmpty ? 'Chưa có cảnh báo nào' : [for (final l in lines) l.text].join('. '),
+      label: lines.isEmpty
+          ? 'Chưa có cảnh báo nào'
+          : [for (final l in lines) l.text].join('. '),
       child: Container(
-        height: 132,
+        // Không được cố định `height: 132` như bản trước. Ba dòng `Expanded` chia
+        // nhau 132 dp trừ padding, tức ~36 dp mỗi dòng, mà một dòng 24 sp đã ngốn
+        // ~35 dp; bật `textScaler` 2.0 (48 sp, hai dòng vì `maxLines: 2`) thì vượt
+        // xa -> RenderFlex overflow, cắt mất nửa dưới của chính câu cảnh báo. Với
+        // người còn chút thị lực, "tránh ra - xe" bị cắt nửa là câu dễ đọc sai nhất.
+        // Trần cũng phải co theo cỡ chữ: 172 dp ở chữ 1.0x vừa đẹp thì ở 2.0x chiếm
+        // gần một phần ba màn hình 640 dp và đẩy hai nút phía dưới ra khỏi màn hình.
+        // `SingleChildScrollView` bên dưới lo phần còn lại, nên khối này chỉ cần đủ
+        // cho MỘT câu CRITICAL là đủ để đọc được bằng mắt.
+        constraints: BoxConstraints(
+          minHeight: (96 / scale).clamp(48.0, 96.0),
+          maxHeight: (152 / scale).clamp(76.0, 152.0),
+        ),
         width: double.infinity,
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         decoration: BoxDecoration(
@@ -185,12 +240,16 @@ class _GuardScreenState extends State<GuardScreen> {
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               )
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (final l in lines)
-                    Expanded(
-                      child: Padding(
+            // `SingleChildScrollView` + Column tự co lại theo nội dung: chữ to thì
+            // khối cao lên trong khoảng 108-172 dp, hết chỗ thì người nhìn kéo được,
+            // thay vì bị cắt câm không ai báo.
+            : SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (final l in lines)
+                      Padding(
                         padding: const EdgeInsets.only(bottom: 6),
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -204,14 +263,18 @@ class _GuardScreenState extends State<GuardScreen> {
                                 shape: BoxShape.circle,
                               ),
                             ),
-                            Expanded(
+                            // `Flexible` chứ không `Expanded`: trong Column tự co lại
+                            // thì Expanded vô nghĩa (chiều cao không bị ép), nhưng Row
+                            // vẫn cần ràng buộc này để chữ dài xuống dòng thay vì tràn
+                            // ngang qua mép màn hình 320 dp.
+                            Flexible(
                               child: Text(
                                 l.text,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                   fontSize: l.tier.rank >= 3 ? 24 : 19,
-                                  fontWeight: l.tier.rank >= 3 ? FontWeight.w800 : FontWeight.w600,
+                                  fontWeight: l.tier.rank >= 3
+                                      ? FontWeight.w800
+                                      : FontWeight.w600,
                                   color: Tone.forTier(l.tier),
                                 ),
                               ),
@@ -219,36 +282,35 @@ class _GuardScreenState extends State<GuardScreen> {
                           ],
                         ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
       ),
     );
   }
 
-  Widget _controls(GuardController c) => Row(
-    children: [
-      Expanded(
-        child: BigButton(
-          label: c.speech.muted ? 'Bật tiếng' : 'Im lặng',
-          icon: c.speech.muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
-          color: c.speech.muted ? Tone.accent : Tone.surface,
-          filled: !c.speech.muted,
-          onTap: c.toggleMute,
-        ),
-      ),
-      const SizedBox(width: 12),
-      Expanded(
-        child: BigButton(
-          label: 'Dừng',
-          hint: guardStopHint,
-          icon: Icons.stop_rounded,
-          color: Tone.critical,
-          onTap: _stop,
-        ),
-      ),
-    ],
-  );
+  Widget _controls(GuardController c) {
+    final mute = BigButton(
+      label: c.speech.muted ? 'Bật tiếng' : 'Im lặng',
+      icon: c.speech.muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+      color: c.speech.muted ? Tone.accent : Tone.surface,
+      filled: !c.speech.muted,
+      onTap: c.toggleMute,
+    );
+    final stop = BigButton(
+      label: 'Dừng',
+      hint: guardStopHint,
+      icon: Icons.stop_rounded,
+      color: Tone.critical,
+      onTap: _stop,
+    );
+    // Hai nút ĐẶT DỌC, không nằm cạnh nhau. Đo thật trên 360x640 dp: chia đôi bề
+    // ngang thì mỗi nút chỉ còn 158 dp, `hint` tiếng Việt bị dồn thành cột cao 283 dp
+    // và cả hàng nút thành 321 dp -> màn hình tràn 62 px NGAY Ở CỠ CHỮ 1.0x (không chỉ
+    // khi phóng to). Xếp dọc cho chữ một hàng thẳng và cho điểm chạm rộng hết bề
+    // ngang - đúng nguyên tắc "chạm phải dễ" với người run tay, nhìn mờ.
+    return Column(children: [mute, const SizedBox(height: 12), stop]);
+  }
 }
 
 /// Vẽ hộp phát hiện lên khung nhìn. Chỉ giúp người còn chút thị lực - tai vẫn là
@@ -273,7 +335,9 @@ class _BoxOverlay extends CustomPainter {
     }
 
     for (final o in objects) {
-      if (o.boxNorm.length != 4 || o.boxNorm[2] <= 0 || o.boxNorm[3] <= 0) continue;
+      if (o.boxNorm.length != 4 || o.boxNorm[2] <= 0 || o.boxNorm[3] <= 0) {
+        continue;
+      }
       final rect = Rect.fromLTWH(
         o.boxNorm[0] * size.width,
         o.boxNorm[1] * size.height,
@@ -285,16 +349,25 @@ class _BoxOverlay extends CustomPainter {
         ..color = color
         ..style = PaintingStyle.stroke
         ..strokeWidth = o.tier.rank >= 3 ? 5 : 3;
-      canvas.drawRRect(RRect.fromRectAndRadius(rect, const Radius.circular(6)), stroke);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(rect, const Radius.circular(6)),
+        stroke,
+      );
 
       final label = TextPainter(
         text: TextSpan(
           text: '${o.nameVi} ${o.meters.toStringAsFixed(1)} m',
-          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: Colors.black),
+          style: TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w800,
+            color: Colors.black,
+          ),
         ),
         textDirection: TextDirection.ltr,
       )..layout();
-      final ty = rect.top - label.height - 4 < 0 ? rect.top + 4 : rect.top - label.height - 4;
+      final ty = rect.top - label.height - 4 < 0
+          ? rect.top + 4
+          : rect.top - label.height - 4;
       canvas.drawRRect(
         RRect.fromRectAndRadius(
           Rect.fromLTWH(rect.left, ty, label.width + 12, label.height + 6),

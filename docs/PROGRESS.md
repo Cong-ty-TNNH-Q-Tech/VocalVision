@@ -1,6 +1,6 @@
 # VocalVision — Tiến độ thực thi
 
-> Cập nhật: **v0.6 — on-device (Flutter), đã đóng bẫy an toàn + khóa biên pipeline thị giác**.
+> Cập nhật: **v0.7 — on-device (Flutter), Release APK đã lên GitHub, màn hình canh báo sống sót qua chữ 3.0x**.
 > Đặc tả thiết kế ở [SPEC.md](SPEC.md), hướng dẫn cài bản thử ở [RELEASE_ANDROID.md](RELEASE_ANDROID.md).
 
 ## 1. Trạng thái tổng
@@ -11,9 +11,9 @@
 | Nhìn trên máy (ONNX Runtime + decode + NMS) | ✅ xong | `flutter_onnxruntime`, đã đối chiếu golden fixture |
 | TTS tiếng Việt on-device | ✅ xong | Piper `vi_VN-vais1000-medium` qua `sherpa_onnx` 1.13.8, RTF 0,12–0,17 |
 | UI tiếp cận (consent/home/canh/cài đặt/trợ giúp) | ✅ xong | nút ≥96 dp, Semantics, live region, chạm = hỏi |
-| Test tự động | ✅ **33/33** xanh | 12 thuật toán + 9 hàng đợi lời nói/rung + 5 UI + 6 kiểm biên; `flutter analyze` sạch |
+| Test tự động | ✅ **44/44** xanh | 12 thuật toán + 9 hàng đợi lời nói/rung + 5 UI + 6 kiểm biên + **11 tiếp cận (tương phản/tràn hộp/node ngữ nghĩa)**; `flutter analyze` sạch |
 | Chạy trên Windows desktop | ✅ build + launch được | tự kiểm end-to-end: xem §2.4 |
-| **APK cho điện thoại** | ⏳ **chờ CI build** | máy anh thiếu JDK 17 + Android cmdline-tools |
+| **APK cho điện thoại** | ✅ **có Release** | `v0.1.2` (3 APK + `verify_apk.txt`); `v0.1.3` kèm bản sửa giao diện đang build |
 | **Nghiệm thu trên điện thoại thật** | ❌ **chưa** | việc của anh — xem §4 |
 
 Đã gỡ khỏi cây làm việc: `backend/` (FastAPI) và `mobile/` (Expo Go). Không còn đường nào
@@ -21,7 +21,7 @@ chạy server: app tự chứa. Mã Python vẫn trong git dưới tag **`oracle
 
 ## 2. Đã kiểm chứng (lệnh chạy được trên máy này)
 
-### 2.1 Test tự động — 33 pass
+### 2.1 Test tự động — 44 pass
 
 ```powershell
 cd app; flutter test
@@ -39,6 +39,7 @@ cd app; flutter test
 | `widget_test.dart` | consent lưu + về home; 4 nút lớn; nhãn Semantics cho TalkBack; `GuardScope` nhìn xuyên Navigator; cài đặt đổi là lưu | 5 test |
 | `speech_queue_test.dart` | hàng đợi lời nói chạy **không cần FFI** (`SpeechSynthesizer` + `AudioOut` là interface). Các bất biến đã chốt: consent 6 câu không mất câu nào; CRITICAL chen ngang cắt lời đang phát và xóa lời thường; Im lặng giữa câu không RangeError; isolate treo thì timeout nhưng hàng đợi còn sống; **isolate chết (`onExit`) phải báo `broken` ngay chứ không đốt 8 s/câu**; Im lặng vẫn rung; `dispose` đóng cả loa lẫn bộ tổng hợp | 9 test |
 | `robustness_test.dart` | **kiểm biên đầu vào xấu** của pipeline thị giác: `letterboxParams` không sinh NaN/Infinity với kích thước thoái hóa; `RawFrame.isUsable` đếm đủ byte (NV21 tính `3/2`, RGBA `4`); `fillTensor` với đệm bị cắt trả tensor toàn pad chứ không `RangeError`; khung hỏng **không được để lại ảnh của khung tốt trước** (xóa `buf.applied`); `decodeYolo` chịu tensor rỗng/độ dài lẻ | 6 test |
+| `accessibility_test.dart` | **phần `flutter analyze` không bao giờ tự bắt được**: bảng màu `Tone` phải đạt WCAG 4.5:1 *trên đúng nền nó đứng* (9 cặp đo bằng `contrastRatio`); nút outline không được lấy màu chữ trùng màu nền nút; màn hình canh báo **không `RenderFlex overflow`** ở 7 kịch bản chữ × chiều ngang (1.0x→3.0x, 360 dp và 320 dp) với ba câu CRITICAL nhồi sẵn; khung hình chỉ có **MỘT** node có hành động chạm (đếm qua `SemanticsData.actions` — là int mask, không phải Set) | 11 test |
 
 ```powershell
 cd app; flutter analyze --no-pub   # No issues found!
@@ -113,12 +114,15 @@ nghiệm thu cảnh báo thật bắt buộc phải có điện thoại — xem 
    nào. Toàn bộ bằng chứng "app nói đúng câu khi có vật cản" hiện nằm ở fixture oracle
    Python + widget test, **chưa có bằng chứng từ camera thật**.
 3. **Độ trễ cảm nhận + pin + nhiệt trên điện thoại** — KPI P1, cần số đo thật.
-4. **TalkBack thật** chưa bật trên máy nào; mới kiểm chứng nhãn Semantics bằng widget test.
+4. **TalkBack thật** chưa bật trên máy nào; nhãn Semantics và số node chạm đã được
+   `accessibility_test.dart` kiểm (kể cả "một điều khiển = một node chạm"), nhưng hành vi
+   đọc thành tiếng của TalkBack trên thiết bị vẫn là ẩn số.
 5. **Ánh xạ FPS** từ ảnh mẫu 640×480 sang camera thật (góc nhìn, độ rung) chưa nghiệm thu.
 
 ## 4. Bước tiếp theo — phần của anh
 
-1. Đợi GitHub Actions build xong (xem §6), mở Release **`v0.1.2`**, tải
+1. Đợi GitHub Actions build xong (xem §6), mở Release **`v0.1.3`** (bản có sửa giao
+diễn; nếu chưa kịp thì `v0.1.2` vẫn cài được), tải
    **`app-arm64-v8a-release.apk`** (~120–130 MB). Bản `armeabi-v7a` cho máy cũ, còn
    `x86_64` chỉ để chạy trên máy ảo — đừng dùng bản "universal" vì nó mang cả ba ABI.
 2. Cài + mở app, bấm "Tôi hiểu", bấm **BẮT ĐẦU**, cấp quyền Camera.
@@ -193,6 +197,35 @@ build vốn đã đúng*):
 | `arm64-v8a: ... JNI=0, jung_van_tay_AAR=KHONG` trên bản build đúng | **Tiền đề sai, không phải lỗi app.** Em giả định JNI phải nằm trong `libonnxruntime.so` và giả định sha256 so được với file gốc. Một bộ kiểm chứng tự viết cũng phải được test; khi chưa chắc thì *đo và báo cáo*, đừng *đoán và chặn*. |
 
 ## 7. Nhật ký thay đổi
+
+### v0.7 — đợt `ui-ux-promax`: 5 lỗi giao diện THẬT, 2 trong số đó chỉ thấy khi đo
+
+Vòng này chạy song song lúc CI build `v0.1.2`, và **Release `v0.1.2` không chứa các sửa
+đổi dưới đây** — chúng vào `v0.1.3`.
+
+- **Chữ vô hình trên chính nút của nó (Blocker).** `BigButton` vẽ chữ/icon/viền theo
+  `fg = color`, mà các caller truyền `color: Tone.surface, filled: false` với ý "nút
+  không tô nền" -> chữ `#141414` trên nền `#141414`, tương phản **1,05:1**. **Bảy nút**
+  trong app bị vậy, gồm cả "Im lặng". Sửa: lưới an toàn trong `kit.dart` (nút outline
+  trên nền surface thì chữ đổi sang `Tone.fg`, viền sang `Tone.dim`), và test tương phản
+  WCAG khóa lại.
+- **Bảng cảnh báo cắt nửa câu (Blocker).** `height: 132` cứng + ba `Expanded` -> overflow
+  khi chữ to, đúng lúc câu "tránh ra - xe máy" cần đọc nhất. Nay là
+  `minHeight/maxHeight` co theo cỡ chữ + `SingleChildScrollView`.
+- **TalkBack đọc đúp (Blocker).** `Semantics(onTap:)` bao ngoài `GestureDetector(onTap:)`
+  sinh HAI node cùng hành động chạm. Sửa: `excludeFromSemantics: true` trên
+  `GestureDetector` (vùng chạm thật vẫn nguyên), test đếm node qua mask bit.
+- **Màn hình tràn ở cỡ chữ thường** (không phải chữ to): đo bằng test tạm mới thấy - hai
+  nút to đặt cạnh nhau trên máy 360 dp thành cột 321 dp, và chip trạng thái 2 dòng thành
+  hàng 176 dp -> **tràn 62 px ngay ở 1.0x**. Sửa: luôn xếp chồng hai nút, chip một dòng
+  có dấu ba chấm, giới hạn hàng chip theo cỡ chữ.
+- **Điểm chạm 68 dp < 72 dp** ở `BigSwitchRow`, `hint` khai báo mà không vẽ, và `Switch`
+  lồng trong hàng nút (node toggle thứ hai). Sửa cả ba; `Switch` chỉ còn vai trò minh họa
+  (`ExcludeSemantics` + `IgnorePointer`).
+- **Bài học quy trình**: hai lần đầu em *đoán* nguyên nhân tràn (ẩn hint, xếp chồng khi
+  scale >= 1.3) và cả hai lần sửa vẫn còn tràn. Chỉ khi dựng một test tạm in số đo từng
+  khối ra thì thủ phạm thật mới hiện (chip 2 dòng + hai nút nằm ngang). Đã xóa test tạm
+  sau khi chuyển các số đo thành comment chốt trong mã.
 
 ### v0.6 — phiên này: QA tự chạy bắt 3 lỗi biên thật, và em tự sửa lại tiền đề sai của mình
 
