@@ -140,9 +140,45 @@ class VieNeuComposer {
         ? decodePcm16Le(_blob, span.offset, span.length)
         : decodeUlawSignMag(_blob, span.offset, span.length);
     _removeDcOffset(raw);
-    final microFadeSamples = math.max(16, (sampleRate * 0.004).round());
+    // Micro-fade cực ngắn (1.5ms) ở đầu/đuôi span để triệt tiêu click DC mà không
+    // làm suy hao xung phụ âm đầu (consonant attack burst) gây ngọng/mất chữ.
+    final microFadeSamples = math.max(8, (sampleRate * 0.0015).round());
     _applyMicroFade(raw, microFadeSamples);
     return raw;
+  }
+
+  /// Nối mảng mẫu `next` vào `acc` với kỹ thuật chồng lấp đẳng năng lượng
+  /// (Equal-Power Crossfade) trong `fadeLen` mẫu (~5-6 ms ở 24 kHz = 120-144 mẫu).
+  ///
+  /// Khác với việc chèn khoảng lặng số 0 (digital silence gap) gây "ngắt quãng",
+  /// Equal-Power Crossfade giữ 100% dòng năng lượng âm thanh liên tục:
+  ///   w_out = cos(pi * t / 2), w_in = sin(pi * t / 2)
+  ///   w_out^2 + w_in^2 = 1.0 (bảo toàn công suất âm học tuyệt đối).
+  static Float32List _crossfadeAppend(Float32List acc, Float32List next, int fadeLen) {
+    if (acc.isEmpty) return next;
+    if (next.isEmpty) return acc;
+    final f = math.min(fadeLen, math.min(acc.length, next.length) ~/ 2);
+    if (f <= 0) {
+      final res = Float32List(acc.length + next.length);
+      res.setRange(0, acc.length, acc);
+      res.setRange(acc.length, res.length, next);
+      return res;
+    }
+
+    final outLen = acc.length + next.length - f;
+    final res = Float32List(outLen);
+    res.setRange(0, acc.length - f, acc);
+
+    final startOverlap = acc.length - f;
+    for (var i = 0; i < f; i++) {
+      final t = (i + 0.5) / f;
+      final wOut = math.cos(0.5 * math.pi * t);
+      final wIn = math.sin(0.5 * math.pi * t);
+      res[startOverlap + i] = acc[startOverlap + i] * wOut + next[i] * wIn;
+    }
+
+    res.setRange(startOverlap + f, outLen, next, f);
+    return res;
   }
 
   /// Chuẩn hóa chuỗi tra cứu giống hệt `norm_key` lúc đóng gói.
@@ -181,47 +217,43 @@ class VieNeuComposer {
     final pieces = _parsePieces(trimmed);
     if (pieces == null || pieces.isEmpty) return null;
 
-    final chunks = <Float32List>[];
-    var totalSamples = 0;
     final clampedSpeed = speed.clamp(0.45, 1.50);
-    // Khi đọc chậm thì khoảng nghỉ giữa các mệnh đề cũng giãn ra tự nhiên
     final pauseScale = (0.85 / clampedSpeed).clamp(0.65, 1.85);
-    // Nhịp nghỉ tự nhiên giữa các từ: 8-12 ms (thay vì 22 ms thô cũ gây ngắt quãng)
-    final intraGapSamples = ((0.010 * sampleRate) * pauseScale).round();
+    final crossfadeSamples = math.max(16, (sampleRate * 0.006).round()); // 6 ms
+
+    var merged = Float32List(0);
 
     for (var pIdx = 0; pIdx < pieces.length; pIdx++) {
       final piece = pieces[pIdx];
+      var pieceSamples = Float32List(0);
       for (var sIdx = 0; sIdx < piece.spans.length; sIdx++) {
         final span = piece.spans[sIdx];
         final decoded = _decodeSpan(span);
         final stretched = _applySpeed(decoded, clampedSpeed);
-        chunks.add(stretched);
-        totalSamples += stretched.length;
-
-        if (sIdx + 1 < piece.spans.length && intraGapSamples > 0) {
-          final gap = Float32List(intraGapSamples);
-          chunks.add(gap);
-          totalSamples += gap.length;
-        }
+        pieceSamples = _crossfadeAppend(pieceSamples, stretched, crossfadeSamples);
       }
 
+      if (merged.isEmpty) {
+        merged = pieceSamples;
+      } else {
+        final withNext = Float32List(merged.length + pieceSamples.length);
+        withNext.setRange(0, merged.length, merged);
+        withNext.setRange(merged.length, withNext.length, pieceSamples);
+        merged = withNext;
+      }
+
+      // Chèn khoảng nghỉ tự nhiên sau dấu câu (giữa các mệnh đề)
       if (pIdx + 1 < pieces.length && piece.pauseAfterMs > 0) {
         final pauseSamples = ((piece.pauseAfterMs / 1000.0) * sampleRate * pauseScale).round();
         if (pauseSamples > 0) {
-          final silence = Float32List(pauseSamples);
-          chunks.add(silence);
-          totalSamples += silence.length;
+          final withPause = Float32List(merged.length + pauseSamples);
+          withPause.setRange(0, merged.length, merged);
+          merged = withPause;
         }
       }
     }
 
-    if (totalSamples == 0) return null;
-    final merged = Float32List(totalSamples);
-    var offset = 0;
-    for (final c in chunks) {
-      merged.setRange(offset, offset + c.length, c);
-      offset += c.length;
-    }
+    if (merged.isEmpty) return null;
 
     _removeDcOffset(merged);
     final finalSamples = normalize(merged, target: 0.82);
@@ -241,10 +273,7 @@ class VieNeuComposer {
   /// không qua nội suy thời lượng (0% biến dạng DSP).
   Float32List _applySpeed(Float32List samples, double userSpeed) {
     final effectiveRate = (userSpeed / 0.85).clamp(0.50, 1.55);
-    final stretched = stretchAudio(samples, sampleRate, effectiveRate);
-    final microFadeSamples = math.max(16, (sampleRate * 0.004).round());
-    _applyMicroFade(stretched, microFadeSamples);
-    return stretched;
+    return stretchAudio(samples, sampleRate, effectiveRate);
   }
 
   List<_ClausePiece>? _parsePieces(String text) {
@@ -260,16 +289,16 @@ class VieNeuComposer {
         i++;
         continue;
       }
-      var pauseMs = 85;
+      var pauseMs = 35;
       if (i + 1 < matches.length) {
         final nextPart = matches[i + 1].group(0)!;
         if (RegExp(r'^[.!?;:,]+$').hasMatch(nextPart)) {
           if (nextPart.contains('.') || nextPart.contains('!') || nextPart.contains('?')) {
-            pauseMs = 120; // 120 ms (chuẩn 80-140 ms, câu nối mềm mại tự nhiên)
+            pauseMs = 55; // 55 ms (nhịp dứt câu gọn gàng, khẩn trương)
           } else if (nextPart.contains(';') || nextPart.contains(':')) {
-            pauseMs = 100; // 100 ms
+            pauseMs = 45; // 45 ms
           } else {
-            pauseMs = 80;  // 80 ms
+            pauseMs = 35; // 35 ms (ngắt hơi mềm mại ở dấu phẩy)
           }
           i++;
         }

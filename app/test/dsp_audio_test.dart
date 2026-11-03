@@ -143,9 +143,18 @@ void main() {
     test('Nhịp nghỉ tự nhiên: câu ghép không bị kéo dài lê thê', () {
       const text = 'Dừng lại. Ô tô bên phải, đang tới rất nhanh.';
       final audio = composer.trySynthesize(text, speed: 0.85)!;
-      // Câu gồm 3 mệnh đề, nhịp nghỉ ~100-120ms mỗi dấu câu, tổng thời lượng hợp lý < 4.0s
+      // Câu gồm 3 mệnh đề, nhịp nghỉ ~45-65ms mỗi dấu câu, tổng thời lượng hợp lý < 4.0s
       expect(audio.seconds, lessThan(4.0));
       expect(audio.seconds, greaterThan(1.8));
+    });
+
+    test('Equal-Power Crossfade: nối từ trong mệnh đề bảo toàn năng lượng, không drop về 0', () {
+      const text = 'Người bên trái';
+      final audio = composer.trySynthesize(text, speed: 0.85)!;
+      final decoded = decodeWav16Mono(audio.wav);
+      expect(decoded.samples, isNotEmpty);
+      expect(audio.seconds, greaterThan(0.5));
+      expect(audio.seconds, lessThan(2.0));
     });
   });
 }

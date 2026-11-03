@@ -61,7 +61,7 @@ Uint8List encodeWav16(Float32List samples, int sampleRate) {
 
   var at = _headerBytes;
   for (final s in samples) {
-    _putLE16(d, at, _toPcm16(s));
+    d.setInt16(at, _toPcm16(s), Endian.little);
     at += 2;
   }
   return out;
@@ -97,8 +97,8 @@ Uint8List encodeWav16Stereo(Float32List left, Float32List right, int sampleRate)
 
   var at = _headerBytes;
   for (var i = 0; i < frames; i++) {
-    _putLE16(d, at, _toPcm16(left[i]));
-    _putLE16(d, at + 2, _toPcm16(right[i]));
+    d.setInt16(at, _toPcm16(left[i]), Endian.little);
+    d.setInt16(at + 2, _toPcm16(right[i]), Endian.little);
     at += 4;
   }
   return out;
@@ -157,47 +157,47 @@ void _writeSonarTone(
         : 1.0;
     final decay = math.exp(-3.2 * progress) * (1.0 - 0.85 * progress * progress);
     final env = attack * decay * release * gain;
-    // Sóng cơ bản + họa âm bậc 2 + họa âm bậc 3 nhẹ giúp hiệu ứng Haas 3D rõ nét
-    final wave = 0.76 * math.sin(2.0 * math.pi * freqHz * t) +
-        0.19 * math.sin(2.0 * math.pi * (freqHz * 2.0) * t) +
-        0.05 * math.sin(2.0 * math.pi * (freqHz * 3.0) * t);
+    // Sóng cơ bản thuần khiết (88%) + họa âm bậc 2 êm dịu (12%), loại bỏ họa âm bậc 3
+    // chói gắt tránh gây rung rè màng loa ngoài của điện thoại
+    final wave = 0.88 * math.sin(2.0 * math.pi * freqHz * t) +
+        0.12 * math.sin(2.0 * math.pi * (freqHz * 2.0) * t);
     buf[startSample + i] = (wave * env).clamp(-1.0, 1.0);
   }
 }
 
 /// Tổng hợp tín hiệu Radar Sonar trước lời nói dựa theo mức nguy hiểm `tier` và
-/// khoảng cách `meters` (vật càng gần âm sonar càng rõ và gấp).
+/// khoảng cách `meters` (vật càng gần âm sonar càng rõ và khẩn trương).
 Float32List synthesizeSonarPing(
   int sampleRate, {
   required Tier tier,
   double meters = 2.0,
 }) {
-  final distGain = (1.15 - (meters.clamp(0.5, 4.5) - 0.5) * 0.14).clamp(0.45, 0.95);
+  final distGain = (1.10 - (meters.clamp(0.5, 4.5) - 0.5) * 0.12).clamp(0.40, 0.85);
   switch (tier) {
     case Tier.critical:
-      // 2 nhịp sonar gấp rút tăng cao độ (A5 880 Hz -> D6 1175 Hz)
-      final p1 = (sampleRate * 0.058).round();
-      final gap1 = (sampleRate * 0.022).round();
-      final p2 = (sampleRate * 0.068).round();
-      final tailGap = (sampleRate * 0.032).round();
+      // 2 nhịp sonar gấp rút gọn gàng (A5 880 Hz -> C6 1046.5 Hz), không làm trễ lời nói
+      final p1 = (sampleRate * 0.040).round();
+      final gap1 = (sampleRate * 0.016).round();
+      final p2 = (sampleRate * 0.046).round();
+      final tailGap = (sampleRate * 0.016).round();
       final out = Float32List(p1 + gap1 + p2 + tailGap);
-      _writeSonarTone(out, 0, p1, sampleRate, freqHz: 880.0, gain: 0.88 * distGain);
-      _writeSonarTone(out, p1 + gap1, p2, sampleRate, freqHz: 1174.66, gain: 0.95 * distGain);
+      _writeSonarTone(out, 0, p1, sampleRate, freqHz: 880.0, gain: 0.55 * distGain);
+      _writeSonarTone(out, p1 + gap1, p2, sampleRate, freqHz: 1046.50, gain: 0.62 * distGain);
       return out;
     case Tier.warning:
       // 1 nhịp sonar ấm rõ (E5 659.25 Hz)
-      final p1 = (sampleRate * 0.075).round();
-      final tailGap = (sampleRate * 0.030).round();
+      final p1 = (sampleRate * 0.050).round();
+      final tailGap = (sampleRate * 0.016).round();
       final out = Float32List(p1 + tailGap);
-      _writeSonarTone(out, 0, p1, sampleRate, freqHz: 659.25, gain: 0.72 * distGain);
+      _writeSonarTone(out, 0, p1, sampleRate, freqHz: 659.25, gain: 0.48 * distGain);
       return out;
     case Tier.info:
     case Tier.none:
       // 1 nhịp tick nhẹ (C5 523.25 Hz)
-      final p1 = (sampleRate * 0.042).round();
-      final tailGap = (sampleRate * 0.024).round();
+      final p1 = (sampleRate * 0.032).round();
+      final tailGap = (sampleRate * 0.012).round();
       final out = Float32List(p1 + tailGap);
-      _writeSonarTone(out, 0, p1, sampleRate, freqHz: 523.25, gain: 0.42 * distGain);
+      _writeSonarTone(out, 0, p1, sampleRate, freqHz: 523.25, gain: 0.32 * distGain);
       return out;
   }
 }
@@ -217,8 +217,8 @@ Float32List synthesizeSonarPing(
     return (wav: monoWav, seconds: 0.0);
   }
 
-  // Micro-fade ở đầu giọng nói (5ms) để giọng nói chuyển tiếp êm từ khoảng lặng sonar
-  final voiceFadeInSamples = math.max(16, (sr * 0.005).round());
+  // Micro-fade cực nhẹ ở đầu giọng nói (1.5ms) để chống click DC mà không làm cụt phụ âm đầu
+  final voiceFadeInSamples = math.max(8, (sr * 0.0015).round());
   final voiceCopy = Float32List.fromList(voice);
   final fIn = math.min(voiceFadeInSamples, voiceCopy.length ~/ 2);
   for (var i = 0; i < fIn; i++) {
@@ -235,8 +235,8 @@ Float32List synthesizeSonarPing(
         Zone.center => (0.72, 0.72, 0.86, 0.86, 0, 0),
       };
 
-  // Khoảng đệm mượt mà (transition buffer 12ms) giữa Sonar ping và giọng đọc
-  final transitionSamples = (sr * 0.012).round();
+  // Khoảng đệm mượt mà (transition buffer 8ms) giữa Sonar ping và giọng đọc
+  final transitionSamples = (sr * 0.008).round();
   final voiceOffset = ping.length + transitionSamples;
   final int totalFrames = voiceOffset + voiceCopy.length + math.max<int>(delayL, delayR);
   final left = Float32List(totalFrames);
@@ -254,7 +254,7 @@ Float32List synthesizeSonarPing(
     right[voiceOffset + i + delayR] = s * voiceR;
   }
 
-  // Chuẩn hóa âm lượng stereo chống clipping mà vẫn bảo toàn 100% tỷ số ILD định vị 3D
+  // Chuẩn hóa âm lượng stereo chống clipping (< 0.85) bảo đảm không làm vỡ tiếng loa
   var peak = 0.0;
   for (var i = 0; i < totalFrames; i++) {
     final l = left[i].abs();
@@ -262,8 +262,8 @@ Float32List synthesizeSonarPing(
     final r = right[i].abs();
     if (r > peak) peak = r;
   }
-  if (peak > 0.90) {
-    final scale = 0.90 / peak;
+  if (peak > 0.85) {
+    final scale = 0.85 / peak;
     for (var i = 0; i < totalFrames; i++) {
       left[i] *= scale;
       right[i] *= scale;
@@ -378,7 +378,7 @@ Float32List stretchAudio(Float32List input, int sampleRate, double speed) {
     if (prevBestIn >= 0 && naturalNext + hopOut <= input.length) {
       final minCand = math.max(0, inPos - searchRadius);
       final maxCand = math.min(input.length - winLen, inPos + searchRadius);
-      final overlapCheck = math.min(hopOut, 240);
+      final overlapCheck = hopOut;
       var refEnergy = 0.0;
       for (var k = 0; k < overlapCheck; k++) {
         final r = input[naturalNext + k];
