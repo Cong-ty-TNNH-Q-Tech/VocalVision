@@ -19,6 +19,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import '../engine/alert_engine.dart';
 import '../engine/risk.dart';
 import '../engine/settings.dart';
+import '../tts/hybrid_synthesizer.dart';
 import '../tts/speech_service.dart';
 import '../vision/detector.dart';
 import '../vision/frame_source.dart';
@@ -56,6 +57,8 @@ class GuardController extends ChangeNotifier {
   GuardController({required this.speech, required this.store}) {
     settings = store.loadGuardSettings();
     speech.speed = store.speechSpeed;
+    speech.engineMode = store.ttsEngine;
+    speech.language = settings.language;
   }
 
   final SpeechService speech;
@@ -165,6 +168,8 @@ class GuardController extends ChangeNotifier {
     try {
       settings = store.loadGuardSettings();
       speech.speed = store.speechSpeed;
+      speech.engineMode = store.ttsEngine;
+      speech.language = settings.language;
       speech.setMuted(store.muted);
       selfTrace('boot: cai dat xong, muted=${store.muted}');
 
@@ -443,8 +448,15 @@ class GuardController extends ChangeNotifier {
 
   Future<void> applySettings(GuardSettings next) async {
     settings = next;
+    speech.language = next.language;
     await store.saveGuardSettings(next);
     _syncEnginePace();
+    notifyListeners();
+  }
+
+  Future<void> setTtsEngine(TtsEngineMode mode) async {
+    speech.engineMode = mode;
+    await store.setTtsEngine(mode);
     notifyListeners();
   }
 

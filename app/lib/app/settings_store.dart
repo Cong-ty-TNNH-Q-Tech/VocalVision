@@ -8,6 +8,7 @@ library;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../engine/settings.dart';
+import '../tts/hybrid_synthesizer.dart';
 
 /// Nguồn khung hình, chọn tự động theo nền tảng nhưng cho phép ép bằng tay.
 enum SourceMode { auto, camera, replay }
@@ -24,6 +25,7 @@ class SettingsStore {
   static const _kDisclaimer = 'vv.announceDisclaimer';
   static const _kMuted = 'vv.muted';
   static const _kSpeed = 'vv.speechSpeed';
+  static const _kTtsEngine = 'vv.ttsEngine';
   static const _kConsent = 'vv.consentV1';
   static const _kSource = 'vv.sourceMode';
   static const _kDescribeEvery = 'vv.describeEverySec';
@@ -52,9 +54,13 @@ class SettingsStore {
   bool get muted => _prefs.getBool(_kMuted) ?? false;
   Future<void> setMuted(bool v) => _prefs.setBool(_kMuted, v);
 
-  /// Tốc độ đọc Piper: 0.85 mặc định điềm tĩnh rõ chữ, 0.50 rất chậm, 1.40 nhanh.
+  /// Tốc độ đọc: 0.85 mặc định điềm tĩnh rõ chữ, 0.50 rất chậm, 1.40 nhanh.
   double get speechSpeed => (_prefs.getDouble(_kSpeed) ?? 0.85).clamp(0.5, 1.4);
   Future<void> setSpeechSpeed(double v) => _prefs.setDouble(_kSpeed, v.clamp(0.5, 1.4));
+
+  /// Bộ máy giọng nói ở FE (`auto` = VieNeu Neural + Hệ thống, `system`, `piper`).
+  TtsEngineMode get ttsEngine => TtsEngineMode.parse(_prefs.getString(_kTtsEngine));
+  Future<void> setTtsEngine(TtsEngineMode m) => _prefs.setString(_kTtsEngine, m.name);
 
   bool get consented => _prefs.getBool(_kConsent) ?? false;
   Future<void> setConsented(bool v) => _prefs.setBool(_kConsent, v);
@@ -84,6 +90,7 @@ class SettingsStore {
       _kDisclaimer,
       _kMuted,
       _kSpeed,
+      _kTtsEngine,
       _kSource,
       _kDescribeEvery,
     ]) {

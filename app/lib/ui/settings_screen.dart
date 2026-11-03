@@ -14,6 +14,7 @@ import '../app/guard_controller.dart';
 import '../app/settings_store.dart';
 import '../engine/class_spec.dart';
 import '../engine/settings.dart';
+import '../tts/hybrid_synthesizer.dart';
 import 'copy.dart';
 import 'kit.dart';
 
@@ -46,9 +47,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     setState(() => _speed = safe);
     await c.setSpeechSpeed(safe);
     if (speakSample) {
-      _say(
-        'Tốc độ ${_speedTag(safe)}. Cẩn thận. Người phía trước, cách hai bước.',
-      );
+      _say('Cẩn thận. Người phía trước, cách hai bước.');
     }
   }
 
@@ -88,9 +87,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
               color: Tone.surface,
               filled: false,
               onTap: () => _say(
-                'Cẩn thận. Xe máy phía trước, cách hai bước. Đây là tốc độ ${_speedTag(_speed)}.',
+                'Cẩn thận. Người phía trước, cách hai bước. Dừng lại. Xe máy đang tới rất nhanh.',
               ),
             ),
+            const SectionTitle('Bộ máy giọng đọc (FE)', icon: Icons.graphic_eq_rounded),
+            for (final mode in TtsEngineMode.values)
+              ChoiceRow(
+                label: ttsEngineModeLabel[mode.name] ?? mode.name,
+                hint: _engineHint(mode),
+                selected: c.speech.engineMode == mode,
+                onTap: () async {
+                  await c.setTtsEngine(mode);
+                  _say(
+                    'Cẩn thận. Người phía trước, cách hai bước. Dừng lại. Xe máy đang tới rất nhanh.',
+                  );
+                },
+              ),
             const SectionTitle('Ngôn ngữ cảnh báo', icon: Icons.translate_rounded),
             for (final e in languageLabel.entries)
               ChoiceRow(
@@ -278,10 +290,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _reset() async {
     await c.store.resetKeepingConsent();
     await c.applySettings(c.store.loadGuardSettings());
+    await c.setTtsEngine(c.store.ttsEngine);
     setState(() => _speed = c.store.speechSpeed);
     await c.setSpeechSpeed(_speed);
     c.speech.setMuted(c.store.muted);
-    _say('Đã đặt lại cài đặt về mặc định.');
+    _say('Đã đặt lại cài đặt mặc định.');
   }
 
   /// Những lớp có thể bật/tắt: bỏ qua nhóm `ignored` (cảnh báo chúng là nhiễu)
@@ -290,6 +303,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
     for (final s in allSpecs())
       if (s.cocoId >= 0 && s.group != MotionGroup.ignored) s,
   ]..sort((a, b) => a.vi.compareTo(b.vi));
+
+  static String _engineHint(TtsEngineMode m) => switch (m) {
+    TtsEngineMode.auto => 'Giọng người thật Ngọc Huyền đóng gói sẵn tại FE (0ms trễ)',
+    TtsEngineMode.system => 'Dùng giọng tiếng Việt của hệ điều hành Android',
+    TtsEngineMode.piper => 'Tổng hợp bằng mô hình VITS nội bộ',
+  };
 
   static String _sensitivityHint(String key) => switch (key) {
     'low' => 'Ít nói hơn, bỏ vật ở sát ranh giới',

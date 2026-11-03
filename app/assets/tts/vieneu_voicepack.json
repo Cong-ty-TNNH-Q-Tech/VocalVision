@@ -1,0 +1,539 @@
+{
+  "version": 1,
+  "voice": "Ngọc Huyền",
+  "engine": "VieNeu-TTS-v3-Turbo",
+  "sampleRate": 16000,
+  "encoding": "ulaw_signmag8",
+  "sentences": {
+    "đã qua": [
+      0,
+      19719
+    ],
+    "không thấy vật cản": [
+      19719,
+      13179
+    ],
+    "ứng dụng chỉ hỗ trợ nhận biết không đảm bảo an toàn gậy vẫn là công cụ chính": [
+      32898,
+      67621
+    ],
+    "chế độ kiểm tra đang dùng ảnh mẫu không phát hiện vật cản thật": [
+      100519,
+      53263
+    ],
+    "vocalvision là kính hỗ trợ không thay thế gậy dò đường": [
+      153782,
+      51211
+    ],
+    "app cần ánh sáng và camera phải hướng về phía trước": [
+      204993,
+      43442
+    ],
+    "app không nhìn thấy kính vũng nước bậc xuống hay vật sát chân": [
+      248435,
+      53953
+    ],
+    "khoảng cách chỉ là ước lượng hãy đi chậm và giữ gậy dò đường": [
+      302388,
+      47795
+    ],
+    "app không gửi dữ liệu nào đi đâu mọi thứ chạy trong máy": [
+      350183,
+      48032
+    ],
+    "bấm nút bên dưới để bắt đầu": [
+      398215,
+      22626
+    ],
+    "cầm máy ngang tầm ngực ống kính hướng thẳng về phía trước": [
+      420841,
+      39428
+    ],
+    "đừng để tay che ống kính đừng đeo túi đè lên camera": [
+      460269,
+      51319
+    ],
+    "dừng lại nghĩa là đứng yên ngay giăng gậy ra trước": [
+      511588,
+      40399
+    ],
+    "cẩn thận nghĩa là giảm tốc độ và dò hai bên": [
+      551987,
+      34589
+    ],
+    "chạm vào màn hình để nghe mô tả trước mặt": [
+      586576,
+      29278
+    ],
+    "app im khi không có vật nào trong sáu mét hoặc khi bạn tắt tiếng": [
+      615854,
+      53568
+    ],
+    "nếu im lâu một nhịp rung nhẹ báo app vẫn đang quét": [
+      669422,
+      43095
+    ],
+    "app chạy mô hình liên tục nên nóng và tốn pin hơn app thường": [
+      712517,
+      44273
+    ],
+    "đi dài nên mang sạc dự phòng": [
+      756790,
+      22494
+    ],
+    "không nghe thấy tiếng kiểm tra nút im lặng và âm lượng": [
+      779284,
+      42383
+    ],
+    "app nói chưa được cấp quyền camera vào cài đặt ứng dụng cho phép camera": [
+      821667,
+      62185
+    ],
+    "app báo thiếu giọng nói cài lại app để lấy bộ giọng nói": [
+      883852,
+      47803
+    ],
+    "cẩn thận người phía trước cách hai bước dừng lại xe máy đang tới rất nhanh": [
+      931655,
+      66024
+    ],
+    "cẩn thận người phía trước cách hai bước": [
+      997679,
+      32205
+    ],
+    "cẩn thận người bên trái cách hai bước": [
+      1029884,
+      32967
+    ],
+    "cẩn thận người bên phải cách hai bước": [
+      1062851,
+      34802
+    ],
+    "dừng lại người phía trước rất gần": [
+      1097653,
+      30778
+    ],
+    "dừng lại xe máy phía trước đang tới rất nhanh": [
+      1128431,
+      41751
+    ],
+    "dừng lại xe máy phía trước rất gần": [
+      1170182,
+      36630
+    ],
+    "dừng lại ô tô phía trước đang tới rất nhanh": [
+      1206812,
+      43069
+    ],
+    "dừng lại ô tô phía trước rất gần": [
+      1249881,
+      31748
+    ],
+    "dừng lại xe đạp phía trước đang tới rất nhanh": [
+      1281629,
+      38949
+    ],
+    "cẩn thận xe máy phía trước cách hai bước": [
+      1320578,
+      36761
+    ],
+    "cẩn thận ô tô phía trước cách hai bước": [
+      1357339,
+      37175
+    ],
+    "đã bật tiếng": [
+      1394514,
+      10999
+    ],
+    "đã đặt lại cài đặt mặc định": [
+      1405513,
+      22367
+    ]
+  },
+  "clauses": {
+    "dừng lại": [
+      1427880,
+      7267
+    ],
+    "cẩn thận": [
+      1435147,
+      15520
+    ],
+    "vật cản trên cao": [
+      1450667,
+      14072
+    ],
+    "trên cao": [
+      1464739,
+      7639
+    ],
+    "vật thấp": [
+      1472378,
+      15284
+    ],
+    "một vật cản": [
+      1487662,
+      9607
+    ],
+    "hai vật cản": [
+      1497269,
+      10478
+    ],
+    "ba vật cản": [
+      1507747,
+      10335
+    ],
+    "đang tới rất nhanh": [
+      1518082,
+      14457
+    ],
+    "đang tới": [
+      1532539,
+      15520
+    ],
+    "rất gần": [
+      1548059,
+      7142
+    ],
+    "cách hai bước": [
+      1555201,
+      8948
+    ],
+    "phía xa": [
+      1564149,
+      8029
+    ],
+    "phía trước": [
+      1572178,
+      6857
+    ],
+    "bên trái": [
+      1579035,
+      8911
+    ],
+    "bên phải": [
+      1587946,
+      7386
+    ],
+    "người phía trước": [
+      1595332,
+      9786
+    ],
+    "người bên trái": [
+      1605118,
+      10263
+    ],
+    "người bên phải": [
+      1615381,
+      9291
+    ],
+    "xe máy phía trước": [
+      1624672,
+      14150
+    ],
+    "xe máy bên trái": [
+      1638822,
+      15198
+    ],
+    "xe máy bên phải": [
+      1654020,
+      15396
+    ],
+    "ô tô phía trước": [
+      1669416,
+      11737
+    ],
+    "ô tô bên trái": [
+      1681153,
+      13658
+    ],
+    "ô tô bên phải": [
+      1694811,
+      13374
+    ],
+    "xe đạp phía trước": [
+      1708185,
+      13511
+    ],
+    "xe đạp bên trái": [
+      1721696,
+      15594
+    ],
+    "xe đạp bên phải": [
+      1737290,
+      14757
+    ],
+    "xe buýt phía trước": [
+      1752047,
+      13618
+    ],
+    "xe buýt bên trái": [
+      1765665,
+      14928
+    ],
+    "xe buýt bên phải": [
+      1780593,
+      15812
+    ],
+    "xe tải phía trước": [
+      1796405,
+      13967
+    ],
+    "xe tải bên trái": [
+      1810372,
+      13903
+    ],
+    "xe tải bên phải": [
+      1824275,
+      14374
+    ],
+    "cái ghế phía trước": [
+      1838649,
+      12140
+    ],
+    "cái ghế bên trái": [
+      1850789,
+      14448
+    ],
+    "cái ghế bên phải": [
+      1865237,
+      13198
+    ],
+    "cái bàn phía trước": [
+      1878435,
+      13276
+    ],
+    "cái bàn bên trái": [
+      1891711,
+      13699
+    ],
+    "cái bàn bên phải": [
+      1905410,
+      13290
+    ],
+    "ghế sofa phía trước": [
+      1918700,
+      16330
+    ],
+    "ghế sofa bên trái": [
+      1935030,
+      18183
+    ],
+    "ghế sofa bên phải": [
+      1953213,
+      17617
+    ],
+    "cái giường phía trước": [
+      1970830,
+      12878
+    ],
+    "cái giường bên trái": [
+      1983708,
+      14391
+    ],
+    "cái giường bên phải": [
+      1998099,
+      12689
+    ],
+    "con chó phía trước": [
+      2010788,
+      13127
+    ],
+    "con chó bên trái": [
+      2023915,
+      13715
+    ],
+    "con chó bên phải": [
+      2037630,
+      14559
+    ],
+    "con mèo phía trước": [
+      2052189,
+      13552
+    ],
+    "con mèo bên trái": [
+      2065741,
+      14114
+    ],
+    "con mèo bên phải": [
+      2079855,
+      13246
+    ],
+    "chậu cây phía trước": [
+      2093101,
+      13195
+    ],
+    "chậu cây bên trái": [
+      2106296,
+      14689
+    ],
+    "chậu cây bên phải": [
+      2120985,
+      13240
+    ],
+    "vật cản phía trước": [
+      2134225,
+      14498
+    ],
+    "vật cản bên trái": [
+      2148723,
+      14643
+    ],
+    "vật cản bên phải": [
+      2163366,
+      12960
+    ],
+    "người": [
+      2176326,
+      3935
+    ],
+    "xe đạp": [
+      2180261,
+      8123
+    ],
+    "ô tô": [
+      2188384,
+      13460
+    ],
+    "xe máy": [
+      2201844,
+      8191
+    ],
+    "xe buýt": [
+      2210035,
+      7298
+    ],
+    "tàu hoả": [
+      2217333,
+      6353
+    ],
+    "xe tải": [
+      2223686,
+      8017
+    ],
+    "trụ cứu hoả": [
+      2231703,
+      10447
+    ],
+    "cột thu phí": [
+      2242150,
+      15357
+    ],
+    "ghế băng": [
+      2257507,
+      6121
+    ],
+    "con mèo": [
+      2263628,
+      6870
+    ],
+    "con chó": [
+      2270498,
+      8420
+    ],
+    "con ngựa": [
+      2278918,
+      15520
+    ],
+    "con cừu": [
+      2294438,
+      15520
+    ],
+    "con bò": [
+      2309958,
+      13325
+    ],
+    "con voi": [
+      2323283,
+      7291
+    ],
+    "con gấu": [
+      2330574,
+      6971
+    ],
+    "ngựa vằn": [
+      2337545,
+      15520
+    ],
+    "hươu cao cổ": [
+      2353065,
+      10387
+    ],
+    "ba lô": [
+      2363452,
+      11999
+    ],
+    "cái ô": [
+      2375451,
+      6020
+    ],
+    "túi xách": [
+      2381471,
+      6017
+    ],
+    "va li": [
+      2387488,
+      6439
+    ],
+    "quả bóng": [
+      2393927,
+      6583
+    ],
+    "gậy bóng chày": [
+      2400510,
+      10837
+    ],
+    "ván trượt pa-tin": [
+      2411347,
+      14699
+    ],
+    "ván trượt": [
+      2426046,
+      7178
+    ],
+    "cái chai": [
+      2433224,
+      8003
+    ],
+    "cái ghế": [
+      2441227,
+      7405
+    ],
+    "ghế sofa": [
+      2448632,
+      10626
+    ],
+    "cái giường": [
+      2459258,
+      6612
+    ],
+    "cái bàn": [
+      2465870,
+      6335
+    ],
+    "laptop": [
+      2472205,
+      7057
+    ],
+    "chậu cây": [
+      2479262,
+      7442
+    ],
+    "tủ lạnh": [
+      2486704,
+      5143
+    ],
+    "bồn cầu": [
+      2491847,
+      15520
+    ],
+    "tivi": [
+      2507367,
+      5591
+    ],
+    "vật cản": [
+      2512958,
+      15520
+    ]
+  }
+}

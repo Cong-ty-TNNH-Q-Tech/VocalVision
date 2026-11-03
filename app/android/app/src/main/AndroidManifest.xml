@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- App cần camera để nhìn chướng ngại vật, cần rung để phản hồi khi người
          dùng không nghe được tiếng (chế độ im lặng). Không cần INTERNET: mọi
-         model (YOLO + Piper) nằm trong asset, suy luận chạy trên máy. -->
+         model (YOLO + VieNeu/Piper) nằm trong asset, suy luận chạy trên máy. -->
     <uses-permission android:name="android.permission.CAMERA"/>
     <uses-permission android:name="android.permission.VIBRATE"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
@@ -49,6 +49,9 @@
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE"/>
         </intent>
     </queries>
 </manifest>

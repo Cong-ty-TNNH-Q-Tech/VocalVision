@@ -14,6 +14,7 @@
 library;
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,10 +22,15 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:vocal_vision/app/guard_controller.dart';
 import 'package:vocal_vision/app/settings_store.dart';
 import 'package:vocal_vision/engine/alert_engine.dart';
+import 'package:vocal_vision/engine/class_spec.dart';
 import 'package:vocal_vision/engine/geometry.dart';
+import 'package:vocal_vision/engine/phrasing.dart';
 import 'package:vocal_vision/engine/risk.dart';
+import 'package:vocal_vision/tts/hybrid_synthesizer.dart';
 import 'package:vocal_vision/tts/speech_service.dart';
 import 'package:vocal_vision/tts/speech_worker.dart';
+import 'package:vocal_vision/tts/vieneu_composer.dart';
+import 'package:vocal_vision/ui/copy.dart';
 
 /// Bộ tổng hợp giả. `gate` mô phỏng isolate bận/treo: câu nào cũng chờ tới khi
 /// test mở cổng, nên test nắm được đúng lúc nào hàng đợi đang chuyển động.
@@ -405,6 +411,106 @@ void main() {
       );
       expect(out.stops, stopsBefore, reason: 'cùng một câu CRITICAL đang phát thì phải để đọc trọn câu');
       await service.dispose();
+    });
+  });
+
+  group('VieNeu Neural & HybridSpeechSynthesizer (FE)', () {
+    late VieNeuComposer composer;
+
+    setUpAll(() {
+      final jsonFile = File('assets/tts/vieneu_voicepack.json');
+      final binFile = File('assets/tts/vieneu_voicepack.bin');
+      expect(jsonFile.existsSync(), isTrue, reason: 'phải có vieneu_voicepack.json trong assets/tts');
+      expect(binFile.existsSync(), isTrue, reason: 'phải có vieneu_voicepack.bin trong assets/tts');
+      composer = VieNeuComposer.fromJsonAndBlob(
+        jsonFile.readAsStringSync(),
+        binFile.readAsBytesSync(),
+      );
+    });
+
+    test('ghép được 100% câu cảnh báo của mọi lớp bật mặc định + câu hướng dẫn', () {
+      for (final line in consentSpoken) {
+        final audio = composer.trySynthesize(line, speed: 0.85);
+        expect(audio, isNotNull, reason: 'thiếu câu consent: $line');
+        expect(audio!.wav.length, greaterThan(1000));
+      }
+      for (final sec in helpSections) {
+        for (final line in sec.spoken) {
+          final audio = composer.trySynthesize(line, speed: 0.85);
+          expect(audio, isNotNull, reason: 'thiếu câu trợ giúp: $line');
+        }
+      }
+
+      var count = 0;
+      for (final spec in enabledSpecs()) {
+        for (final zone in Zone.values) {
+          for (final band in const [Band.near, Band.mid, Band.far]) {
+            for (final tier in const [Tier.critical, Tier.warning, Tier.info]) {
+              for (final closing in const [false, true]) {
+                final subj = Subject.fromSpec(
+                  spec,
+                  zone,
+                  band,
+                  tier,
+                  1.5,
+                  closing: closing,
+                  overhead: spec.overhead,
+                );
+                final text = alertText(subj, 'vi');
+                final audio = composer.trySynthesize(text, speed: 0.85);
+                expect(audio, isNotNull, reason: 'VieNeu không ghép được câu: "$text"');
+                expect(audio!.seconds, greaterThan(0.25));
+                count++;
+              }
+            }
+          }
+        }
+      }
+      expect(count, greaterThan(500));
+
+      // Kiểm tra câu summarize
+      final sumText = summarize([
+        Subject.fromSpec(getSpec(0), Zone.center, Band.mid, Tier.warning, 2.2),
+        Subject.fromSpec(getSpec(3), Zone.left, Band.near, Tier.critical, 1.1),
+      ], 'vi');
+      final sumAudio = composer.trySynthesize(sumText, speed: 0.85);
+      expect(sumAudio, isNotNull, reason: 'VieNeu phải ghép được câu tóm tắt: "$sumText"');
+    });
+
+    test('WSOLA kéo giãn thời lượng theo đúng tốc độ mà không hỏng WAV', () {
+      const sentence = 'Dừng lại. Xe máy phía trước, đang tới rất nhanh.';
+      final slow = composer.trySynthesize(sentence, speed: 0.55)!;
+      final normal = composer.trySynthesize(sentence, speed: 0.85)!;
+      final fast = composer.trySynthesize(sentence, speed: 1.15)!;
+
+      expect(slow.seconds, greaterThan(normal.seconds * 1.35));
+      expect(normal.seconds, greaterThan(fast.seconds * 1.15));
+    });
+
+    test('HybridSpeechSynthesizer ưu tiên VieNeu và chuẩn hóa câu động cho VITS', () async {
+      final fallback = FakeSynth();
+      final hybrid = HybridSpeechSynthesizer(
+        fallback: fallback,
+        vieneu: composer,
+        mode: TtsEngineMode.auto,
+        language: 'vi',
+      );
+
+      final alertAudio = await hybrid.synthesize(
+        'Cẩn thận. Người phía trước, cách hai bước.',
+        speed: 0.85,
+      );
+      expect(hybrid.lastBackendUsed, 'vieneu');
+      expect(alertAudio.wav.length, greaterThan(1000));
+      expect(fallback.requests, isEmpty, reason: 'câu đã có trong VieNeu thì không gọi VITS');
+
+      // Câu động có số FPS/ms -> lùi về VITS với chuỗi đã chuẩn hóa tiếng Việt
+      await hybrid.synthesize('Đang quét 12.5 fps, 45 ms mỗi khung', speed: 0.85);
+      expect(hybrid.lastBackendUsed, 'piper-vits');
+      expect(
+        fallback.requests.single,
+        'Đang quét 12 phẩy 5 khung hình mỗi giây, 45 mi li giây mỗi khung',
+      );
     });
   });
 }

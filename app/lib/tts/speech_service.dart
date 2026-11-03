@@ -15,8 +15,10 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/services.dart' show HapticFeedback;
 
+import 'hybrid_synthesizer.dart';
 import 'speech_worker.dart';
 import 'tts_assets.dart';
+import 'vieneu_composer.dart';
 
 /// Một câu cần đọc.
 class Utterance {
@@ -96,9 +98,30 @@ class SpeechService {
     this.synthTimeout = const Duration(seconds: 8),
   }) : _out = out ?? PlayerAudioOut();
 
-  /// Tốc độ đọc của Piper (1.0 = chậm rãi rõ ràng, 1.2 = nhanh cho người quen).
+  /// Tốc độ đọc (0.85 = điềm tĩnh rõ chữ, 0.55 = rất chậm, 1.10 = nhanh).
   double speed;
   final int threads;
+
+  TtsEngineMode _engineMode = TtsEngineMode.auto;
+  String _language = 'vi';
+
+  TtsEngineMode get engineMode => _engineMode;
+  set engineMode(TtsEngineMode value) {
+    _engineMode = value;
+    final w = _worker;
+    if (w is HybridSpeechSynthesizer) {
+      w.mode = value;
+    }
+  }
+
+  String get language => _language;
+  set language(String value) {
+    _language = value;
+    final w = _worker;
+    if (w is HybridSpeechSynthesizer) {
+      w.language = value;
+    }
+  }
 
   /// Số câu tối đa chờ trong hàng. Engine đã giới hạn ngân sách lời nói, nên
   /// hàng dài nghĩa là bất thường -> bỏ bớt để lời không dồn thành cục.
@@ -188,7 +211,14 @@ class SpeechService {
     try {
       final paths = await stageTtsAssets(onProgress: onStageProgress);
       _phase = SpeechPhase.loading;
-      _worker = await SpeechWorker.start(paths, threads: threads);
+      final vitsWorker = await SpeechWorker.start(paths, threads: threads);
+      final vieneu = await VieNeuComposer.loadFromAssets();
+      _worker = HybridSpeechSynthesizer(
+        fallback: vitsWorker,
+        vieneu: vieneu,
+        mode: _engineMode,
+        language: _language,
+      );
       _phase = SpeechPhase.ready;
     } catch (e) {
       _phase = SpeechPhase.broken;

@@ -1,10 +1,12 @@
-/// Đóng gói PCM float 32-bit thành WAV 16-bit mono trong bộ nhớ.
+/// Đóng gói PCM float 32-bit thành WAV 16-bit mono trong bộ nhớ + bộ kéo giãn
+/// thời lượng giữ nguyên cao độ (WSOLA) và giải mã G.711 u-law.
 ///
-/// sherpa-onnx trả về `Float32List` (dải -1..1) còn các phát sóng của Flutter
-/// (audioplayers) ăn file WAV/PCM. Làm trong bộ nhớ để khỏi ghi đĩa cho mỗi câu
-/// cảnh báo - CRITICAL cần lên tiếng càng sớm càng tốt.
+/// sherpa-onnx và bộ ghép VieNeu trả về `Float32List` (dải -1..1) còn các bộ
+/// phát sóng của Flutter (audioplayers) ăn file WAV/PCM. Làm trong bộ nhớ để
+/// khỏi ghi đĩa cho mỗi câu cảnh báo - CRITICAL cần lên tiếng càng sớm càng tốt.
 library;
 
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 /// Dung lượng header WAV theo chuẩn RIFF PCM.
@@ -81,6 +83,100 @@ Float32List normalize(Float32List samples, {double target = 0.95}) {
   for (var i = 0; i < samples.length; i++) {
     final v = samples[i] * gain;
     out[i] = v < -1.0 ? -1.0 : (v > 1.0 ? 1.0 : v);
+  }
+  return out;
+}
+
+/// Bảng tra giải mã 8-bit sign-magnitude u-law (`mu = 255.0`) sang float32.
+final Float32List _ulawTable = (() {
+  const mu = 255.0;
+  final log1pMu = math.log(1.0 + mu);
+  final table = Float32List(256);
+  for (var b = 0; b < 256; b++) {
+    final sign = (b & 0x80) != 0 ? -1.0 : 1.0;
+    final quant = (b & 0x7F) / 127.0;
+    final mag = (math.exp(quant * log1pMu) - 1.0) / mu;
+    table[b] = sign * mag;
+  }
+  return table;
+})();
+
+/// Giải mã đoạn u-law 8-bit từ `blob` sang mẫu `Float32List`.
+Float32List decodeUlawSignMag(Uint8List blob, int offset, int length) {
+  final end = (offset + length).clamp(0, blob.length);
+  final start = offset.clamp(0, end);
+  final n = end - start;
+  final out = Float32List(n);
+  for (var i = 0; i < n; i++) {
+    out[i] = _ulawTable[blob[start + i]];
+  }
+  return out;
+}
+
+/// Thay đổi tốc độ đọc (`speed`: `0.5x..1.5x`) bằng thuật toán **WSOLA**
+/// (Waveform Similarity Overlap-Add) giữ nguyên cao độ giọng nói (không bị trầm
+/// ồm khi đọc chậm hay méo giọng sóc chuột khi đọc nhanh).
+Float32List stretchAudio(Float32List input, int sampleRate, double speed) {
+  final rate = speed.clamp(0.45, 1.60);
+  if ((rate - 1.0).abs() < 0.03 || input.length < 512) {
+    return input;
+  }
+
+  final winLen = ((sampleRate * 0.028).round() & ~1).clamp(128, 2048);
+  final hopOut = winLen ~/ 2;
+  final hopIn = math.max(1, (hopOut * rate).round());
+  final searchRadius = (sampleRate * 0.007).round().clamp(16, hopOut ~/ 2);
+
+  final outLen = math.max(winLen, (input.length / rate).round());
+  final out = Float32List(outLen);
+  final norm = Float32List(outLen);
+
+  // Cửa sổ Hann giúp tổng chồng lấp (overlap-add) có biên độ bằng 1.0
+  final window = Float32List(winLen);
+  for (var i = 0; i < winLen; i++) {
+    window[i] = 0.5 * (1.0 - math.cos((2.0 * math.pi * i) / winLen));
+  }
+
+  var inPos = 0;
+  var outPos = 0;
+
+  while (outPos + winLen <= outLen && inPos + winLen <= input.length) {
+    var bestIn = inPos;
+    if (outPos > 0) {
+      final minCand = math.max(0, inPos - searchRadius);
+      final maxCand = math.min(input.length - winLen, inPos + searchRadius);
+      var bestCorr = -1e30;
+      // Tìm pha trùng khớp nhất với phần đuôi đã ghi trong `out`
+      const step = 2;
+      final overlapCheck = math.min(hopOut, 160);
+      for (var cand = minCand; cand <= maxCand; cand += step) {
+        var corr = 0.0;
+        for (var k = 0; k < overlapCheck; k += 2) {
+          corr += out[outPos + k] * input[cand + k];
+        }
+        if (corr > bestCorr) {
+          bestCorr = corr;
+          bestIn = cand;
+        }
+      }
+    }
+
+    for (var i = 0; i < winLen; i++) {
+      final w = window[i];
+      out[outPos + i] += input[bestIn + i] * w;
+      norm[outPos + i] += w;
+    }
+
+    inPos = bestIn + hopIn;
+    outPos += hopOut;
+  }
+
+  for (var i = 0; i < outLen; i++) {
+    final w = norm[i];
+    if (w > 1e-4) {
+      final v = out[i] / w;
+      out[i] = v < -1.0 ? -1.0 : (v > 1.0 ? 1.0 : v);
+    }
   }
   return out;
 }
