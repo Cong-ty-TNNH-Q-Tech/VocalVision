@@ -25,6 +25,7 @@ enum VoiceIntent {
   spatialOn,
   spatialOff,
   status,
+  simulate,
 }
 
 /// Khử dấu tiếng Việt về bảng chữ cái ASCII thường để so khớp bền vững trước
@@ -161,7 +162,18 @@ class VoiceCommandMatcher {
       return VoiceIntent.startGuard;
     }
 
-    // 7. Kiểm tra trạng thái máy
+    // 7. Giả lập tình huống đường phố trên máy ảo
+    if (_hasAny(norm, const [
+      'gia lap',
+      'mo phong',
+      'tinh huong',
+      'test vat can',
+      'simulate',
+    ])) {
+      return VoiceIntent.simulate;
+    }
+
+    // 8. Kiểm tra trạng thái máy
     if (_hasAny(norm, const [
       'trang thai',
       'kiem tra',

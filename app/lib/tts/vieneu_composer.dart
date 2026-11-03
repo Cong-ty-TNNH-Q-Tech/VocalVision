@@ -43,6 +43,7 @@ class VieNeuComposer {
   VieNeuComposer._({
     required this.sampleRate,
     required this.voiceName,
+    required this.encoding,
     required Uint8List blob,
     required Map<String, _Span> sentences,
     required Map<String, _Span> clauses,
@@ -52,6 +53,7 @@ class VieNeuComposer {
 
   final int sampleRate;
   final String voiceName;
+  final String encoding;
   final Uint8List _blob;
   final Map<String, _Span> _sentences;
   final Map<String, _Span> _clauses;
@@ -74,8 +76,9 @@ class VieNeuComposer {
 
   static VieNeuComposer fromJsonAndBlob(String jsonStr, Uint8List blob) {
     final map = jsonDecode(jsonStr) as Map<String, dynamic>;
-    final sr = (map['sampleRate'] as num?)?.toInt() ?? 16000;
+    final sr = (map['sampleRate'] as num?)?.toInt() ?? 24000;
     final voice = (map['voice'] as String?) ?? 'Ngọc Huyền';
+    final enc = (map['encoding'] as String?) ?? 'ulaw_signmag8';
 
     Map<String, _Span> parseTable(Object? raw) {
       final out = <String, _Span>{};
@@ -92,11 +95,16 @@ class VieNeuComposer {
     return VieNeuComposer._(
       sampleRate: sr,
       voiceName: voice,
+      encoding: enc,
       blob: blob,
       sentences: parseTable(map['sentences']),
       clauses: parseTable(map['clauses']),
     );
   }
+
+  Float32List _decodeSpan(_Span span) => encoding == 'pcm16le'
+      ? decodePcm16Le(_blob, span.offset, span.length)
+      : decodeUlawSignMag(_blob, span.offset, span.length);
 
   /// Chuẩn hóa chuỗi tra cứu giống hệt `norm_key` lúc đóng gói.
   static String normalizeKey(String text) {
@@ -116,9 +124,9 @@ class VieNeuComposer {
     final fullKey = normalizeKey(trimmed);
     final exact = _sentences[fullKey] ?? _clauses[fullKey];
     if (exact != null) {
-      final rawSamples = decodeUlawSignMag(_blob, exact.offset, exact.length);
+      final rawSamples = _decodeSpan(exact);
       final stretched = _applySpeed(rawSamples, speed);
-      final normalized = normalize(stretched, target: 0.94);
+      final normalized = normalize(stretched, target: 0.82);
       final wav = encodeWav16(normalized, sampleRate);
       sw.stop();
       return SynthesizedAudio(
@@ -137,14 +145,14 @@ class VieNeuComposer {
     var totalSamples = 0;
     final clampedSpeed = speed.clamp(0.45, 1.50);
     // Khi đọc chậm thì khoảng nghỉ giữa các mệnh đề cũng giãn ra tự nhiên
-    final pauseScale = (0.95 / clampedSpeed).clamp(0.65, 1.85);
+    final pauseScale = (0.85 / clampedSpeed).clamp(0.65, 1.85);
     final intraGapSamples = ((0.022 * sampleRate) * pauseScale).round();
 
     for (var pIdx = 0; pIdx < pieces.length; pIdx++) {
       final piece = pieces[pIdx];
       for (var sIdx = 0; sIdx < piece.spans.length; sIdx++) {
         final span = piece.spans[sIdx];
-        final decoded = decodeUlawSignMag(_blob, span.offset, span.length);
+        final decoded = _decodeSpan(span);
         final stretched = _applySpeed(decoded, clampedSpeed);
         chunks.add(stretched);
         totalSamples += stretched.length;
@@ -174,7 +182,7 @@ class VieNeuComposer {
       offset += c.length;
     }
 
-    final finalSamples = normalize(merged, target: 0.94);
+    final finalSamples = normalize(merged, target: 0.82);
     final wav = encodeWav16(finalSamples, sampleRate);
     sw.stop();
     return SynthesizedAudio(
@@ -186,11 +194,11 @@ class VieNeuComposer {
   }
 
   /// Quy đổi `userSpeed` (mặc định `0.85x`) sang tốc độ kéo giãn của VieNeu.
-  /// Vì giọng gốc VieNeu đã ở nhịp điềm tĩnh chuẩn (~0.92x), ta ánh xạ mượt để
-  /// `0.85x` gần với bản thu gốc nhất (ít phải can thiệp DSP nhất), còn `0.55x`
-  /// chậm rãi rõ rệt và `1.10x+` nhanh gọn.
+  /// Ánh xạ `0.85x -> effectiveRate = 1.0` để ở tốc độ mặc định Vừa phải (`0.85x`),
+  /// giọng đọc 24 kHz 16-bit gốc của VieNeu-TTS v3 Turbo được phát nguyên bản 100%
+  /// không qua nội suy thời lượng (0% biến dạng DSP).
   Float32List _applySpeed(Float32List samples, double userSpeed) {
-    final effectiveRate = (userSpeed / 0.90).clamp(0.50, 1.55);
+    final effectiveRate = (userSpeed / 0.85).clamp(0.50, 1.55);
     return stretchAudio(samples, sampleRate, effectiveRate);
   }
 

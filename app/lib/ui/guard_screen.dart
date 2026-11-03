@@ -185,6 +185,21 @@ class _GuardScreenState extends State<GuardScreen> {
                 ? Icons.mic_rounded
                 : (c.speech.muted ? Icons.volume_off_rounded : Icons.surround_sound_rounded),
           ),
+        if (scale < 1.3)
+          Semantics(
+            button: true,
+            label: 'Giả lập tình huống vật cản đường phố cho máy ảo',
+            onTap: c.triggerEmulatorSimulation,
+            child: GestureDetector(
+              onTap: c.triggerEmulatorSimulation,
+              excludeFromSemantics: true,
+              child: StatusChip(
+                text: c.isSimulating ? 'Giả lập: tiếp' : 'Test giả lập',
+                color: c.isSimulating ? Tone.accent : Tone.warning,
+                icon: Icons.smart_toy_rounded,
+              ),
+            ),
+          ),
       ],
     );
   }

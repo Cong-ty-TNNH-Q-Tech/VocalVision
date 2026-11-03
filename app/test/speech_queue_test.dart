@@ -488,6 +488,8 @@ void main() {
       final normal = composer.trySynthesize(sentence, speed: 0.85)!;
       final fast = composer.trySynthesize(sentence, speed: 1.15)!;
 
+      expect(composer.sampleRate, 24000, reason: 'VieNeu v3 Turbo chuẩn phòng thu 24 kHz');
+      expect(composer.encoding, 'pcm16le', reason: 'PCM 16-bit không nhiễu lượng tử u-law');
       expect(slow.seconds, greaterThan(normal.seconds * 1.35));
       expect(normal.seconds, greaterThan(fast.seconds * 1.15));
     });
@@ -573,6 +575,36 @@ void main() {
       expect(VoiceCommandMatcher.match('Bật tiếng lên'), VoiceIntent.unmute);
       expect(VoiceCommandMatcher.match('Bật âm thanh vòm 3D'), VoiceIntent.spatialOn);
       expect(VoiceCommandMatcher.match('Kiểm tra trạng thái'), VoiceIntent.status);
+      expect(VoiceCommandMatcher.match('Giả lập tình huống'), VoiceIntent.simulate);
+    });
+
+    test('triggerEmulatorSimulation phát tuần tự 5 kịch bản đường phố kèm hộp HUD và 3D Sonar', () async {
+      final store = await openStore();
+      final out = FakeOut();
+      final speech = readyService(out: out);
+      final controller = GuardController(speech: speech, store: store);
+
+      controller.triggerEmulatorSimulation();
+      expect(controller.isSimulating, isTrue);
+      expect(controller.lastObjects, isNotEmpty);
+      expect(controller.lastObjects.first.zone, Zone.left);
+
+      controller.triggerEmulatorSimulation();
+      expect(controller.lastObjects.first.tier, Tier.critical);
+      expect(controller.lastObjects.first.zone, Zone.center);
+
+      controller.triggerEmulatorSimulation();
+      expect(controller.lastObjects.first.zone, Zone.right);
+
+      controller.triggerEmulatorSimulation();
+      expect(controller.lastObjects.length, 2);
+
+      controller.triggerEmulatorSimulation();
+      expect(controller.isSimulating, isFalse);
+      expect(controller.lastObjects, isEmpty);
+
+      await waitUntil(() => speech.spokenCount >= 1);
+      await speech.dispose();
     });
   });
 }

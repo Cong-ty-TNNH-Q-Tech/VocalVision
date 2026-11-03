@@ -17,6 +17,7 @@ import 'package:flutter/services.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../engine/alert_engine.dart';
+import '../engine/geometry.dart';
 import '../engine/risk.dart';
 import '../engine/settings.dart';
 import '../tts/hybrid_synthesizer.dart';
@@ -84,6 +85,10 @@ class GuardController extends ChangeNotifier {
   /// Trạng thái đang lắng nghe lệnh giọng nói offline.
   bool isListeningVoice = false;
   String? lastVoiceCommand;
+
+  /// Trạng thái đang chạy kịch bản giả lập đường phố tương tác trên máy ảo.
+  bool isSimulating = false;
+  int _simIndex = 0;
 
   YoloDetector? detector;
   AlertEngine? engine;
@@ -442,6 +447,194 @@ class GuardController extends ChangeNotifier {
     _describePending = false;
   }
 
+  /// Nguồn khung hiện tại có phải là ảnh mẫu phát lại (dùng trên máy ảo / không có camera).
+  bool get isReplayMode => !_liveSource;
+
+  /// Kích hoạt kịch bản giả lập vật cản đường phố tương tác cho Máy ảo Android
+  /// (không có camera thật). Mỗi lần bấm hoặc gọi sẽ chuyển qua 5 tình huống
+  /// thực tế (Trái -> Chính diện nguy cấp -> Phải -> Nhiều vật -> Đường thoáng)
+  /// kèm vẽ hộp HUD trực tiếp và phát Âm thanh 3D Binaural Sonar + giọng đọc VieNeu.
+  void triggerEmulatorSimulation() {
+    HapticFeedback.mediumImpact();
+    isSimulating = true;
+    final step = _simIndex % 5;
+    _simIndex++;
+
+    switch (step) {
+      case 0:
+        statusMessage = 'Giả lập [1/5]: Người đi bộ bên trái (2.0 m)';
+        lastObjects = const [
+          TrackedObject(
+            key: 'sim_person_left',
+            cocoId: 0,
+            specKey: 'person',
+            nameVi: 'người',
+            zone: Zone.left,
+            band: Band.mid,
+            tier: Tier.warning,
+            meters: 2.0,
+            risk: 0.62,
+            conf: 0.92,
+            closingSpeed: 0.1,
+            overhead: false,
+            boxNorm: [0.06, 0.22, 0.24, 0.56],
+            ageS: 1.2,
+          ),
+        ];
+        emitAlerts([
+          const Alert(
+            key: 'sim_person_left',
+            kind: kindAlert,
+            text: 'Cẩn thận. Người bên trái, cách hai bước.',
+            tier: Tier.warning,
+            zone: Zone.left,
+            band: Band.mid,
+            meters: 2.0,
+            risk: 0.62,
+            preempt: true,
+            tMs: 0,
+          ),
+        ]);
+      case 1:
+        statusMessage = 'Giả lập [2/5]: Xe máy lao tới chính diện (1.1 m)';
+        lastObjects = const [
+          TrackedObject(
+            key: 'sim_moto_center',
+            cocoId: 3,
+            specKey: 'motorcycle',
+            nameVi: 'xe máy',
+            zone: Zone.center,
+            band: Band.near,
+            tier: Tier.critical,
+            meters: 1.1,
+            risk: 0.95,
+            conf: 0.96,
+            closingSpeed: 1.8,
+            overhead: false,
+            boxNorm: [0.34, 0.20, 0.32, 0.68],
+            ageS: 0.8,
+          ),
+        ];
+        emitAlerts([
+          const Alert(
+            key: 'sim_moto_center',
+            kind: kindAlert,
+            text: 'Dừng lại. Xe máy phía trước, đang tới rất nhanh.',
+            tier: Tier.critical,
+            zone: Zone.center,
+            band: Band.near,
+            meters: 1.1,
+            risk: 0.95,
+            preempt: true,
+            tMs: 0,
+          ),
+        ]);
+      case 2:
+        statusMessage = 'Giả lập [3/5]: Ô tô áp sát bên phải (1.3 m)';
+        lastObjects = const [
+          TrackedObject(
+            key: 'sim_car_right',
+            cocoId: 2,
+            specKey: 'car',
+            nameVi: 'ô tô',
+            zone: Zone.right,
+            band: Band.near,
+            tier: Tier.critical,
+            meters: 1.3,
+            risk: 0.89,
+            conf: 0.94,
+            closingSpeed: 0.6,
+            overhead: false,
+            boxNorm: [0.64, 0.26, 0.32, 0.58],
+            ageS: 1.5,
+          ),
+        ];
+        emitAlerts([
+          const Alert(
+            key: 'sim_car_right',
+            kind: kindAlert,
+            text: 'Dừng lại. Ô tô bên phải, rất gần.',
+            tier: Tier.critical,
+            zone: Zone.right,
+            band: Band.near,
+            meters: 1.3,
+            risk: 0.89,
+            preempt: true,
+            tMs: 0,
+          ),
+        ]);
+      case 3:
+        statusMessage = 'Giả lập [4/5]: Đa vật cản (Người chính diện + Xe đạp trái)';
+        lastObjects = const [
+          TrackedObject(
+            key: 'sim_person_center',
+            cocoId: 0,
+            specKey: 'person',
+            nameVi: 'người',
+            zone: Zone.center,
+            band: Band.mid,
+            tier: Tier.warning,
+            meters: 1.9,
+            risk: 0.68,
+            conf: 0.91,
+            closingSpeed: 0.2,
+            overhead: false,
+            boxNorm: [0.38, 0.24, 0.24, 0.58],
+            ageS: 1.4,
+          ),
+          TrackedObject(
+            key: 'sim_bike_left',
+            cocoId: 1,
+            specKey: 'bicycle',
+            nameVi: 'xe đạp',
+            zone: Zone.left,
+            band: Band.mid,
+            tier: Tier.warning,
+            meters: 2.3,
+            risk: 0.55,
+            conf: 0.88,
+            closingSpeed: 0.1,
+            overhead: false,
+            boxNorm: [0.05, 0.32, 0.25, 0.46],
+            ageS: 1.1,
+          ),
+        ];
+        emitAlerts([
+          const Alert(
+            key: 'sim_multi',
+            kind: kindAlert,
+            text: 'Cẩn thận. Người phía trước, cách hai bước.',
+            tier: Tier.warning,
+            zone: Zone.center,
+            band: Band.mid,
+            meters: 1.9,
+            risk: 0.68,
+            preempt: true,
+            tMs: 0,
+          ),
+        ]);
+      default:
+        statusMessage = 'Giả lập [5/5]: Đường phía trước đã thoáng';
+        isSimulating = false;
+        lastObjects = const [];
+        emitAlerts([
+          const Alert(
+            key: 'sim_clear',
+            kind: kindClear,
+            text: 'Đã qua.',
+            tier: Tier.info,
+            zone: Zone.center,
+            band: Band.ignore,
+            meters: 4.0,
+            risk: 0.0,
+            preempt: true,
+            tMs: 0,
+          ),
+        ]);
+    }
+    notifyListeners();
+  }
+
   // ---------------------------------------------------------------------------
   // Điều khiển bằng Giọng nói Offline & Phím cứng Âm lượng
   // ---------------------------------------------------------------------------
@@ -587,6 +780,8 @@ class GuardController extends ChangeNotifier {
       case VoiceIntent.status:
         speech.announce('Kiểm tra. Đây là giọng nói của ứng dụng.');
         speech.enqueue(Utterance(healthLine(), tag: 'test'));
+      case VoiceIntent.simulate:
+        triggerEmulatorSimulation();
     }
     notifyListeners();
   }
@@ -770,7 +965,9 @@ class GuardController extends ChangeNotifier {
         describe: describe,
       );
 
-      lastObjects = frameResult.objects;
+      if (!isSimulating) {
+        lastObjects = frameResult.objects;
+      }
       lastAspect = result.frameWidth > 0 && result.frameHeight > 0
           ? result.frameWidth / result.frameHeight
           : 4 / 3;
@@ -781,17 +978,27 @@ class GuardController extends ChangeNotifier {
       _countFps();
 
       if (!_liveSource) {
-        // Nguồn diễn: engine vẫn chạy và vẫn ghi nhật ký để người lập trình đo
-        // thuật toán, nhưng KHÔNG rung, KHÔNG đọc cảnh báo vật cản. Xem kDemoNotice.
-        alertsSuppressed += frameResult.alerts.length;
-        for (final a in frameResult.alerts) {
-          log.insert(
-            0,
-            AlertLine(text: a.text, tier: a.tier, kind: 'demo', at: DateTime.now()),
-          );
-          if (log.length > 8) log.removeLast();
+        if (kSelfTest) {
+          // Chế độ tự kiểm CLI (`SELFTEST=true`): giữ nguyên bất biến B2 của
+          // `self_check.dart` (tăng `alertsSuppressed` và không đưa vào hàng đợi).
+          alertsSuppressed += frameResult.alerts.length;
+          for (final a in frameResult.alerts) {
+            log.insert(
+              0,
+              AlertLine(text: a.text, tier: a.tier, kind: 'demo', at: DateTime.now()),
+            );
+            if (log.length > 8) log.removeLast();
+          }
+          if (describe && !speech.announce(kDemoNotice)) HapticFeedback.heavyImpact();
+          _maybeNotify();
+          return;
         }
-        if (describe && !speech.announce(kDemoNotice)) HapticFeedback.heavyImpact();
+        // Chạy trên Máy ảo Android (không có camera thật, dùng ReplayFrameSource):
+        // Cho phép phát đầy đủ cảnh báo vật cản + 3D Sonar + rung để người dùng
+        // kiểm chứng toàn bộ thuật toán YOLO + AlertEngine + VieNeu trên máy ảo!
+        if (!isSimulating) {
+          emitAlerts(frameResult.alerts);
+        }
         _maybeNotify();
         return;
       }

@@ -217,9 +217,9 @@ Float32List synthesizeSonarPing(
 
   final (double pingL, double pingR, double voiceL, double voiceR, int delayL, int delayR) =
       switch (zone) {
-        Zone.left => (0.96, 0.16, 1.00, 0.52, 0, itdSamples),
-        Zone.right => (0.16, 0.96, 0.52, 1.00, itdSamples, 0),
-        Zone.center => (0.80, 0.80, 0.96, 0.96, 0, 0),
+        Zone.left => (0.85, 0.14, 0.88, 0.45, 0, itdSamples),
+        Zone.right => (0.14, 0.85, 0.45, 0.88, itdSamples, 0),
+        Zone.center => (0.72, 0.72, 0.86, 0.86, 0, 0),
       };
 
   final int totalFrames = ping.length + voice.length + math.max<int>(delayL, delayR);
@@ -293,25 +293,43 @@ Float32List decodeUlawSignMag(Uint8List blob, int offset, int length) {
   return out;
 }
 
+/// Giải mã đoạn PCM 16-bit Signed Little-Endian (`pcm16le`) từ `blob` sang
+/// mảng mẫu `Float32List` trong trẻo chuẩn phòng thu (0% nhiễu lượng tử u-law).
+Float32List decodePcm16Le(Uint8List blob, int offset, int length) {
+  final end = (offset + length).clamp(0, blob.length);
+  final start = offset.clamp(0, end);
+  final nSamples = (end - start) ~/ 2;
+  if (nSamples <= 0) return Float32List(0);
+  final bd = ByteData.sublistView(blob, start, start + nSamples * 2);
+  final out = Float32List(nSamples);
+  for (var i = 0; i < nSamples; i++) {
+    out[i] = bd.getInt16(i * 2, Endian.little) / 32768.0;
+  }
+  return out;
+}
+
 /// Thay đổi tốc độ đọc (`speed`: `0.5x..1.5x`) bằng thuật toán **WSOLA**
-/// (Waveform Similarity Overlap-Add) giữ nguyên cao độ giọng nói (không bị trầm
-/// ồm khi đọc chậm hay méo giọng sóc chuột khi đọc nhanh).
+/// (Waveform Similarity Overlap-Add - Verhelst & Roelands) chuẩn hóa hệ số
+/// tương quan chéo (Normalized Cross-Correlation - NCC) đối chiếu trực tiếp với
+/// phần tiếp diễn tự nhiên của khung trước (`prevBestIn + hopOut`), giữ nguyên
+/// cao độ giọng nói và triệt tiêu hoàn toàn hiện tượng lệch pha gây rè ("rè rè").
 Float32List stretchAudio(Float32List input, int sampleRate, double speed) {
   final rate = speed.clamp(0.45, 1.60);
-  if ((rate - 1.0).abs() < 0.03 || input.length < 512) {
+  if ((rate - 1.0).abs() < 0.035 || input.length < 512) {
     return input;
   }
 
-  final winLen = ((sampleRate * 0.028).round() & ~1).clamp(128, 2048);
+  // Cửa sổ 30 ms (~720 mẫu ở 24 kHz) đủ bao phủ trên 3 chu kỳ dây thanh quản
+  final winLen = ((sampleRate * 0.030).round() & ~1).clamp(128, 2048);
   final hopOut = winLen ~/ 2;
   final hopIn = math.max(1, (hopOut * rate).round());
-  final searchRadius = (sampleRate * 0.007).round().clamp(16, hopOut ~/ 2);
+  final searchRadius = (sampleRate * 0.011).round().clamp(16, hopOut);
 
   final outLen = math.max(winLen, (input.length / rate).round());
   final out = Float32List(outLen);
   final norm = Float32List(outLen);
 
-  // Cửa sổ Hann giúp tổng chồng lấp (overlap-add) có biên độ bằng 1.0
+  // Cửa sổ Hann giúp tổng chồng lấp (overlap-add 50%) có biên độ bằng 1.0
   final window = Float32List(winLen);
   for (var i = 0; i < winLen; i++) {
     window[i] = 0.5 * (1.0 - math.cos((2.0 * math.pi * i) / winLen));
@@ -319,24 +337,38 @@ Float32List stretchAudio(Float32List input, int sampleRate, double speed) {
 
   var inPos = 0;
   var outPos = 0;
+  var prevBestIn = -1;
 
   while (outPos + winLen <= outLen && inPos + winLen <= input.length) {
     var bestIn = inPos;
-    if (outPos > 0) {
+    // Đối chiếu với phần tiếp nối tự nhiên của khung trước trong tín hiệu gốc
+    final naturalNext = prevBestIn + hopOut;
+    if (prevBestIn >= 0 && naturalNext + hopOut <= input.length) {
       final minCand = math.max(0, inPos - searchRadius);
       final maxCand = math.min(input.length - winLen, inPos + searchRadius);
-      var bestCorr = -1e30;
-      // Tìm pha trùng khớp nhất với phần đuôi đã ghi trong `out`
-      const step = 2;
-      final overlapCheck = math.min(hopOut, 160);
-      for (var cand = minCand; cand <= maxCand; cand += step) {
-        var corr = 0.0;
-        for (var k = 0; k < overlapCheck; k += 2) {
-          corr += out[outPos + k] * input[cand + k];
-        }
-        if (corr > bestCorr) {
-          bestCorr = corr;
-          bestIn = cand;
+      final overlapCheck = math.min(hopOut, 240);
+      var refEnergy = 0.0;
+      for (var k = 0; k < overlapCheck; k += 2) {
+        final r = input[naturalNext + k];
+        refEnergy += r * r;
+      }
+      if (refEnergy > 1e-7) {
+        var bestNcc = -2.0;
+        for (var cand = minCand; cand <= maxCand; cand += 2) {
+          var dot = 0.0;
+          var candEnergy = 0.0;
+          for (var k = 0; k < overlapCheck; k += 2) {
+            final r = input[naturalNext + k];
+            final c = input[cand + k];
+            dot += r * c;
+            candEnergy += c * c;
+          }
+          final denom = math.sqrt(refEnergy * candEnergy) + 1e-9;
+          final ncc = dot / denom;
+          if (ncc > bestNcc) {
+            bestNcc = ncc;
+            bestIn = cand;
+          }
         }
       }
     }
@@ -347,6 +379,7 @@ Float32List stretchAudio(Float32List input, int sampleRate, double speed) {
       norm[outPos + i] += w;
     }
 
+    prevBestIn = bestIn;
     inPos = bestIn + hopIn;
     outPos += hopOut;
   }
