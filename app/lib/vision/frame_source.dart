@@ -244,7 +244,9 @@ class CameraFrameSource implements FrameSource {
       _controller = controller;
       // App khóa chiều dọc: ảnh phải xoay thêm đúng sensorOrientation để đứng.
       _rotation = ((back.sensorOrientation / 90).round() * 90) % 360;
-      _label = 'camera ${back.name} ${controller.value.previewSize ?? ''}'.trim();
+      final ps = controller.value.previewSize;
+      final sizeStr = ps != null ? '${ps.width.toInt()}x${ps.height.toInt()}' : '';
+      _label = 'camera ${back.name} $sizeStr'.trim();
 
       await controller.startImageStream((CameraImage image) {
         if (!_running) return;

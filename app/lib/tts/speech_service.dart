@@ -80,6 +80,23 @@ class PlayerAudioOut implements AudioOut {
   final AudioPlayer _player = AudioPlayer();
   bool _configured = false;
 
+  static final _audioContext = AudioContext(
+    android: const AudioContextAndroid(
+      isSpeakerphoneOn: true,
+      stayAwake: true,
+      contentType: AndroidContentType.speech,
+      usageType: AndroidUsageType.media,
+      audioFocus: AndroidAudioFocus.gainTransient,
+    ),
+    iOS: AudioContextIOS(
+      category: AVAudioSessionCategory.playback,
+      options: const {
+        AVAudioSessionOptions.duckOthers,
+        AVAudioSessionOptions.defaultToSpeaker,
+      },
+    ),
+  );
+
   @override
   Future<void> play(Uint8List wav, double seconds) async {
     if (!_configured) {
@@ -87,24 +104,9 @@ class PlayerAudioOut implements AudioOut {
       // `stop` để lần phát sau không xếp hàng sau lần trước trên một số driver.
       await _player.setReleaseMode(ReleaseMode.stop);
       try {
-        await AudioPlayer.global.setAudioContext(
-          AudioContext(
-            android: const AudioContextAndroid(
-              isSpeakerphoneOn: false,
-              stayAwake: true,
-              contentType: AndroidContentType.speech,
-              usageType: AndroidUsageType.assistanceAccessibility,
-              audioFocus: AndroidAudioFocus.gainTransientMayDuck,
-            ),
-            iOS: AudioContextIOS(
-              category: AVAudioSessionCategory.playback,
-              options: const {
-                AVAudioSessionOptions.duckOthers,
-                AVAudioSessionOptions.defaultToSpeaker,
-              },
-            ),
-          ),
-        );
+        await _player.setVolume(1.0);
+        await AudioPlayer.global.setAudioContext(_audioContext);
+        await _player.setAudioContext(_audioContext);
       } catch (_) {
         // Bỏ qua trên các nền tảng không hỗ trợ AudioContext (Windows/Linux/Web)
       }
@@ -120,9 +122,9 @@ class PlayerAudioOut implements AudioOut {
     });
     try {
       await _player.play(BytesSource(wav));
-      // Tối ưu hóa độ trễ bảo hiểm: thay vì chờ 3000ms dư thừa làm câu nói tiếp theo
-      // bị chậm ngắt quãng, tính sát thời lượng phát thực tế (+350ms buffer driver).
-      final maxWaitMs = math.max(250, (seconds * 1000).round() + 350);
+      // Tối ưu hóa độ trễ: dùng completer khi phát xong; nếu driver trễ khởi động
+      // cho phép biên độ an toàn (+1500ms) để không bị ngắt cụt câu trên thiết bị thật.
+      final maxWaitMs = math.max(500, (seconds * 1000).round() + 1500);
       await Future.any<void>([
         done.future,
         Future<void>.delayed(Duration(milliseconds: maxWaitMs)),
@@ -377,6 +379,11 @@ class SpeechService {
     }
     unawaited(_pump());
     return true;
+  }
+
+  /// Xóa sạch hàng đợi đang chờ để câu khẩn cấp mới được phát ngay lập tức.
+  void clearQueue() {
+    _queue.clear();
   }
 
   /// Dừng ngay và xóa hàng - nút "im lặng", lúc dừng ca trực, lúc thoát app.

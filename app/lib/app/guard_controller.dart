@@ -514,6 +514,7 @@ class GuardController extends ChangeNotifier {
   void triggerEmulatorSimulation() {
     HapticFeedback.mediumImpact();
     isSimulating = true;
+    speech.clearQueue();
     final step = _simIndex % 5;
     _simIndex++;
 
@@ -1077,7 +1078,9 @@ class GuardController extends ChangeNotifier {
         return;
       }
 
-      emitAlerts(_withStreet(frame, result.detections, frameResult, tMs));
+      if (!isSimulating) {
+        emitAlerts(_withStreet(frame, result.detections, frameResult, tMs));
+      }
       if (frameResult.heartbeat) {
         // nhịp "vẫn đang quét": chạm nhẹ, không tốn ngân sách lời nói
         try {
