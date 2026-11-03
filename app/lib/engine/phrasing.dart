@@ -250,6 +250,27 @@ String _trim(String text, int limit) {
   return _ensurePeriod(words.sublist(0, limit).join(' '));
 }
 
+/// Câu cảnh báo **theo hướng đi** cho vật ở mức CẨN THẬN đang tiến lại gần:
+/// "Cẩn thận. Xe máy bên trái, đang tới."
+///
+/// `alertText` chỉ nói chuyển động khi mức khẩn cấp (đã đối chiếu oracle nên không
+/// sửa). Hàm này bổ sung đúng khoảng trống đó: vật ở mức cẩn thận mà đang đóng
+/// khoảng cách thì người nghe cần biết nó đang tới và từ hướng nào, không chỉ
+/// "cách hai bước". Các mệnh đề dùng ở đây đều có sẵn trong gói giọng VieNeu.
+///
+/// Trả `null` khi không áp dụng (không phải mức cẩn thận, vật không tiến lại,
+/// vật trên cao) hoặc câu vượt ngân sách lời nói.
+String? approachText(Subject s, [String lang = 'vi']) {
+  if (s.tier != Tier.warning || !s.closing || s.overhead) return null;
+  final en = lang.toLowerCase().startsWith('en');
+  final lead = en ? leadEn(s.tier) : leadVi(s.tier);
+  final body = en
+      ? '${s.nameEn} ${zoneEn[s.zone]!} ${motionEn.last}'
+      : '${s.nameVi} ${zoneVi[s.zone]!}, ${motionVi.last}';
+  final text = _ensurePeriod(_join(lead, _cap(body)));
+  return budgetOf(text, lang) <= limitFor(lang) ? text : null;
+}
+
 String clearText([String lang = 'vi']) =>
     lang.toLowerCase().startsWith('en') ? clearEn : clearVi;
 

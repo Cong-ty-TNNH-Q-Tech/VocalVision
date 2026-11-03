@@ -32,6 +32,43 @@ const String kindClear = 'clear';
 const String kindSummary = 'summary';
 const String kindDisclaimer = 'disclaimer';
 
+/// Cảnh báo cảnh phố (đèn giao thông, vạch qua đường) - không đi qua engine vật cản.
+const String kindStreet = 'street';
+
+/// Đổi câu cảnh báo mức CẨN THẬN của vật đang tiến lại thành câu có hướng đi
+/// ("Xe máy bên trái, đang tới."). Chỉ thay `text`; mức, hướng, khoá debounce
+/// giữ nguyên nên không ảnh hưởng cooldown của engine.
+List<Alert> directionalizeAlerts(
+  List<Alert> alerts,
+  List<TrackedObject> objects, [
+  String lang = 'vi',
+]) {
+  if (alerts.isEmpty || objects.isEmpty) return alerts;
+  final byKey = {for (final o in objects) o.key: o};
+  return [
+    for (final a in alerts)
+      () {
+        if (a.kind != kindAlert || a.tier != Tier.warning) return a;
+        final o = byKey[a.key];
+        if (o == null) return a;
+        final text = approachText(o.toSubject(), lang);
+        if (text == null || text == a.text) return a;
+        return Alert(
+          key: a.key,
+          kind: a.kind,
+          text: text,
+          tier: a.tier,
+          zone: a.zone,
+          band: a.band,
+          meters: a.meters,
+          risk: a.risk,
+          preempt: a.preempt,
+          tMs: a.tMs,
+        );
+      }(),
+  ];
+}
+
 const int _farPast = -1000000000;
 
 class Alert {

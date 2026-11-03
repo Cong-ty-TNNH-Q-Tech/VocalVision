@@ -182,6 +182,27 @@ void _sampleNv21(RawFrame f, double sx, double sy, Float64List rgb) {
   rgb[2] = _clamp(y + 1.732 * cb, 255.0);
 }
 
+/// Đọc RGB (0..255) tại một điểm theo **tọa độ hiển thị** (đã xoay, gốc trên-trái).
+///
+/// Dùng cho phân tích cảnh phố (màu đèn giao thông, vạch qua đường) - cùng hệ
+/// tọa độ với hộp YOLO, không phải hệ của đệm cảm biến. Khung hỏng cho màu đen.
+void sampleDisplayPixel(RawFrame f, double dx, double dy, Float64List rgb) {
+  if (!f.isUsable) {
+    rgb[0] = 0;
+    rgb[1] = 0;
+    rgb[2] = 0;
+    return;
+  }
+  final map = rotationMapper(f.rotation, f.width, f.height);
+  final sx = _clamp(map.x(dx, dy) - 0.5, (f.width - 1).toDouble());
+  final sy = _clamp(map.y(dx, dy) - 0.5, (f.height - 1).toDouble());
+  if (f.format == FrameFormat.rgba8888) {
+    _sampleRgba(f, sx, sy, rgb);
+  } else {
+    _sampleNv21(f, sx, sy, rgb);
+  }
+}
+
 /// Dán [frame] vào tensor letterbox [buf]. Trả về cùng `buf` cho gọn.
 ///
 /// `dstW/dstH` lấy từ [lb] - vùng ảnh thật trong canvas vuông, phần còn lại là

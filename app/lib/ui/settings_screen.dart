@@ -141,6 +141,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
               filled: c.isListeningVoice,
               onTap: c.toggleVoiceCommand,
             ),
+            const SectionTitle('Cảnh phố', icon: Icons.traffic_rounded),
+            BigSwitchRow(
+              label: 'Báo đèn giao thông và vạch qua đường',
+              hint: 'Chỉ là gợi ý, có thể nhầm. Luôn nghe xe trước khi qua đường',
+              value: c.store.streetScene,
+              onChanged: (v) async {
+                await c.setStreetScene(v);
+                _say(v ? 'Đã bật báo đèn giao thông.' : 'Đã bật tiếng.');
+              },
+            ),
             const SectionTitle('Bộ máy giọng đọc (FE)', icon: Icons.graphic_eq_rounded),
             for (final mode in TtsEngineMode.values)
               ChoiceRow(
@@ -345,6 +355,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     await c.setSpatialAudio(c.store.spatialAudio);
     await c.setVolumeShortcuts(c.store.volumeShortcuts);
     await c.setAutoStart(c.store.autoStart);
+    await c.setStreetScene(c.store.streetScene);
     setState(() => _speed = c.store.speechSpeed);
     await c.setSpeechSpeed(_speed);
     c.speech.setMuted(c.store.muted);

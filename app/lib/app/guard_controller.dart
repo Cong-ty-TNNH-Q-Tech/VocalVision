@@ -17,6 +17,7 @@ import 'package:flutter/services.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../engine/alert_engine.dart';
+import '../engine/detection.dart';
 import '../engine/geometry.dart';
 import '../engine/risk.dart';
 import '../engine/settings.dart';
@@ -25,6 +26,7 @@ import '../tts/speech_service.dart';
 import '../vision/detector.dart';
 import '../vision/frame_source.dart';
 import '../vision/preprocess.dart';
+import '../vision/street_scene.dart';
 import 'self_trace.dart';
 import 'settings_store.dart';
 import 'voice_command.dart';
@@ -92,6 +94,7 @@ class GuardController extends ChangeNotifier {
 
   YoloDetector? detector;
   AlertEngine? engine;
+  StreetSceneTracker? _street;
   FrameSource? source;
 
   /// Số liệu sống, hiển thị ở cuối màn hình và đọc khi người dùng hỏi.
@@ -255,6 +258,7 @@ class GuardController extends ChangeNotifier {
       _effectiveEngineSettings(),
       cooldown: _effectiveCooldown(),
     );
+    _street = StreetSceneTracker(language: settings.language);
     lastObjects = const [];
     log.clear();
     framesProcessed = 0;
@@ -843,6 +847,12 @@ class GuardController extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> setStreetScene(bool enabled) async {
+    await store.setStreetScene(enabled);
+    _street?.reset();
+    notifyListeners();
+  }
+
   Future<void> toggleMute() async {
     final to = !speech.muted;
     speech.setMuted(to);
@@ -997,13 +1007,13 @@ class GuardController extends ChangeNotifier {
         // Cho phép phát đầy đủ cảnh báo vật cản + 3D Sonar + rung để người dùng
         // kiểm chứng toàn bộ thuật toán YOLO + AlertEngine + VieNeu trên máy ảo!
         if (!isSimulating) {
-          emitAlerts(frameResult.alerts);
+          emitAlerts(_withStreet(frame, result.detections, frameResult, tMs));
         }
         _maybeNotify();
         return;
       }
 
-      emitAlerts(frameResult.alerts);
+      emitAlerts(_withStreet(frame, result.detections, frameResult, tMs));
       if (frameResult.heartbeat) {
         // nhịp "vẫn đang quét": chạm nhẹ, không tốn ngân sách lời nói
         HapticFeedback.lightImpact();
@@ -1013,6 +1023,39 @@ class GuardController extends ChangeNotifier {
       await _failAndSay('Lỗi xử lý khung hình: $e');
     } finally {
       _busy = false;
+    }
+  }
+
+  /// Gộp cảnh báo vật cản (đã đổi sang câu có hướng đi) với sự kiện cảnh phố.
+  ///
+  /// Cảnh phố bọc trong try/catch: đây là tính năng gợi ý, một lỗi phân tích điểm
+  /// ảnh không được phép làm dừng ca trực hay mất cảnh báo vật cản.
+  List<Alert> _withStreet(
+    RawFrame frame,
+    List<RawDetection> detections,
+    FrameResult frameResult,
+    int tMs,
+  ) {
+    final alerts = directionalizeAlerts(
+      frameResult.alerts,
+      frameResult.objects,
+      settings.language,
+    );
+    final tracker = _street;
+    if (tracker == null || !store.streetScene) return alerts;
+    try {
+      tracker.language = settings.language;
+      final street = tracker.update(
+        frame: frame,
+        detections: detections,
+        tMs: tMs,
+        minTier: settings.minTier(),
+      );
+      if (street.isEmpty) return alerts;
+      return [...alerts, ...street];
+    } catch (e) {
+      debugPrint('street scene: $e');
+      return alerts;
     }
   }
 
@@ -1033,7 +1076,7 @@ class GuardController extends ChangeNotifier {
           a.text,
           preempt: a.preempt,
           tag: a.kind,
-          zone: a.kind == kindAlert ? a.zone : null,
+          zone: (a.kind == kindAlert || a.kind == kindStreet) ? a.zone : null,
           tier: a.tier,
           meters: a.meters,
         ),

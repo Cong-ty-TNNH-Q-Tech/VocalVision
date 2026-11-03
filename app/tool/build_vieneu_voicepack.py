@@ -87,6 +87,11 @@ FULL_SENTENCES: list[str] = [
     "Được. Hãy cầm máy ngang tầm ngực, camera hướng về phía trước.",
     "Chưa nghe rõ câu lệnh.",
     "Thiết bị không hỗ trợ nhận diện giọng nói.",
+    "Đèn đỏ phía trước. Hãy chờ.",
+    "Đèn vàng phía trước. Hãy chờ.",
+    "Đèn xanh phía trước. Hãy nghe xe trước khi qua.",
+    "Có thể có vạch qua đường phía trước.",
+    "Đã bật báo đèn giao thông.",
 ]
 
 # 2. Các mệnh đề thành phần để ghép 100% tổ hợp câu trong phrasing.dart

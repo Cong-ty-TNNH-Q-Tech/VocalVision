@@ -29,6 +29,7 @@ class SettingsStore {
   static const _kSpatialAudio = 'vv.spatialAudio';
   static const _kVolumeShortcuts = 'vv.volumeShortcuts';
   static const _kAutoStart = 'vv.autoStart';
+  static const _kStreetScene = 'vv.streetScene';
   static const _kConsent = 'vv.consentV1';
   static const _kSource = 'vv.sourceMode';
   static const _kDescribeEvery = 'vv.describeEverySec';
@@ -77,6 +78,10 @@ class SettingsStore {
   bool get autoStart => _prefs.getBool(_kAutoStart) ?? true;
   Future<void> setAutoStart(bool v) => _prefs.setBool(_kAutoStart, v);
 
+  /// Báo đèn giao thông và vạch qua đường. Mặc định bật; tắt được nếu hay báo nhầm.
+  bool get streetScene => _prefs.getBool(_kStreetScene) ?? true;
+  Future<void> setStreetScene(bool v) => _prefs.setBool(_kStreetScene, v);
+
   bool get consented => _prefs.getBool(_kConsent) ?? false;
   Future<void> setConsented(bool v) => _prefs.setBool(_kConsent, v);
 
@@ -109,6 +114,7 @@ class SettingsStore {
       _kSpatialAudio,
       _kVolumeShortcuts,
       _kAutoStart,
+      _kStreetScene,
       _kSource,
       _kDescribeEvery,
     ]) {
