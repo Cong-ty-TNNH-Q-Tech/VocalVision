@@ -11,6 +11,7 @@ library;
 
 import 'dart:async';
 import 'dart:isolate';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:sherpa_onnx/sherpa_onnx.dart' as sherpa;
@@ -281,6 +282,37 @@ class SpeechWorker implements SpeechSynthesizer {
   }
 }
 
+/// Quy đổi tốc độ người dùng chọn (0.5x..1.4x, mặc định ~0.85x) sang tham số
+/// `speed` thực tế của VITS (`vi_VN-vais1000-medium`).
+///
+/// Vì sao không truyền thẳng `userSpeed` vào `tts.generate(speed: userSpeed)`:
+///  1. Giọng VAIS-1000 gốc ở `speed = 1.0` (`length_scale = 1.0`) đọc rất gấp
+///     (~6 âm tiết/giây: câu 9 chữ chỉ mất 1,66 s).
+///  2. Bộ dự đoán thời lượng của VITS làm tròn số khung mỗi âm vị bằng `ceil()`,
+///     nên kéo thanh trượt từ 1.0 xuống 0.8 (`length_scale = 1.25`) chỉ làm câu
+///     dài thêm ~8% (1,66 s -> 1,83 s) — tai người nghe gần như không thấy đổi.
+/// Hàm này chuẩn hóa lại mốc 1.0x về nhịp đọc điềm tĩnh (`vitsSpeed = 0.74`,
+/// tức `length_scale ≈ 1.35`) và mở rộng độ dốc khi người dùng giảm tốc độ
+/// (`pow(s, 1.65)`), giúp mức 0.6x-0.8x chậm lại rõ rệt, tròn vành rõ chữ.
+double effectiveVitsSpeed(double userSpeed) {
+  final clamped = userSpeed.clamp(0.45, 1.5);
+  const baseAtOne = 0.74;
+  if (clamped <= 1.0) {
+    return (baseAtOne * math.pow(clamped, 1.65)).clamp(0.22, 1.2);
+  }
+  return (baseAtOne * math.pow(clamped, 1.25)).clamp(0.22, 1.35);
+}
+
+/// Quy đổi tốc độ người dùng sang khoảng nghỉ giữa các mệnh đề (`silenceScale`).
+///
+/// Mặc định của `sherpa_onnx` là `silenceScale = 0.2` (cắt mất 80% khoảng nghỉ
+/// sau dấu chấm/phẩy), khiến hai vế "Dừng lại. Xe máy phía trước..." dính liền
+/// vào nhau. Khi đọc chậm thì khoảng nghỉ giữa hai vế cũng phải giãn ra tương ứng.
+double effectiveSilenceScale(double userSpeed) {
+  final clamped = userSpeed.clamp(0.45, 1.5);
+  return (1.15 / clamped).clamp(0.75, 2.4);
+}
+
 class _Boot {
   const _Boot({required this.paths, required this.threads, required this.reply});
   final TtsPaths paths;
@@ -296,11 +328,13 @@ void _entry(_Boot boot) {
     sherpa.initBindings();
     final tts = sherpa.OfflineTts(
       sherpa.OfflineTtsConfig(
+        silenceScale: 1.0,
         model: sherpa.OfflineTtsModelConfig(
           vits: sherpa.OfflineTtsVitsModelConfig(
             model: boot.paths.model,
             tokens: boot.paths.tokens,
             dataDir: boot.paths.dataDir,
+            lengthScale: 1.35,
           ),
           numThreads: boot.threads,
           debug: false,
@@ -316,9 +350,18 @@ void _entry(_Boot boot) {
       final id = message[1] as int;
       final text = message[2] as String;
       final speed = (message[3] as num).toDouble();
+      final vitsSpeed = effectiveVitsSpeed(speed);
+      final silenceScale = effectiveSilenceScale(speed);
       final sw = Stopwatch()..start();
       try {
-        final audio = tts.generate(text: text, sid: 0, speed: speed);
+        final audio = tts.generateWithConfig(
+          text: text,
+          config: sherpa.OfflineTtsGenerationConfig(
+            sid: 0,
+            speed: vitsSpeed,
+            silenceScale: silenceScale,
+          ),
+        );
         sw.stop();
         if (audio.samples.isEmpty) {
           boot.reply.send(['fail', id, 'model trả về rỗng cho "$text"']);

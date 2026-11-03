@@ -71,16 +71,96 @@ class _ConsentScreenState extends State<ConsentScreen> {
         children: [
           Expanded(
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
               children: [
-                Text(consentTitle, style: Theme.of(context).textTheme.displaySmall),
+                Container(
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    color: Tone.surface,
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(color: Tone.warning.withValues(alpha: 0.6), width: 2),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: Tone.warning.withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: const Icon(
+                              Icons.warning_amber_rounded,
+                              color: Tone.warning,
+                              size: 30,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              'LƯU Ý AN TOÀN BẮT BUỘC',
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
+                                color: Tone.warning,
+                                letterSpacing: 0.6,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Text(consentTitle, style: Theme.of(context).textTheme.displaySmall),
+                    ],
+                  ),
+                ),
                 const SizedBox(height: 16),
-                for (final p in consentBody) BodyText(p),
+                for (var i = 0; i < consentBody.length; i++)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+                    decoration: BoxDecoration(
+                      color: Tone.surface,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: Tone.border, width: 1.5),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          width: 28,
+                          height: 28,
+                          margin: const EdgeInsets.only(top: 2, right: 12),
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: Tone.surfaceRaised,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: Tone.accent.withValues(alpha: 0.5)),
+                          ),
+                          child: Text(
+                            '${i + 1}',
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                              color: Tone.accent,
+                            ),
+                          ),
+                        ),
+                        Expanded(child: BodyText(consentBody[i])),
+                      ],
+                    ),
+                  ),
               ],
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          Container(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 18),
+            decoration: const BoxDecoration(
+              color: Tone.bg,
+              border: Border(top: BorderSide(color: Tone.border, width: 1)),
+            ),
             child: Column(
               children: [
                 BigButton(
@@ -90,13 +170,15 @@ class _ConsentScreenState extends State<ConsentScreen> {
                   filled: false,
                   onTap: _read,
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 10),
                 BigButton(
                   label: 'Tôi hiểu, cho tôi dùng',
                   icon: Icons.check_circle_rounded,
                   onTap: () {
                     widget.controller.store.setConsented(true);
-                    widget.controller.speech.announce('Được. Hãy cầm máy ngang tầm ngực, camera hướng về phía trước.');
+                    widget.controller.speech.announce(
+                      'Được. Hãy cầm máy ngang tầm ngực, camera hướng về phía trước.',
+                    );
                     widget.onAccepted();
                   },
                 ),
@@ -123,38 +205,116 @@ class HomeScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final speechReady = controller.speech.phase == SpeechPhase.ready;
+    final yoloReady = controller.detector != null;
     return Scaffold(
       body: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 24, 20, 20),
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
           children: [
-            Text('VocalVision', style: Theme.of(context).textTheme.displaySmall?.copyWith(color: Tone.accent)),
-            Text('Cảnh báo vật cản bằng lời, chạy hoàn toàn trong máy',
-                style: Theme.of(context).textTheme.bodyMedium),
-            const SizedBox(height: 18),
-            Wrap(
-              children: [
-                StatusChip(
-                  text: controller.detector != null ? 'Model YOLO: sẵn sàng' : 'Model: chưa nạp',
-                  color: controller.detector != null ? Tone.info : Tone.critical,
-                  icon: Icons.visibility_rounded,
+            // Khối Hero Dashboard: gom thương hiệu + trạng thái hệ thống AI vào một thẻ
+            Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [Tone.surfaceRaised, Tone.surface],
                 ),
-                StatusChip(
-                  text: speechReady ? 'Giọng nói: sẵn sàng' : 'Giọng nói: ${(controller.speech.error ?? 'đang nạp')}',
-                  color: speechReady ? Tone.info : Tone.warning,
-                  icon: Icons.record_voice_over_rounded,
-                ),
-                StatusChip(
-                  text: 'Nguồn: ${controller.source?.label ?? 'tự động'}',
-                  color: Tone.dim,
-                  icon: Icons.camera_rounded,
-                ),
-              ],
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(color: Tone.border, width: 1.8),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 54,
+                        height: 54,
+                        decoration: BoxDecoration(
+                          color: Tone.accent.withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: Tone.accent.withValues(alpha: 0.5), width: 1.5),
+                        ),
+                        child: const Icon(
+                          Icons.radar_rounded,
+                          color: Tone.accent,
+                          size: 32,
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'VocalVision',
+                              style: Theme.of(context).textTheme.displaySmall?.copyWith(
+                                color: Tone.accent,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'Trợ lý thị giác AI trên thiết bị',
+                              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                color: Tone.dim,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Cảnh báo vật cản bằng lời, chạy hoàn toàn trong máy',
+                    style: Theme.of(context).textTheme.bodyMedium,
+                  ),
+                  const SizedBox(height: 14),
+                  Wrap(
+                    children: [
+                      StatusChip(
+                        text: yoloReady ? 'Model YOLO: sẵn sàng' : 'Model: chưa nạp',
+                        color: yoloReady ? Tone.info : Tone.critical,
+                        icon: Icons.visibility_rounded,
+                      ),
+                      StatusChip(
+                        text: speechReady
+                            ? 'Giọng nói: sẵn sàng'
+                            : 'Giọng nói: ${(controller.speech.error ?? 'đang nạp')}',
+                        color: speechReady ? Tone.info : Tone.warning,
+                        icon: Icons.record_voice_over_rounded,
+                      ),
+                      StatusChip(
+                        text: 'Nguồn: ${controller.source?.label ?? 'tự động'}',
+                        color: Tone.dim,
+                        icon: Icons.camera_rounded,
+                      ),
+                    ],
+                  ),
+                  if (controller.statusMessage != null) ...[
+                    const SizedBox(height: 6),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: Tone.bg.withValues(alpha: 0.55),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        controller.statusMessage!,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          color: Tone.dim,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
             ),
-            if (controller.statusMessage != null) ...[
-              const SizedBox(height: 8),
-              BodyText(controller.statusMessage!, color: Tone.dim),
-            ],
             const SizedBox(height: 18),
             BigButton(
               label: 'Bắt đầu canh đường',
@@ -163,7 +323,7 @@ class HomeScreen extends StatelessWidget {
               enabled: controller.phase != GuardPhase.booting,
               onTap: () => pushScreen(context, GuardScreen(controller: controller)),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 14),
             BigButton(
               label: 'Cài đặt',
               hint: 'Ngôn ngữ, độ nhạy, lớp vật thể, tốc độ đọc',
@@ -207,26 +367,51 @@ class HelpScreen extends StatelessWidget {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
         children: [
-          for (final section in helpSections) ...[
-            SectionTitle(section.title),
-            for (final p in section.points) BodyText(p),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: BigButton(
-                label: 'Nghe mục này',
-                icon: Icons.volume_up_rounded,
+          for (final section in helpSections)
+            Container(
+              margin: const EdgeInsets.only(bottom: 16),
+              padding: const EdgeInsets.fromLTRB(18, 4, 18, 18),
+              decoration: BoxDecoration(
                 color: Tone.surface,
-                filled: false,
-                onTap: () {
-                  // nói theo thứ tự, hàng đợi tự xếp lượt
-                  for (final line in section.spoken) {
-                    _speak(context, line);
-                  }
-                },
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(color: Tone.border, width: 1.5),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SectionTitle(section.title),
+                  for (final p in section.points)
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          width: 7,
+                          height: 7,
+                          margin: const EdgeInsets.only(top: 11, right: 10),
+                          decoration: const BoxDecoration(
+                            color: Tone.accent,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        Expanded(child: BodyText(p)),
+                      ],
+                    ),
+                  const SizedBox(height: 4),
+                  BigButton(
+                    label: 'Nghe mục này',
+                    icon: Icons.volume_up_rounded,
+                    color: Tone.surface,
+                    filled: false,
+                    onTap: () {
+                      // nói theo thứ tự, hàng đợi tự xếp lượt
+                      for (final line in section.spoken) {
+                        _speak(context, line);
+                      }
+                    },
+                  ),
+                ],
               ),
             ),
-            const SizedBox(height: 18),
-          ],
         ],
       ),
     ),
@@ -234,10 +419,6 @@ class HelpScreen extends StatelessWidget {
 
   /// HelpScreen không tự giữ controller; GuardScope đặt quanh Navigator trong
   /// main.dart nên mọi màn hình push từ trang chủ đều tìm thấy controller.
-  ///
-  /// `backlog: true` giống consent: đây là lời hướng dẫn dài, không phải cảnh báo
-  /// vật cản. Để chung `maxQueue = 4` thì một mục 6 dòng sẽ bị cắt mất 2 dòng cuối
-  /// IM LẶNG - đúng phần người dùng đang cần nghe nhất.
   void _speak(BuildContext context, String line) {
     GuardScope.of(context)?.speech.enqueue(Utterance(line, tag: 'help'), backlog: true);
   }

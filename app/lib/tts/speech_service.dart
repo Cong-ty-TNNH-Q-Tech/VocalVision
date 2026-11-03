@@ -129,6 +129,10 @@ class SpeechService {
   /// thời lượng (hoặc chờ bảo hiểm quá giờ 3 s).
   Completer<void>? _interrupt;
 
+  /// Câu cảnh báo đang được tổng hợp hoặc đang phát ra loa. Dùng để chặn một
+  /// câu CRITICAL trùng hệt nội dung tự cắt ngang chính nó giữa chừng.
+  String? _activeText;
+
   SpeechPhase get phase => _phase;
   String? get error => _error;
   bool get speaking => _pumping;
@@ -215,6 +219,15 @@ class SpeechService {
       return false;
     }
     if (u.preempt) {
+      // Nếu đây là cảnh báo vật cản (`tag == 'alert'`) trùng hệt câu đang đọc
+      // hoặc đã đầu hàng đợi, KHÔNG được tự cắt ngang chính mình giữa chừng (ví dụ
+      // cooldown 2 s nổ khi câu đọc chậm dài 2,5 s chưa kịp dứt lời -> lặp lắp bắp
+      // "Dừng lại. Xe... Dừng lại. Xe...").
+      if (u.tag == 'alert' &&
+          _pumping &&
+          (_activeText == u.text || _queue.any((x) => x.text == u.text))) {
+        return false;
+      }
       _generation++;
       // Hủy luôn phần đang tổng hợp dở: nếu không, câu CRITICAL vừa được ưu tiên
       // vẫn phải chờ trọn lượt của câu đã bị tuyên bố vô hiệu (+150-800 ms), mà
@@ -253,6 +266,7 @@ class SpeechService {
         if (_muted || _phase == SpeechPhase.broken) break;
         final generation = _generation;
         final u = _queue.first;
+        _activeText = u.text;
         final worker = _worker;
         if (worker == null) break;
         if (!worker.healthy) {
@@ -307,6 +321,7 @@ class SpeechService {
         await _play(audio.wav, audio.seconds);
       }
     } finally {
+      _activeText = null;
       _pumping = false;
     }
   }

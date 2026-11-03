@@ -380,5 +380,31 @@ void main() {
       expect(controller.log.single.text, 'bên phải có xe');
       await speech.dispose();
     });
+
+    test('tốc độ đọc: chuẩn hóa VITS chậm lại rõ rệt và không tự cắt câu CRITICAL trùng', () async {
+      // Mức 0.70x phải cho vitsSpeed nhỏ hơn hẳn mức 1.0x và silenceScale > 1.0
+      expect(effectiveVitsSpeed(0.70), lessThan(0.50));
+      expect(effectiveVitsSpeed(0.55), lessThan(effectiveVitsSpeed(0.70)));
+      expect(effectiveSilenceScale(0.70), greaterThan(1.4));
+
+      final out = FakeOut()..slow = true;
+      final synth = FakeSynth();
+      final service = readyService(synth: synth, out: out);
+
+      expect(
+        service.enqueue(Utterance('Dừng lại. Xe máy phía trước.', preempt: true, tag: 'alert')),
+        isTrue,
+      );
+      await waitUntil(() => out.played.length == 1);
+      final stopsBefore = out.stops;
+
+      // Câu CRITICAL y hệt đến tiếp khi câu đầu đang phát -> không được cắt ngang
+      expect(
+        service.enqueue(Utterance('Dừng lại. Xe máy phía trước.', preempt: true, tag: 'alert')),
+        isFalse,
+      );
+      expect(out.stops, stopsBefore, reason: 'cùng một câu CRITICAL đang phát thì phải để đọc trọn câu');
+      await service.dispose();
+    });
   });
 }

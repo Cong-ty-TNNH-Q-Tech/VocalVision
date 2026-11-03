@@ -53,7 +53,10 @@ class AlertLine {
 }
 
 class GuardController extends ChangeNotifier {
-  GuardController({required this.speech, required this.store});
+  GuardController({required this.speech, required this.store}) {
+    settings = store.loadGuardSettings();
+    speech.speed = store.speechSpeed;
+  }
 
   final SpeechService speech;
   final SettingsStore store;
@@ -220,7 +223,10 @@ class GuardController extends ChangeNotifier {
     statusMessage = 'Đang mở camera...';
     notifyListeners();
 
-    engine = AlertEngine(settings);
+    engine = AlertEngine(
+      _effectiveEngineSettings(),
+      cooldown: _effectiveCooldown(),
+    );
     lastObjects = const [];
     log.clear();
     framesProcessed = 0;
@@ -408,10 +414,37 @@ class GuardController extends ChangeNotifier {
     _describePending = true;
   }
 
+  /// Giãn khoảng nghỉ tối thiểu giữa hai câu và cooldown theo tốc độ đọc mà
+  /// người dùng chọn: khi đọc chậm (0.5x..0.85x), một câu kéo dài 2.5-3.5 s nên
+  /// engine phải chờ lâu hơn tương ứng, tránh bắn câu mới khi câu cũ chưa dứt.
+  GuardSettings _effectiveEngineSettings() {
+    final scale = (1.0 / speech.speed.clamp(0.5, 1.4)).clamp(0.8, 2.2);
+    final interval = (2200 * scale).round();
+    return settings.copyWith(minIntervalMs: interval);
+  }
+
+  Map<Tier, int> _effectiveCooldown() {
+    final scale = (1.0 / speech.speed.clamp(0.5, 1.4)).clamp(0.8, 2.2);
+    return <Tier, int>{
+      Tier.info: (8500 * scale).round(),
+      Tier.warning: (5500 * scale).round(),
+      Tier.critical: (3200 * scale).round(),
+    };
+  }
+
+  void _syncEnginePace() {
+    final eng = engine;
+    if (eng == null) return;
+    eng.s = _effectiveEngineSettings();
+    eng.cooldown
+      ..clear()
+      ..addAll(_effectiveCooldown());
+  }
+
   Future<void> applySettings(GuardSettings next) async {
     settings = next;
     await store.saveGuardSettings(next);
-    engine?.s = next;
+    _syncEnginePace();
     notifyListeners();
   }
 
@@ -424,8 +457,10 @@ class GuardController extends ChangeNotifier {
   }
 
   Future<void> setSpeechSpeed(double v) async {
-    speech.speed = v;
-    await store.setSpeechSpeed(v);
+    final clamped = v.clamp(0.5, 1.4);
+    speech.speed = clamped;
+    await store.setSpeechSpeed(clamped);
+    _syncEnginePace();
     notifyListeners();
   }
 
@@ -505,6 +540,12 @@ class GuardController extends ChangeNotifier {
       // engine dùng mốc của ca trực: đồng hồ tường thuật có thể nhảy khi
       // người ta đổi giờ/ngắt mạng, làm lệch mọi ngưỡng cooldown
       final tMs = _clock.elapsedMilliseconds;
+      if (_liveSource && speech.speaking) {
+        // Loa còn đang đọc câu trước: lùi mốc `lastAnySpokenMs` để câu thường
+        // phải chờ loa đọc xong + 600 ms nghỉ lấy hơi, tránh dồn hàng đọc liên thanh.
+        final holdMs = tMs - eng.s.minIntervalMs + 600;
+        if (holdMs > eng.lastAnySpokenMs) eng.lastAnySpokenMs = holdMs;
+      }
       final describe = _describePending;
       _describePending = false;
       final frameResult = eng.process(

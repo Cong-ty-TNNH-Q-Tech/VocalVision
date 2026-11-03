@@ -178,21 +178,41 @@ class _SplashScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(
     body: Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.visibility_rounded, size: 72, color: Tone.accent),
-          const SizedBox(height: 20),
-          Text('VocalVision', style: Theme.of(context).textTheme.displaySmall),
-          const SizedBox(height: 24),
-          const SizedBox(
-            width: 30,
-            height: 30,
-            child: CircularProgressIndicator(strokeWidth: 4, color: Tone.accent),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 28),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 34),
+          decoration: BoxDecoration(
+            color: Tone.surface,
+            borderRadius: BorderRadius.circular(26),
+            border: Border.all(color: Tone.border, width: 1.8),
           ),
-          const SizedBox(height: 16),
-          BodyText(text, color: Tone.dim),
-        ],
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 76,
+                height: 76,
+                decoration: BoxDecoration(
+                  color: Tone.accent.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(22),
+                  border: Border.all(color: Tone.accent.withValues(alpha: 0.5), width: 1.5),
+                ),
+                child: const Icon(Icons.radar_rounded, size: 44, color: Tone.accent),
+              ),
+              const SizedBox(height: 18),
+              Text('VocalVision', style: Theme.of(context).textTheme.displaySmall),
+              const SizedBox(height: 22),
+              const SizedBox(
+                width: 32,
+                height: 32,
+                child: CircularProgressIndicator(strokeWidth: 4, color: Tone.accent),
+              ),
+              const SizedBox(height: 16),
+              BodyText(text, color: Tone.dim),
+            ],
+          ),
+        ),
       ),
     ),
   );

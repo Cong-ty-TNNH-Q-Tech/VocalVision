@@ -2,10 +2,11 @@
 ///
 /// Mọi thay đổi đều có xác nhận bằng LỜI, vì người dùng bấm theo TalkBack và
 /// không nhìn thấy nút radio. Các khoá được đổi lúc đang chạy ca trực thì engine
-/// nhận ngay (`AlertEngine.s` trỏ thẳng tới `GuardSettings`), riêng nguồn khung
-/// hình và nhịp tự mô tả phải chờ ca sau - app nói rõ điều đó thay vì để người
-/// dùng đoán.
+/// nhận ngay (`AlertEngine.s` và `cooldown` cập nhật tại chỗ), riêng nguồn khung
+/// hình phải chờ ca sau - app nói rõ điều đó thay vì để người dùng đoán.
 library;
+
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 
@@ -26,7 +27,7 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  late double _speed = widget.controller.speech.speed;
+  late double _speed = widget.controller.speech.speed.clamp(0.5, 1.4);
   bool _classesOpen = false;
 
   GuardController get c => widget.controller;
@@ -39,6 +40,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _say(spoken);
   }
 
+  Future<void> _applySpeed(double next, {bool speakSample = true}) async {
+    final clamped = (next * 20).round() / 20.0; // làm tròn bậc 0.05
+    final safe = clamped.clamp(0.5, 1.4);
+    setState(() => _speed = safe);
+    await c.setSpeechSpeed(safe);
+    if (speakSample) {
+      _say(
+        'Tốc độ ${_speedTag(safe)}. Cẩn thận. Người phía trước, cách hai bước.',
+      );
+    }
+  }
+
+  static String _speedTag(double s) {
+    if (s <= 0.60) return 'rất chậm';
+    if (s <= 0.78) return 'chậm rõ chữ';
+    if (s <= 0.92) return 'vừa phải';
+    if (s <= 1.08) return 'chuẩn';
+    return 'nhanh';
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: c,
@@ -46,23 +67,45 @@ class _SettingsScreenState extends State<SettingsScreen> {
       appBar: AppBar(title: const Text('Cài đặt')),
       body: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
           children: [
-            SectionTitle('Ngôn ngữ cảnh báo'),
+            const SectionTitle('Giọng đọc & Tốc độ', icon: Icons.record_voice_over_rounded),
+            BigSwitchRow(
+              label: c.speech.muted ? 'Đang tắt tiếng' : 'Đang bật tiếng',
+              hint: 'Tắt tiếng thì app chỉ rung',
+              value: !c.speech.muted,
+              onChanged: (v) {
+                if (v != !c.speech.muted) c.toggleMute();
+              },
+            ),
+            const SizedBox(height: 6),
+            _speedSlider(),
+            const SizedBox(height: 10),
+            BigButton(
+              label: 'Nghe thử giọng đọc',
+              hint: 'Đọc câu cảnh báo mẫu ở tốc độ hiện tại',
+              icon: Icons.volume_up_rounded,
+              color: Tone.surface,
+              filled: false,
+              onTap: () => _say(
+                'Cẩn thận. Xe máy phía trước, cách hai bước. Đây là tốc độ ${_speedTag(_speed)}.',
+              ),
+            ),
+            const SectionTitle('Ngôn ngữ cảnh báo', icon: Icons.translate_rounded),
             for (final e in languageLabel.entries)
               ChoiceRow(
                 label: e.value,
                 selected: c.settings.language == e.key,
                 onTap: () => _update((s) => s.copyWith(language: e.key), 'Ngôn ngữ: ${e.value}'),
               ),
-            SectionTitle('Độ chi tiết'),
+            const SectionTitle('Độ chi tiết', icon: Icons.layers_rounded),
             for (final e in verbosityLabel.entries)
               ChoiceRow(
                 label: e.value,
                 selected: c.settings.verbosity == e.key,
                 onTap: () => _update((s) => s.copyWith(verbosity: e.key), 'Độ chi tiết: ${e.value}'),
               ),
-            SectionTitle('Độ nhạy'),
+            const SectionTitle('Độ nhạy', icon: Icons.radar_rounded),
             for (final e in sensitivityLabel.entries)
               ChoiceRow(
                 label: e.value,
@@ -70,28 +113,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 hint: e.key == 'medium' ? null : _sensitivityHint(e.key),
                 onTap: () => _update((s) => s.copyWith(sensitivity: e.key), 'Độ nhạy: ${e.value}'),
               ),
-            SectionTitle('Giọng đọc'),
-            BigSwitchRow(
-              label: c.speech.muted ? 'Đang tắt tiếng' : 'Đang bật tiếng',
-              hint: 'Tắt tiếng thì app chỉ rung',
-              value: !c.speech.muted,
-              // công tắc này đảo ngược tình trạng mute, nên chỉ toggle khi người
-              // dùng thực sự đổi giá trị so với hiện tại
-              onChanged: (v) {
-                if (v != !c.speech.muted) c.toggleMute();
-              },
-            ),
-            const SizedBox(height: 10),
-            _speedSlider(),
-            const SizedBox(height: 4),
-            BigButton(
-              label: 'Nghe thử giọng đọc',
-              icon: Icons.record_voice_over_rounded,
-              color: Tone.surface,
-              filled: false,
-              onTap: () => _say('Đây là tốc độ đọc hiện tại của ứng dụng.'),
-            ),
-            SectionTitle('Tự mô tả định kỳ'),
+            const SectionTitle('Tự mô tả định kỳ', icon: Icons.timer_rounded),
             for (final sec in const [0, 10, 20, 30])
               ChoiceRow(
                 label: sec == 0 ? 'Không tự mô tả' : 'Mỗi $sec giây',
@@ -102,7 +124,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   _say(sec == 0 ? 'Tắt tự mô tả.' : 'App sẽ tự mô tả mỗi $sec giây.');
                 },
               ),
-            SectionTitle('Camera khi đang đi'),
+            const SectionTitle('Camera khi đang đi', icon: Icons.camera_alt_rounded),
             for (final m in SourceMode.values)
               ChoiceRow(
                 label: _sourceLabel(m),
@@ -116,15 +138,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       '${c.isRunning ? 'Có hiệu lực từ ca trực kế tiếp.' : ''}');
                 },
               ),
-            SectionTitle('Lời giới hạn khi mở ca'),
+            const SectionTitle('Lời giới hạn khi mở ca', icon: Icons.info_outline_rounded),
             BigSwitchRow(
               label: 'Đọc lại điều app không nhìn thấy được',
               hint: 'Nghe mỗi lần bắt đầu ca trực',
               value: c.settings.announceDisclaimer,
-              onChanged: (v) =>
-                  _update((s) => s.copyWith(announceDisclaimer: v), v ? 'Có, app sẽ nhắc lại giới hạn.' : 'App sẽ không nhắc nữa.'),
+              onChanged: (v) => _update(
+                (s) => s.copyWith(announceDisclaimer: v),
+                v ? 'Có, app sẽ nhắc lại giới hạn.' : 'App sẽ không nhắc nữa.',
+              ),
             ),
-            SectionTitle('Vật thể cần cảnh báo'),
+            const SectionTitle('Vật thể cần cảnh báo', icon: Icons.category_rounded),
             BigSwitchRow(
               label: 'Thay đổi danh sách vật thể',
               hint: '${c.settings.enabledKeys.length} / ${_candidates().length} đang bật',
@@ -162,8 +186,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ),
             ],
-            SectionTitle('Gỡ sự cố'),
-            BodyText(
+            const SectionTitle('Gỡ sự cố', icon: Icons.build_rounded),
+            const BodyText(
               'Nếu app không nói gì dù camera mở, kiểm tra nút Im lặng và âm lượng. '
               'Nếu mất giọng nói, tắt máy bật lại; app không tự tải giọng từ mạng.',
               color: Tone.dim,
@@ -183,31 +207,68 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Widget _speedSlider() {
     final shown = _speed.toStringAsFixed(2);
-    return Semantics(
-      label: 'Tốc độ đọc, hiện là $shown lần',
+    final tag = _speedTag(_speed);
+    const presets = <(String, double)>[
+      ('Rất chậm', 0.55),
+      ('Chậm rõ', 0.70),
+      ('Vừa phải', 0.85),
+      ('Nhanh', 1.10),
+    ];
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Tone.surface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: Tone.border, width: 1.5),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Icon(Icons.speed_rounded, color: Tone.dim, size: 22),
+              const Icon(Icons.speed_rounded, color: Tone.accent, size: 24),
               const SizedBox(width: 10),
-              Text('Tốc độ đọc: ${shown}x',
-                  style: const TextStyle(fontSize: 19, color: Tone.fg, fontWeight: FontWeight.w600)),
+              Expanded(
+                child: Text(
+                  'Tốc độ đọc: ${shown}x ($tag)',
+                  style: const TextStyle(
+                    fontSize: 19,
+                    color: Tone.fg,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
             ],
           ),
-          Slider(
-            value: _speed,
-            min: 0.8,
-            max: 1.4,
-            divisions: 12,
-            label: '${shown}x',
-            activeColor: Tone.accent,
-            onChanged: (v) => setState(() => _speed = v),
-            onChangeEnd: (v) async {
-              await c.setSpeechSpeed(v);
-              _say('Đã đổi tốc độ đọc.');
-            },
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final (label, val) in presets)
+                _SpeedPresetButton(
+                  label: '$label (${val.toStringAsFixed(2)}x)',
+                  selected: (_speed - val).abs() < 0.04,
+                  onTap: () => unawaited(_applySpeed(val)),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Semantics(
+            label: 'Thanh trượt tốc độ đọc, hiện là $shown lần, mức $tag',
+            child: Slider(
+              value: _speed.clamp(0.5, 1.4),
+              min: 0.5,
+              max: 1.4,
+              divisions: 18,
+              label: '${shown}x',
+              activeColor: Tone.accent,
+              onChanged: (v) {
+                setState(() => _speed = v);
+                unawaited(c.setSpeechSpeed(v));
+              },
+              onChangeEnd: (v) => unawaited(_applySpeed(v)),
+            ),
           ),
         ],
       ),
@@ -218,7 +279,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     await c.store.resetKeepingConsent();
     await c.applySettings(c.store.loadGuardSettings());
     setState(() => _speed = c.store.speechSpeed);
-    c.speech.speed = _speed;
+    await c.setSpeechSpeed(_speed);
     c.speech.setMuted(c.store.muted);
     _say('Đã đặt lại cài đặt về mặc định.');
   }
@@ -240,4 +301,50 @@ class _SettingsScreenState extends State<SettingsScreen> {
     SourceMode.camera => 'Ép dùng camera',
     SourceMode.replay => 'Ảnh mẫu (phát lại)',
   };
+}
+
+class _SpeedPresetButton extends StatelessWidget {
+  const _SpeedPresetButton({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    selected: selected,
+    label: 'Mức tốc độ $label${selected ? ", đang chọn" : ""}',
+    child: Material(
+      color: selected ? Tone.accent : Tone.surfaceRaised,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 48),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: selected ? Tone.accent : Tone.border,
+              width: 1.5,
+            ),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              color: selected ? Colors.black : Tone.fg,
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }

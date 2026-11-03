@@ -52,9 +52,9 @@ class SettingsStore {
   bool get muted => _prefs.getBool(_kMuted) ?? false;
   Future<void> setMuted(bool v) => _prefs.setBool(_kMuted, v);
 
-  /// Tốc độ đọc Piper: 1.0 chậm rãi, 1.25 cho người quen nghe nhanh.
-  double get speechSpeed => _prefs.getDouble(_kSpeed) ?? 1.0;
-  Future<void> setSpeechSpeed(double v) => _prefs.setDouble(_kSpeed, v);
+  /// Tốc độ đọc Piper: 0.85 mặc định điềm tĩnh rõ chữ, 0.50 rất chậm, 1.40 nhanh.
+  double get speechSpeed => (_prefs.getDouble(_kSpeed) ?? 0.85).clamp(0.5, 1.4);
+  Future<void> setSpeechSpeed(double v) => _prefs.setDouble(_kSpeed, v.clamp(0.5, 1.4));
 
   bool get consented => _prefs.getBool(_kConsent) ?? false;
   Future<void> setConsented(bool v) => _prefs.setBool(_kConsent, v);

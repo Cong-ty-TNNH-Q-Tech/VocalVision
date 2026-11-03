@@ -146,7 +146,15 @@ void main() {
     await tester.pumpWidget(wrap(controller, SettingsScreen(controller: controller)));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text(verbosityLabel['minimal']!));
+    // bấm nút chọn nhanh tốc độ đọc chậm ở ngay đầu trang -> cập nhật ngay vào speech + store
+    await tester.tap(find.text('Chậm rõ (0.70x)'));
+    await tester.pumpAndSettle();
+    expect(controller.speech.speed, closeTo(0.70, 1e-6));
+    expect(controller.store.speechSpeed, closeTo(0.70, 1e-6));
+
+    final minimalOption = find.text(verbosityLabel['minimal']!);
+    await reveal(tester, minimalOption);
+    await tester.tap(minimalOption);
     await tester.pumpAndSettle();
     expect(controller.settings.verbosity, 'minimal');
     // phải ghi xuống đĩa thật: mở lại app mà mất cài đặt thì người dùng lại nghe

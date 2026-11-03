@@ -1,9 +1,9 @@
 /// Nền tảng giao diện cho người khiếm thị / giảm thị lực nghiêm trọng.
 ///
 /// Ba quy tắc dẫn tới mọi quyết định dưới đây:
-///  1. Chạm phải dễ: nút cao >= 96 dp, cách nhau rõ, không có vùng chết gần mép.
-///  2. Nhìn phải thấy: nền đen tuyệt đối, chữ vàng/trắng tương phản cao, cỡ chữ
-///     gốc đã lớn (không bắt người dùng tìm hệ số phóng đại).
+///  1. Chạm phải dễ: nút cao >= 88-96 dp, cách nhau rõ, không có vùng chết gần mép.
+///  2. Nhìn phải thấy: nền tối sâu, chữ vàng/trắng tương phản cao (WCAG AAA), cỡ chữ
+///     gốc đã lớn (không bắt người dùng tìm hệ số phóng đại), phân cấp thị giác rõ.
 ///  3. Nghe phải đủ: mọi nút có `Semantics` tự mô tả (TalkBack đọc được), và mọi
 ///     thao tác quan trọng đều được xác nhận bằng lời chứ không bằng hình.
 library;
@@ -19,19 +19,21 @@ import '../engine/risk.dart';
 class Tone {
   Tone._();
 
-  static const bg = Color(0xFF000000);
+  static const bg = Color(0xFF07090E);
   static const fg = Color(0xFFFFFFFF);
-  static const accent = Color(0xFFFFD400); // vàng - hành động chính
-  static const dim = Color(0xFFBDBDBD);
-  static const critical = Color(0xFFFF3B30);
+  static const accent = Color(0xFFFFD60A); // vàng kim tương phản cao - hành động chính
+  static const dim = Color(0xFFC4C9D4);
+  static const critical = Color(0xFFFF453A);
   static const warning = Color(0xFFFF9F0A);
-  static const info = Color(0xFF4CD964);
-  static const surface = Color(0xFF141414);
+  static const info = Color(0xFF32D74B);
+  static const surface = Color(0xFF141821);
+  static const surfaceRaised = Color(0xFF1C2230);
+  static const border = Color(0xFF2B3346);
 
   /// Tỷ số tương phản WCAG 2.1 giữa hai màu (công thức của W3C).
   ///
   /// Hàm này tồn tại vì `Color` trong Flutter không hề phản đối khi chữ trùng nền:
-  /// đặt chữ `#141414` lên nền `#141414` là hợp lệ, chạy êm, và vô hình. Có phép
+  /// đặt chữ `#141821` lên nền `#141821` là hợp lệ, chạy êm, và vô hình. Có phép
   /// đo để test chứng minh "≥ 4.5:1" thay vì để em tin bằng mắt. Chỉ áp cho chữ
   /// thường; WCAG miễn tương phản với chữ bị disable.
   static double contrastRatio(Color a, Color b) {
@@ -61,19 +63,21 @@ class Tone {
 ThemeData buildTheme() {
   const base = TextTheme(
     displaySmall: TextStyle(
-      fontSize: 34,
+      fontSize: 32,
       fontWeight: FontWeight.w800,
       height: 1.15,
+      letterSpacing: -0.5,
     ),
     headlineMedium: TextStyle(
-      fontSize: 28,
-      fontWeight: FontWeight.w700,
+      fontSize: 24,
+      fontWeight: FontWeight.w800,
       height: 1.2,
+      letterSpacing: -0.3,
     ),
-    titleLarge: TextStyle(fontSize: 24, fontWeight: FontWeight.w700),
-    bodyLarge: TextStyle(fontSize: 22, height: 1.45),
-    bodyMedium: TextStyle(fontSize: 19, height: 1.45),
-    bodySmall: TextStyle(fontSize: 17, color: Tone.dim, height: 1.4),
+    titleLarge: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
+    bodyLarge: TextStyle(fontSize: 20, height: 1.45),
+    bodyMedium: TextStyle(fontSize: 18, height: 1.45),
+    bodySmall: TextStyle(fontSize: 16, color: Tone.dim, height: 1.4),
   );
   return ThemeData(
     useMaterial3: true,
@@ -86,6 +90,28 @@ ThemeData buildTheme() {
       surface: Tone.surface,
       onSurface: Tone.fg,
       error: Tone.critical,
+    ),
+    appBarTheme: const AppBarTheme(
+      backgroundColor: Tone.bg,
+      foregroundColor: Tone.fg,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      centerTitle: false,
+      titleTextStyle: TextStyle(
+        fontSize: 24,
+        fontWeight: FontWeight.w800,
+        color: Tone.fg,
+        letterSpacing: -0.3,
+      ),
+    ),
+    sliderTheme: SliderThemeData(
+      trackHeight: 10,
+      activeTrackColor: Tone.accent,
+      inactiveTrackColor: Tone.border,
+      thumbColor: Tone.accent,
+      overlayColor: Tone.accent.withValues(alpha: 0.2),
+      thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 14),
+      trackShape: const RoundedRectSliderTrackShape(),
     ),
     textTheme: base.apply(bodyColor: Tone.fg, displayColor: Tone.fg),
     // không cho hiệu ứng điều hướng làm lệch nhịp chạm của người khiếm thị
@@ -124,96 +150,130 @@ class BigButton extends StatelessWidget {
   Widget build(BuildContext context) {
     // Lưới an toàn tương phản. Caller hay truyền `color: Tone.surface` với ý "nút
     // này không tô nền"; công thức `fg = color` bên dưới biến CHỮ + ICON + VIỀN
-    // thành đúng màu nền của nút (#141414 trên #141414, tương phản 1,05:1 - tức vô
-    // hình). Bảy nút trong app đang sai như vậy, gồm cả nút "Im lặng" là nút người
-    // dùng bấm nhiều nhất. Nút outline không được phép lấy màu chữ trùng màu nền.
+    // thành đúng màu nền của nút (tức vô hình). Nút outline không được phép lấy
+    // màu chữ trùng màu nền.
     final onSurfaceBg = !filled && color == Tone.surface;
     final fg = filled ? Colors.black : (onSurfaceBg ? Tone.fg : color);
-    final edge = filled ? color : (onSurfaceBg ? Tone.dim : color);
-    // Ở cỡ chữ to, `hint` (dài ~40 ký tự) bị buộc xuống hàng liên tục trong ô 90-160
-    // dp và biến nút thành cây cột cao gần 600 dp -> cả màn hình tràn. Hint vẫn nằm
-    // trong `Semantics.label` ở trên, nên người dùng TalkBack còn nghe được; chỉ
-    // phần HÌNH lùi lại. test/accessibility_test.dart chốt hành vi này.
-    // Hai điều kiện, đều do đo mà ra:
-    //  * `scale < 1.5`: chữ to thì một hint ~40 ký tự đã cao hơn chính cái nút.
-    //  * `height >= 700 dp`: trên máy 360x640 dp (kịch bản thật: máy rẻ, màn nhỏ),
-    //    hai hàng hint ăn hết chỗ của khung hình - mà khung hình mới là nơi người
-    //    còn thị lực nhìn vào. Máy 360x800 dp trở lên (đa số điện thoại 2020+) vẫn
-    //    đầy đủ hint.
+    final edge = filled ? color : (onSurfaceBg ? Tone.border : color.withValues(alpha: 0.75));
+
     final scale = MediaQuery.textScalerOf(context).scale(100) / 100;
-    final showHint =
-        hint != null &&
-        scale < 1.5 &&
-        MediaQuery.sizeOf(context).height >= 700;
-    // Ở 3.0x (mức tối đa của Accessibility Android) hai dòng nhãn 78 px đã là 188 dp,
-    // riêng cặp nút chiếm 452 dp -> màn hình 640 dp tràn 138 dp. Một dòng + dấu ba
-    // chấm giữ được nút "Kết thúc" nằm trong tầm tay; TalkBack vẫn đọc nhãn đầy đủ.
+    final screenH = MediaQuery.sizeOf(context).height;
+    final compact = screenH < 700 || scale >= 1.4;
+    final showHint = hint != null && scale < 1.5 && screenH >= 700;
     final labelMaxLines = scale >= 2.5 ? 1 : 2;
+    final showBadgeBox = icon != null && scale < 1.35;
+
     return Semantics(
       button: true,
       enabled: enabled,
       label: hint == null ? label : '$label. $hint',
       child: Material(
         color: filled ? color : Tone.surface,
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(20),
         child: InkWell(
           onTap: enabled ? onTap : null,
-          borderRadius: BorderRadius.circular(22),
+          borderRadius: BorderRadius.circular(20),
           child: Container(
-            constraints: const BoxConstraints(
-              minHeight: 96,
+            constraints: BoxConstraints(
+              minHeight: compact ? 82 : 94,
               minWidth: double.infinity,
             ),
-            padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 16),
+            padding: EdgeInsets.symmetric(
+              horizontal: scale >= 1.8 ? 14 : 18,
+              vertical: compact ? 12 : 15,
+            ),
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(22),
-              border: Border.all(color: edge, width: 3),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: edge, width: filled ? 2.5 : 2.0),
+              boxShadow: filled && enabled
+                  ? [
+                      BoxShadow(
+                        color: color.withValues(alpha: 0.22),
+                        blurRadius: 16,
+                        offset: const Offset(0, 6),
+                      ),
+                    ]
+                  : null,
             ),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 if (icon != null) ...[
-                  Icon(icon, size: 34, color: fg),
+                  if (showBadgeBox)
+                    Container(
+                      width: 48,
+                      height: 48,
+                      decoration: BoxDecoration(
+                        color: filled
+                            ? Colors.black.withValues(alpha: 0.14)
+                            : (onSurfaceBg
+                                  ? Tone.surfaceRaised
+                                  : color.withValues(alpha: 0.15)),
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Icon(
+                        icon,
+                        size: 28,
+                        color: enabled ? fg : fg.withValues(alpha: 0.4),
+                      ),
+                    )
+                  else
+                    Icon(
+                      icon,
+                      size: 30,
+                      color: enabled ? fg : fg.withValues(alpha: 0.4),
+                    ),
                   const SizedBox(width: 14),
                 ],
                 Flexible(
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                    crossAxisAlignment: icon != null && showBadgeBox
+                        ? CrossAxisAlignment.start
+                        : CrossAxisAlignment.center,
                     children: [
                       Text(
                         label,
-                        // HAI dòng là trần cứng, đo trên 320x640 dp + chữ 2.0x (kịch
-                        // bản xấu nhất: máy rất hẹp và phóng to hết cỡ). Ở đó cỡ chữ
-                        // 52 px, nhãn "Kết thúc ca trực" cần 4 dòng; để nó cao thêm thì
-                        // hai nút ngốn 502 dp và màn hình TRÀN 39 px - nghĩa là nút
-                        // "Kết thúc" bị đẩy một phần ra ngoài, đúng cái nút mà người
-                        // dùng phải bấm khi có gì sai. TalkBack không bị ảnh hưởng:
-                        // `Semantics.label` ở trên vẫn là chuỗi đầy đủ.
                         maxLines: labelMaxLines,
                         overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.center,
+                        textAlign: icon != null && showBadgeBox
+                            ? TextAlign.left
+                            : TextAlign.center,
                         style: TextStyle(
-                          fontSize: 26,
+                          fontSize: compact ? 23 : 24,
                           fontWeight: FontWeight.w800,
+                          height: 1.18,
                           color: enabled ? fg : fg.withValues(alpha: 0.4),
                         ),
                       ),
-                      if (showHint)
+                      if (showHint) ...[
+                        const SizedBox(height: 3),
                         Text(
                           hint!,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.center,
+                          textAlign: icon != null && showBadgeBox
+                              ? TextAlign.left
+                              : TextAlign.center,
                           style: TextStyle(
-                            fontSize: 16,
+                            fontSize: 15,
+                            height: 1.25,
                             color: (enabled ? fg : fg.withValues(alpha: 0.4))
-                                .withValues(alpha: 0.75),
+                                .withValues(alpha: 0.78),
                           ),
                         ),
+                      ],
                     ],
                   ),
                 ),
+                if (!filled && showBadgeBox) ...[
+                  const SizedBox(width: 8),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 26,
+                    color: Tone.dim.withValues(alpha: 0.75),
+                  ),
+                ],
               ],
             ),
           ),
@@ -225,15 +285,38 @@ class BigButton extends StatelessWidget {
 
 /// Tiêu đề mục, đọc thành tiếng bởi trình đọc màn hình khi gặp.
 class SectionTitle extends StatelessWidget {
-  const SectionTitle(this.text, {super.key});
+  const SectionTitle(this.text, {super.key, this.icon});
   final String text;
+  final IconData? icon;
 
   @override
   Widget build(BuildContext context) => Semantics(
     header: true,
     child: Padding(
-      padding: const EdgeInsets.only(top: 18, bottom: 8),
-      child: Text(text, style: Theme.of(context).textTheme.headlineMedium),
+      padding: const EdgeInsets.only(top: 22, bottom: 10),
+      child: Row(
+        children: [
+          Container(
+            width: 5,
+            height: 24,
+            decoration: BoxDecoration(
+              color: Tone.accent,
+              borderRadius: BorderRadius.circular(4),
+            ),
+          ),
+          const SizedBox(width: 10),
+          if (icon != null) ...[
+            Icon(icon, size: 22, color: Tone.accent),
+            const SizedBox(width: 8),
+          ],
+          Expanded(
+            child: Text(
+              text,
+              style: Theme.of(context).textTheme.headlineMedium,
+            ),
+          ),
+        ],
+      ),
     ),
   );
 }
@@ -270,63 +353,76 @@ class ChoiceRow extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    selected: selected,
-    // trình đọc màn hình phải nói được "đã chọn", không chỉ đọc nhãn
-    label: hint == null
-        ? '$label${selected ? ', đã chọn' : ''}'
-        : '$label. $hint${selected ? ', đã chọn' : ''}',
-    child: Material(
-      color: selected ? Tone.accent.withValues(alpha: 0.14) : Tone.surface,
-      borderRadius: BorderRadius.circular(16),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 72),
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: selected ? Tone.accent : Tone.surface,
-              width: 3,
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 8),
+    child: Semantics(
+      button: true,
+      selected: selected,
+      // trình đọc màn hình phải nói được "đã chọn", không chỉ đọc nhãn
+      label: hint == null
+          ? '$label${selected ? ', đã chọn' : ''}'
+          : '$label. $hint${selected ? ', đã chọn' : ''}',
+      child: Material(
+        color: selected ? Tone.accent.withValues(alpha: 0.14) : Tone.surface,
+        borderRadius: BorderRadius.circular(18),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(18),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 74),
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: selected ? Tone.accent : Tone.border,
+                width: selected ? 2.5 : 1.5,
+              ),
             ),
-          ),
-          child: Row(
-            children: [
-              Icon(
-                selected
-                    ? Icons.radio_button_checked_rounded
-                    : Icons.radio_button_off_rounded,
-                size: 28,
-                color: selected ? Tone.accent : Tone.dim,
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      label,
-                      style: TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w700,
-                        color: selected ? Tone.accent : Tone.fg,
-                      ),
-                    ),
-                    if (hint != null) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        hint!,
-                        style: const TextStyle(fontSize: 16, color: Tone.dim),
-                      ),
-                    ],
-                  ],
+            child: Row(
+              children: [
+                Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: selected
+                        ? Tone.accent.withValues(alpha: 0.2)
+                        : Tone.surfaceRaised,
+                  ),
+                  child: Icon(
+                    selected
+                        ? Icons.radio_button_checked_rounded
+                        : Icons.radio_button_off_rounded,
+                    size: 24,
+                    color: selected ? Tone.accent : Tone.dim,
+                  ),
                 ),
-              ),
-            ],
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        label,
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w700,
+                          color: selected ? Tone.accent : Tone.fg,
+                        ),
+                      ),
+                      if (hint != null) ...[
+                        const SizedBox(height: 3),
+                        Text(
+                          hint!,
+                          style: const TextStyle(fontSize: 15, color: Tone.dim),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -350,62 +446,69 @@ class BigSwitchRow extends StatelessWidget {
   final ValueChanged<bool> onChanged;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    checked: value,
-    label: hint == null ? label : '$label. $hint',
-    child: Material(
-      color: Tone.surface,
-      borderRadius: BorderRadius.circular(16),
-      child: InkWell(
-        onTap: () => onChanged(!value),
-        borderRadius: BorderRadius.circular(16),
-        child: Container(
-          // 68 dp là thấp hơn mức tối thiểu 72 dp mà checklist đề ra cho một điểm
-          // chạm; ngón tay run và màn hình ướt thì chạm hụt xuống khe giữa hai hàng.
-          constraints: const BoxConstraints(minHeight: 72),
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      label,
-                      style: const TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w600,
-                        color: Tone.fg,
-                      ),
-                    ),
-                    if (hint != null) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        hint!,
-                        style: const TextStyle(fontSize: 16, color: Tone.dim),
-                      ),
-                    ],
-                  ],
-                ),
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 8),
+    child: Semantics(
+      button: true,
+      checked: value,
+      label: hint == null ? label : '$label. $hint',
+      child: Material(
+        color: value ? Tone.surfaceRaised : Tone.surface,
+        borderRadius: BorderRadius.circular(18),
+        child: InkWell(
+          onTap: () => onChanged(!value),
+          borderRadius: BorderRadius.circular(18),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 74),
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: value ? Tone.accent.withValues(alpha: 0.6) : Tone.border,
+                width: 1.5,
               ),
-              // `Switch` bên trong một hàng đã là `Semantics(button, checked)` sẽ
-              // sinh THÊM một node toggle nữa: TalkBack đọc hai mục cho cùng một
-              // lựa chọn và người dùng không biết cái nào thật. Hàng là control duy
-              // nhất, nên công tắc chỉ còn vai trò minh họa: tắt chạm và tắt ngữ nghĩa.
-              // Tap lên nó xuyên qua `IgnorePointer` rơi xuống `InkWell` của hàng.
-              ExcludeSemantics(
-                child: IgnorePointer(
-                  child: Switch(
-                    value: value,
-                    onChanged: null,
-                    activeThumbColor: Tone.accent,
-                    activeTrackColor: Tone.accent.withValues(alpha: 0.35),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        label,
+                        style: const TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w700,
+                          color: Tone.fg,
+                        ),
+                      ),
+                      if (hint != null) ...[
+                        const SizedBox(height: 3),
+                        Text(
+                          hint!,
+                          style: const TextStyle(fontSize: 15, color: Tone.dim),
+                        ),
+                      ],
+                    ],
                   ),
                 ),
-              ),
-            ],
+                const SizedBox(width: 10),
+                // `Switch` bên trong một hàng đã là `Semantics(button, checked)` sẽ
+                // sinh THÊM một node toggle nữa: TalkBack đọc hai mục cho cùng một
+                // lựa chọn. Tắt chạm và tắt ngữ nghĩa cho Switch.
+                ExcludeSemantics(
+                  child: IgnorePointer(
+                    child: Switch(
+                      value: value,
+                      onChanged: null,
+                      activeThumbColor: Tone.accent,
+                      activeTrackColor: Tone.accent.withValues(alpha: 0.35),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -427,34 +530,29 @@ class StatusChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // MỘT dòng, cắt bằng dấu ba chấm — ở MỌI cỡ chữ. Đo thật: trên 360x640 dp, hai
-    // dòng nhãn trạng thái biến hàng chip thành 176 dp và cả màn hình canh báo tràn
-    // 62 px. Chip chỉ là nhắc lại trạng thái; nội dung đầy đủ đã có trong
-    // `healthLine()` (đọc bằng lời) và trong dòng chữ ở giữa khung hình.
+    // MỘT dòng, cắt bằng dấu ba chấm — ở MỌI cỡ chữ.
     return Container(
-      margin: const EdgeInsets.only(right: 10, bottom: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      margin: const EdgeInsets.only(right: 8, bottom: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
       decoration: BoxDecoration(
         color: Tone.surface,
         borderRadius: BorderRadius.circular(30),
-        border: Border.all(color: color, width: 2),
+        border: Border.all(color: color.withValues(alpha: 0.75), width: 1.8),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (icon != null) ...[
-            Icon(icon, size: 18, color: color),
-            const SizedBox(width: 8),
+            Icon(icon, size: 17, color: color),
+            const SizedBox(width: 7),
           ],
-          // nhãn trạng thái dài hơn chiều rộng màn hình (360 dp) thì phải thu gọn,
-          // không được đẩy hàng chip tràn ngang
           Flexible(
             child: Text(
               text,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: 16,
+                fontSize: 15,
                 color: color,
                 fontWeight: FontWeight.w700,
               ),
