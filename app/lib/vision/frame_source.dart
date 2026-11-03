@@ -130,7 +130,18 @@ class ReplayFrameSource implements FrameSource {
   Future<void> dispose() => stop();
 }
 
-/// Camera sau của điện thoại, ra NV21 rồi xoay về hướng cầm máy.
+/// Camera sau của điện thoại, lấy luồng YUV420 3 plane chuẩn của CameraX rồi
+/// đan thành NV21 theo hướng cầm máy.
+///
+/// LƯU Ý QUAN TRỌNG: KHÔNG truyền `imageFormatGroup: ImageFormatGroup.nv21` vào
+/// `CameraController`! Trong `camera_android_camerax`, khi cấu hình
+/// `OUTPUT_IMAGE_FORMAT_NV21`, CameraX trả về một `ImageProxy` chỉ có **1 plane**
+/// nhưng plugin vẫn gọi `ImageProxyUtils.planesToNV21(planes)` bên phía Java
+/// (hàm này kiểm tra `if (planes.size() < 3) throw IllegalArgumentException`)
+/// làm văng app (FATAL EXCEPTION trên main thread) ngay khi vào màn hình canh
+/// đường! Để mặc định `ImageFormatGroup.yuv420`, CameraX luôn trả đủ 3 plane
+/// Y, U, V an toàn trên mọi máy thật và máy ảo Android, sau đó `nv21Frame`
+/// bên dưới đan thành đệm NV21 chuẩn cho bước tiền xử lý YOLO.
 class CameraFrameSource implements FrameSource {
   CameraFrameSource({this.preset = ResolutionPreset.medium, this.targetFps = 15});
 
@@ -199,7 +210,7 @@ class CameraFrameSource implements FrameSource {
       preset,
       enableAudio: false,
       fps: targetFps,
-      imageFormatGroup: ImageFormatGroup.nv21,
+      imageFormatGroup: ImageFormatGroup.yuv420,
     );
     // initialize() là chỗ CameraX hỏi quyền, nên lỗi quyền nổi lên ở đây.
     try {
@@ -222,8 +233,12 @@ class CameraFrameSource implements FrameSource {
 
     await controller.startImageStream((CameraImage image) {
       if (!_running) return;
-      final frame = nv21Frame(image, rotation: _rotation);
-      if (frame != null) onFrame(frame);
+      try {
+        final frame = nv21Frame(image, rotation: _rotation);
+        if (frame != null) onFrame(frame);
+      } catch (e) {
+        debugPrint('nv21Frame error: $e');
+      }
     });
     await _abortIfCancelled(controller);
     _running = true;
@@ -254,9 +269,12 @@ class CameraFrameSource implements FrameSource {
 
 /// Đệm NV21 kế tiếp: Y rồi VU xen kẽ. Hai thành phần đầu của một điểm ảnh màu
 /// thuộc hai ô chẵn, nên width/height phải chẵn - CameraX luôn trả như vậy.
+/// Có kiểm tra biên (`pixelStride` và `rowStride` của YUV_420_888) để không bao
+/// giờ ném `RangeError` kể cả khi driver camera cắt bỏ byte padding cuối hàng.
 RawFrame? nv21Frame(CameraImage image, {int rotation = 0, int? tMs}) {
-  final width = image.width;
-  final height = image.height;
+  final width = image.width & ~1;
+  final height = image.height & ~1;
+  if (width <= 0 || height <= 0) return null;
   final yBytes = width * height;
   final cBytes = (width >> 1) * (height >> 1) * 2;
   final out = Uint8List(yBytes + cBytes);
@@ -266,36 +284,64 @@ RawFrame? nv21Frame(CameraImage image, {int rotation = 0, int? tMs}) {
   // thân NV21: một plane duy nhất
   if (planes.length == 1) {
     final src = planes.first.bytes;
-    final row = planes.first.bytesPerRow == 0 ? width : planes.first.bytesPerRow;
+    final row = planes.first.bytesPerRow <= 0 ? width : planes.first.bytesPerRow;
     if (row == width && src.length >= out.length) {
       out.setRange(0, out.length, src);
     } else {
-      // có padding cuối dòng: chép từng hàng, phần màu theo nửa hàng
       for (var y = 0; y < height; y++) {
-        out.setRange(y * width, y * width + width, src.sublist(y * row, y * row + width));
+        final srcStart = y * row;
+        if (srcStart >= src.length) break;
+        final copyLen = (srcStart + width <= src.length) ? width : (src.length - srcStart);
+        if (copyLen > 0) {
+          out.setRange(y * width, y * width + copyLen, src, srcStart);
+        }
       }
       final chromaRows = height >> 1;
+      final chromaBase = row * height;
       for (var y = 0; y < chromaRows; y++) {
-        final at = yBytes + y * width;
-        out.setRange(at, at + width, src.sublist(row * height + y * row, row * height + y * row + width));
+        final srcStart = chromaBase + y * row;
+        if (srcStart >= src.length) break;
+        final copyLen = (srcStart + width <= src.length) ? width : (src.length - srcStart);
+        if (copyLen > 0) {
+          final at = yBytes + y * width;
+          out.setRange(at, at + copyLen, src, srcStart);
+        }
+      }
+    }
+  } else if (planes.length >= 3) {
+    // YUV_420_888 ba plane -> đan VU thành NV21 (hỗ trợ cả pixelStride = 1 và 2)
+    final y = planes[0], u = planes[1], v = planes[2];
+    final yBuf = y.bytes;
+    final uBuf = u.bytes;
+    final vBuf = v.bytes;
+    final rowY = y.bytesPerRow <= 0 ? width : y.bytesPerRow;
+    for (var i = 0; i < height; i++) {
+      final srcStart = i * rowY;
+      if (srcStart >= yBuf.length) break;
+      final copyLen = (srcStart + width <= yBuf.length) ? width : (yBuf.length - srcStart);
+      if (copyLen > 0) {
+        out.setRange(i * width, i * width + copyLen, yBuf, srcStart);
+      }
+    }
+    final halfW = width >> 1;
+    final halfH = height >> 1;
+    final rowU = u.bytesPerRow <= 0 ? halfW : u.bytesPerRow;
+    final rowV = v.bytesPerRow <= 0 ? halfW : v.bytesPerRow;
+    final pixU = (u.bytesPerPixel ?? 1) <= 0 ? 1 : (u.bytesPerPixel ?? 1);
+    final pixV = (v.bytesPerPixel ?? 1) <= 0 ? 1 : (v.bytesPerPixel ?? 1);
+    var at = yBytes;
+    for (var i = 0; i < halfH; i++) {
+      final baseU = i * rowU;
+      final baseV = i * rowV;
+      for (var j = 0; j < halfW; j++) {
+        final idxV = baseV + j * pixV;
+        final idxU = baseU + j * pixU;
+        out[at++] = idxV < vBuf.length ? vBuf[idxV] : 128;
+        out[at++] = idxU < uBuf.length ? uBuf[idxU] : 128;
       }
     }
   } else {
-    // YUV420 ba plane -> đan VU thành NV21
-    final y = planes[0], u = planes[1], v = planes[2];
-    final rowY = y.bytesPerRow == 0 ? width : y.bytesPerRow;
-    for (var i = 0; i < height; i++) {
-      out.setRange(i * width, i * width + width, y.bytes.sublist(i * rowY, i * rowY + width));
-    }
-    final rowU = u.bytesPerRow == 0 ? (width >> 1) : u.bytesPerRow;
-    final rowV = v.bytesPerRow == 0 ? (width >> 1) : v.bytesPerRow;
-    var at = yBytes;
-    for (var i = 0; i < (height >> 1); i++) {
-      for (var j = 0; j < (width >> 1); j++) {
-        out[at++] = v.bytes[i * rowV + j];
-        out[at++] = u.bytes[i * rowU + j];
-      }
-    }
+    return null;
   }
 
   return RawFrame(

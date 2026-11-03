@@ -58,6 +58,7 @@ class _ConsentScreenState extends State<ConsentScreen> {
 
   @override
   void dispose() {
+    _singleTapTimer?.cancel();
     widget.controller.removeListener(_maybeAutoRead);
     if (widget.controller.onNavigateToGuard == _accept) {
       widget.controller.onNavigateToGuard = null;
@@ -83,22 +84,29 @@ class _ConsentScreenState extends State<ConsentScreen> {
   }
 
   /// Bàn cảm ứng Mù (Blind Touchpad) trên ConsentScreen:
-  ///  * Chạm 1 lần: đọc lại lưu ý an toàn (hoặc hỏi trước mặt có gì).
-  ///  * Chạm đúp: Bật / Tắt tiếng nhanh.
-  ///  * Nhấn giữ: Mở Micro ra lệnh giọng nói ("Đồng ý", "Bắt đầu", "Đọc chậm"...).
+  ///  * Chạm đúp (2 lần bất kỳ đâu): Xác nhận "Tôi đã hiểu" và vào thẳng ứng dụng!
+  ///  * Chạm 1 lần (sau 320 ms): Đọc lại lưu ý an toàn.
+  ///  * Nhấn giữ: Mở Micro ra lệnh giọng nói ("Tôi hiểu", "Đồng ý", "Bắt đầu"...).
   ///  * Vuốt lên / xuống: Tăng / Giảm tốc độ đọc kèm đọc thử ngay.
+  ///  * Phím Tăng âm lượng x2: Xác nhận "Tôi đã hiểu" và vào thẳng ứng dụng.
+  Timer? _singleTapTimer;
+
   void _handleBlindTap() {
-    final c = widget.controller;
     final now = DateTime.now().millisecondsSinceEpoch;
     if (now - _lastTapMs <= _doubleTapWindowMs) {
       _lastTapMs = 0;
-      HapticFeedback.mediumImpact();
-      unawaited(c.toggleMute());
+      _singleTapTimer?.cancel();
+      _singleTapTimer = null;
+      HapticFeedback.heavyImpact();
+      _accept();
       return;
     }
     _lastTapMs = now;
     HapticFeedback.selectionClick();
-    _read();
+    _singleTapTimer?.cancel();
+    _singleTapTimer = Timer(const Duration(milliseconds: _doubleTapWindowMs + 20), () {
+      if (mounted) _read();
+    });
   }
 
   void _onPointerDown(PointerDownEvent event) {
@@ -238,6 +246,7 @@ class _ConsentScreenState extends State<ConsentScreen> {
                 const SizedBox(height: 10),
                 BigButton(
                   label: 'Tôi hiểu, cho tôi dùng',
+                  hint: 'Hoặc chạm đúp 2 lần bất kỳ đâu trên màn hình',
                   icon: Icons.check_circle_rounded,
                   onTap: _accept,
                 ),
