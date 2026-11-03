@@ -280,75 +280,98 @@ class GuardController extends ChangeNotifier {
     await _closeSource();
     if (_shift != shift || _disposed) return;
 
-    // `src` là biến CỤC BỘ: ca trực này chỉ được dọn đúng cái nó đã mở.
-    // Trước đây code đọc/ghi field `source` suốt, mà `_closeSource()` gán
-    // `source = null` TRƯỚC khi kịp đóng -> nếu người dùng bấm Dừng ngay trong
-    // lúc `initialize()` còn chờ dialog quyền camera (cửa sổ hàng chục giây) thì
-    // lệnh dừng đóng một object chưa tồn tại, `start()` tỉnh dậy mở
-    // `startImageStream` trên nguồn không còn ai tham chiếu: camera sáng mãi.
-    final src = await _pickSource();
-    source = src;
-    // Gán TRƯỚC khi `start()`: camera đã đẩy khung hình ngay sau khi
-    // `startImageStream` thành công, còn `_liveSource` ở dưới thì chỉ gán sau khi
-    // `start()` return. Để muộn thì vài khung đầu của CA THẬT bị xử như ảnh diễn
-    // - tức vật cản thật bị im lặng. Hướng sai này không được phép tồn tại.
-    _liveSource = src.isLive;
+    // `activeSource` là nguồn đang mở ở ca trực này để dọn sạch nếu hủy ca
+    FrameSource? activeSource;
     try {
-      await src.start(_onFrame);
-    } catch (e) {
-      await _releaseSource(src);
-      // Phải kiểm tra ca trực TRƯỚC khi mở thứ gì khác: `start()` ném lỗi "đã hủy"
-      // chính vì người dùng vừa bấm Dừng, mà nhánh dự phòng dưới đây thì mở lại
-      // một nguồn mới - tức là bật lại đúng cái họ vừa tắt.
-      if (_shift != shift || _disposed) return;
-      if (src is ReplayFrameSource) {
-        await _failAndSay('không mở được nguồn khung hình: $e');
+      final src = await _pickSource();
+      if (_shift != shift || _disposed) {
+        await _shutSource(src);
         return;
       }
-      // Camera hỏng mà còn chế độ phát lại thì đừng bỏ người dùng giữa đường.
-      // Nguồn diễn KHÔNG thay được camera thật về mặt an toàn: nó chỉ để app còn
-      // nói được gì đó, và `_process` sẽ chặn mọi cảnh báo vật cản từ nó.
-      statusMessage = 'Camera lỗi ($e), chuyển sang ảnh mẫu.';
-      final demo = _replaySource();
-      source = demo;
-      _liveSource = demo.isLive;
+      activeSource = src;
+      source = src;
+      // Gán TRƯỚC khi `start()`: camera đã đẩy khung hình ngay sau khi
+      // `startImageStream` thành công, còn `_liveSource` ở dưới thì chỉ gán sau khi
+      // `start()` return. Để muộn thì vài khung đầu của CA THẬT bị xử như ảnh diễn
+      // - tức vật cản thật bị im lặng. Hướng sai này không được phép tồn tại.
+      _liveSource = src.isLive;
       try {
-        await demo.start(_onFrame);
-      } catch (e2) {
-        await _releaseSource(demo);
+        await src.start(_onFrame);
+      } catch (e) {
+        debugPrint('startGuard src.start error: $e');
+        await _releaseSource(src);
+        activeSource = null;
+        // Phải kiểm tra ca trực TRƯỚC khi mở thứ gì khác: `start()` ném lỗi "đã hủy"
+        // chính vì người dùng vừa bấm Dừng, mà nhánh dự phòng dưới đây thì mở lại
+        // một nguồn mới - tức là bật lại đúng cái họ vừa tắt.
         if (_shift != shift || _disposed) return;
-        await _failAndSay('không mở được nguồn khung hình: $e2');
+        if (src is ReplayFrameSource) {
+          await _failAndSay('không mở được nguồn khung hình: $e');
+          return;
+        }
+        // Camera hỏng mà còn chế độ phát lại thì đừng bỏ người dùng giữa đường.
+        // Nguồn diễn KHÔNG thay được camera thật về mặt an toàn: nó chỉ để app còn
+        // nói được gì đó, và `_process` sẽ chặn mọi cảnh báo vật cản từ nó.
+        statusMessage = 'Camera lỗi ($e), chuyển sang ảnh mẫu.';
+        final demo = _replaySource();
+        activeSource = demo;
+        source = demo;
+        _liveSource = demo.isLive;
+        try {
+          await demo.start(_onFrame);
+        } catch (e2) {
+          debugPrint('startGuard demo.start error: $e2');
+          await _releaseSource(demo);
+          activeSource = null;
+          if (_shift != shift || _disposed) return;
+          await _failAndSay('không mở được nguồn khung hình: $e2');
+          return;
+        }
+      }
+
+      if (_shift != shift || _disposed) {
+        // màn hình đã bị đóng trong lúc mở nguồn: dọn sạch phần CA NÀY đã mở
+        await _releaseSource(activeSource);
         return;
       }
-    }
+      _liveSource = source?.isLive ?? false;
+      if (!_liveSource) {
+        // Nói ngay từ đầu: người dùng phải biết thứ app đang "nhìn" là ảnh diễn.
+        // Không nói được (muted/mất giọng) thì rung là kênh cuối cùng còn lại.
+        if (!speech.announce(kDemoNotice)) {
+          try {
+            HapticFeedback.heavyImpact();
+          } catch (_) {}
+        }
+      }
 
-    if (_shift != shift || _disposed) {
-      // màn hình đã bị đóng trong lúc mở nguồn: dọn sạch phần CA NÀY đã mở
-      await _releaseSource(src);
-      return;
+      _clock
+        ..reset()
+        ..start();
+      _fpsWindow
+        ..reset()
+        ..start();
+      _since = DateTime.now();
+      phase = GuardPhase.running;
+      try {
+        await WakelockPlus.enable();
+      } catch (e) {
+        debugPrint('WakelockPlus.enable error: $e');
+      }
+      _startDescribeTimer();
+      _startWatchdog();
+      statusMessage = _liveSource
+          ? 'Đang quét: ${source?.label ?? ''}'
+          : 'Chế độ kiểm tra (ảnh mẫu): ${source?.label ?? ''}';
+      notifyListeners();
+    } catch (e, st) {
+      debugPrint('startGuard unhandled error: $e\n$st');
+      if (activeSource != null) {
+        await _releaseSource(activeSource);
+      }
+      if (_shift != shift || _disposed) return;
+      await _failAndSay('Lỗi mở ca trực: $e');
     }
-    _liveSource = source?.isLive ?? false;
-    if (!_liveSource) {
-      // Nói ngay từ đầu: người dùng phải biết thứ app đang "nhìn" là ảnh diễn.
-      // Không nói được (muted/mất giọng) thì rung là kênh cuối cùng còn lại.
-      if (!speech.announce(kDemoNotice)) HapticFeedback.heavyImpact();
-    }
-
-    _clock
-      ..reset()
-      ..start();
-    _fpsWindow
-      ..reset()
-      ..start();
-    _since = DateTime.now();
-    phase = GuardPhase.running;
-    await WakelockPlus.enable();
-    _startDescribeTimer();
-    _startWatchdog();
-    statusMessage = _liveSource
-        ? 'Đang quét: ${source?.label ?? ''}'
-        : 'Chế độ kiểm tra (ảnh mẫu): ${source?.label ?? ''}';
-    notifyListeners();
   }
 
   /// Đóng và rút hẳn `s` khỏi field, nhưng chỉ khi `source` vẫn chính là `s`.
@@ -358,7 +381,7 @@ class GuardController extends ChangeNotifier {
   }
 
   Future<void> stopGuard() async {
-    _shift++; // hủy mọi `startGuard` đang dở, nó sẽ tự dọn phần nó đã mở
+    final shift = ++_shift; // hủy mọi `startGuard` đang dở, nó sẽ tự dọn phần nó đã mở
     if (phase == GuardPhase.idle) return;
     final wasRunning = phase == GuardPhase.running;
     // `booting`: một `_bootImpl` còn đang chạy nền dưới một future đang chờ. Đặt
@@ -368,16 +391,29 @@ class GuardController extends ChangeNotifier {
     // `failed`: lý do hỏng đang nằm trong `statusMessage` và người dùng cần được
     // nghe nó, không phải bị đè bằng 'Đã dừng.'
     final wasFailed = phase == GuardPhase.failed;
+
+    // Ngắt phase ngay để chặn nhận khung mới và ngắt watchdog
+    if (!booting && !wasFailed) {
+      phase = GuardPhase.stopped;
+      statusMessage = 'Đang dừng...';
+    }
+
     _describeTimer?.cancel();
     _describeTimer = null;
     _watchdog?.cancel();
     _watchdog = null;
     await _closeSource();
+    if (_shift != shift) return;
+
     _liveSource = false;
     engine?.reset();
     _clock.stop();
-    await WakelockPlus.disable();
-    await speech.silence();
+    try {
+      await WakelockPlus.disable();
+    } catch (_) {}
+    try {
+      await speech.silence();
+    } catch (_) {}
     if (!booting) {
       phase = wasFailed ? GuardPhase.failed : GuardPhase.stopped;
       if (!wasFailed) statusMessage = 'Đã dừng.';
@@ -400,10 +436,27 @@ class GuardController extends ChangeNotifier {
     }
   }
 
+  Future<void>? _closingSourceInFlight;
+
   Future<void> _closeSource() async {
+    while (_closingSourceInFlight != null) {
+      try {
+        await _closingSourceInFlight;
+      } catch (_) {}
+    }
     final s = source;
     source = null;
-    await _shutSource(s);
+    if (s != null) {
+      final f = _shutSource(s);
+      _closingSourceInFlight = f;
+      try {
+        await f;
+      } finally {
+        if (identical(_closingSourceInFlight, f)) {
+          _closingSourceInFlight = null;
+        }
+      }
+    }
   }
 
   void _startWatchdog() {
@@ -922,8 +975,10 @@ class GuardController extends ChangeNotifier {
     _describeTimer = Timer.periodic(Duration(seconds: sec), (_) => requestDescribe());
   }
 
+  int _consecutiveProcessErrors = 0;
+
   void _onFrame(RawFrame frame) {
-    if (phase != GuardPhase.running || _busy) {
+    if (phase != GuardPhase.running || _busy || _disposed) {
       framesSkipped++;
       return;
     }
@@ -950,12 +1005,16 @@ class GuardController extends ChangeNotifier {
   Future<void> _process(RawFrame frame) async {
     final det = detector;
     final eng = engine;
-    if (det == null || eng == null) {
+    if (det == null || eng == null || _disposed || phase != GuardPhase.running) {
       _busy = false;
       return;
     }
+    final shift = _shift;
     try {
       final result = await det.detect(frame);
+      if (_shift != shift || _disposed || phase != GuardPhase.running) {
+        return;
+      }
       // engine dùng mốc của ca trực: đồng hồ tường thuật có thể nhảy khi
       // người ta đổi giờ/ngắt mạng, làm lệch mọi ngưỡng cooldown
       final tMs = _clock.elapsedMilliseconds;
@@ -986,6 +1045,7 @@ class GuardController extends ChangeNotifier {
       framesProcessed++;
       boxesIgnored = frameResult.dropped;
       _countFps();
+      _consecutiveProcessErrors = 0;
 
       if (!_liveSource) {
         if (kSelfTest) {
@@ -999,7 +1059,11 @@ class GuardController extends ChangeNotifier {
             );
             if (log.length > 8) log.removeLast();
           }
-          if (describe && !speech.announce(kDemoNotice)) HapticFeedback.heavyImpact();
+          if (describe && !speech.announce(kDemoNotice)) {
+            try {
+              HapticFeedback.heavyImpact();
+            } catch (_) {}
+          }
           _maybeNotify();
           return;
         }
@@ -1016,11 +1080,23 @@ class GuardController extends ChangeNotifier {
       emitAlerts(_withStreet(frame, result.detections, frameResult, tMs));
       if (frameResult.heartbeat) {
         // nhịp "vẫn đang quét": chạm nhẹ, không tốn ngân sách lời nói
-        HapticFeedback.lightImpact();
+        try {
+          HapticFeedback.lightImpact();
+        } catch (_) {}
       }
       _maybeNotify();
-    } catch (e) {
-      await _failAndSay('Lỗi xử lý khung hình: $e');
+    } catch (e, st) {
+      debugPrint('Lỗi xử lý khung hình: $e\n$st');
+      if (_shift != shift || _disposed || phase != GuardPhase.running) {
+        return;
+      }
+      framesRejected++;
+      _consecutiveProcessErrors++;
+      // Một lỗi khung hình riêng lẻ không được phép làm dừng ca trực hay sập app.
+      // Chỉ khi gặp lỗi liên tục kéo dài mới thông báo cho người dùng.
+      if (_consecutiveProcessErrors >= 10) {
+        await _failAndSay('Lỗi xử lý khung hình liên tục: $e');
+      }
     } finally {
       _busy = false;
     }

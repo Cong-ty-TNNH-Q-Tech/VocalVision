@@ -1,4 +1,4 @@
-/// Màn hình cài đặt.
+/// Màn hình cài đặt phân nhóm khoa học: Âm thanh & Giọng nói, Thị giác & Cảnh phố, Phím cứng & Tiện ích.
 ///
 /// Mọi thay đổi đều có xác nhận bằng LỜI, vì người dùng bấm theo TalkBack và
 /// không nhìn thấy nút radio. Các khoá được đổi lúc đang chạy ca trực thì engine
@@ -9,6 +9,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../app/guard_controller.dart';
 import '../app/settings_store.dart';
@@ -68,10 +69,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
           children: [
-            const SectionTitle('Giọng đọc & Tốc độ', icon: Icons.record_voice_over_rounded),
+            // ==========================================
+            // NHÓM 1: ÂM THANH & GIỌNG NÓI
+            // ==========================================
+            const SectionTitle('Âm thanh & Giọng nói', icon: Icons.record_voice_over_rounded),
             BigSwitchRow(
               label: c.speech.muted ? 'Đang tắt tiếng' : 'Đang bật tiếng',
-              hint: 'Tắt tiếng thì app chỉ rung',
+              hint: 'Tắt tiếng thì app chỉ rung cảnh báo',
               value: !c.speech.muted,
               onChanged: (v) {
                 if (v != !c.speech.muted) c.toggleMute();
@@ -90,7 +94,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 'Cẩn thận. Người phía trước, cách hai bước. Dừng lại. Xe máy đang tới rất nhanh.',
               ),
             ),
-            const SectionTitle('Âm thanh không gian 3D (Sonar)', icon: Icons.surround_sound_rounded),
+            const SizedBox(height: 8),
             BigSwitchRow(
               label: 'Radar Sonar 3D trước lời nói',
               hint: 'Định vị hướng Trái / Giữa / Phải bằng âm thanh vòm Binaural',
@@ -100,7 +104,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 if (v) {
                   c.speech.announceSpatialPreview();
                 } else {
-                  _say('Đã bật tiếng.');
+                  _say('Đã tắt Radar 3D.');
                 }
               },
             ),
@@ -113,44 +117,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               filled: false,
               onTap: c.speech.announceSpatialPreview,
             ),
-            const SectionTitle('Điều khiển Rảnh tay & Phím cứng', icon: Icons.mic_rounded),
-            BigSwitchRow(
-              label: 'Tự động vào thẳng Canh đường khi mở app',
-              hint: 'Mở app là quét ngay, không cần bấm nút Bắt đầu',
-              value: c.store.autoStart,
-              onChanged: (v) async {
-                await c.setAutoStart(v);
-                _say('Đã bật tiếng.');
-              },
-            ),
-            BigSwitchRow(
-              label: 'Bấm đúp phím cứng Âm lượng',
-              hint: 'Tăng âm lượng x2: Quét / Mô tả • Giảm âm lượng x2: Ra lệnh giọng nói',
-              value: c.store.volumeShortcuts,
-              onChanged: (v) async {
-                await c.setVolumeShortcuts(v);
-                _say('Đã bật tiếng.');
-              },
-            ),
-            const SizedBox(height: 8),
-            BigButton(
-              label: c.isListeningVoice ? 'Đang nghe lệnh... (bấm để dừng)' : 'Thử ra lệnh giọng nói',
-              hint: 'Nói: "Bắt đầu", "Dừng lại", "Trước mặt có gì", "Đọc chậm", "Đọc nhanh"',
-              icon: c.isListeningVoice ? Icons.mic_rounded : Icons.mic_none_rounded,
-              color: c.isListeningVoice ? Tone.accent : Tone.surface,
-              filled: c.isListeningVoice,
-              onTap: c.toggleVoiceCommand,
-            ),
-            const SectionTitle('Cảnh phố', icon: Icons.traffic_rounded),
-            BigSwitchRow(
-              label: 'Báo đèn giao thông và vạch qua đường',
-              hint: 'Chỉ là gợi ý, có thể nhầm. Luôn nghe xe trước khi qua đường',
-              value: c.store.streetScene,
-              onChanged: (v) async {
-                await c.setStreetScene(v);
-                _say(v ? 'Đã bật báo đèn giao thông.' : 'Đã bật tiếng.');
-              },
-            ),
+            const SizedBox(height: 12),
             const SectionTitle('Bộ máy giọng đọc (FE)', icon: Icons.graphic_eq_rounded),
             for (final mode in TtsEngineMode.values)
               ChoiceRow(
@@ -171,6 +138,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 selected: c.settings.language == e.key,
                 onTap: () => _update((s) => s.copyWith(language: e.key), 'Ngôn ngữ: ${e.value}'),
               ),
+
+            // ==========================================
+            // NHÓM 2: THỊ GIÁC & CẢNH PHỐ
+            // ==========================================
+            const SectionTitle('Thị giác & Cảnh phố', icon: Icons.traffic_rounded),
+            BigSwitchRow(
+              label: 'Báo đèn giao thông và vạch qua đường',
+              hint: 'Chỉ là gợi ý, có thể nhầm. Luôn nghe xe trước khi qua đường',
+              value: c.store.streetScene,
+              onChanged: (v) async {
+                await c.setStreetScene(v);
+                _say(v ? 'Đã bật báo đèn giao thông.' : 'Đã tắt báo đèn giao thông.');
+              },
+            ),
             const SectionTitle('Độ chi tiết', icon: Icons.layers_rounded),
             for (final e in verbosityLabel.entries)
               ChoiceRow(
@@ -186,41 +167,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 hint: e.key == 'medium' ? null : _sensitivityHint(e.key),
                 onTap: () => _update((s) => s.copyWith(sensitivity: e.key), 'Độ nhạy: ${e.value}'),
               ),
-            const SectionTitle('Tự mô tả định kỳ', icon: Icons.timer_rounded),
-            for (final sec in const [0, 10, 20, 30])
-              ChoiceRow(
-                label: sec == 0 ? 'Không tự mô tả' : 'Mỗi $sec giây',
-                hint: sec == 0 ? 'Bạn chạm màn hình để nghe' : 'App tự nói khi bạn đứng yên',
-                selected: c.store.describeEverySec == sec,
-                onTap: () async {
-                  await c.setDescribeEverySec(sec);
-                  _say(sec == 0 ? 'Tắt tự mô tả.' : 'App sẽ tự mô tả mỗi $sec giây.');
-                },
-              ),
-            const SectionTitle('Camera khi đang đi', icon: Icons.camera_alt_rounded),
-            for (final m in SourceMode.values)
-              ChoiceRow(
-                label: _sourceLabel(m),
-                hint: m == SourceMode.auto
-                    ? 'Điện thoại dùng camera, máy tính dùng ảnh mẫu'
-                    : 'Có hiệu lực từ ca trực kế tiếp',
-                selected: c.store.sourceMode == m,
-                onTap: () async {
-                  await c.setSourceMode(m);
-                  _say('Nguồn khung hình: ${_sourceLabel(m)}. '
-                      '${c.isRunning ? 'Có hiệu lực từ ca trực kế tiếp.' : ''}');
-                },
-              ),
-            const SectionTitle('Lời giới hạn khi mở ca', icon: Icons.info_outline_rounded),
-            BigSwitchRow(
-              label: 'Đọc lại điều app không nhìn thấy được',
-              hint: 'Nghe mỗi lần bắt đầu ca trực',
-              value: c.settings.announceDisclaimer,
-              onChanged: (v) => _update(
-                (s) => s.copyWith(announceDisclaimer: v),
-                v ? 'Có, app sẽ nhắc lại giới hạn.' : 'App sẽ không nhắc nữa.',
-              ),
-            ),
             const SectionTitle('Vật thể cần cảnh báo', icon: Icons.category_rounded),
             BigSwitchRow(
               label: 'Thay đổi danh sách vật thể',
@@ -259,12 +205,81 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ),
             ],
-            const SectionTitle('Gỡ sự cố', icon: Icons.build_rounded),
+            const SectionTitle('Camera khi đang đi', icon: Icons.camera_alt_rounded),
+            for (final m in SourceMode.values)
+              ChoiceRow(
+                label: _sourceLabel(m),
+                hint: m == SourceMode.auto
+                    ? 'Điện thoại dùng camera, máy tính dùng ảnh mẫu'
+                    : 'Có hiệu lực từ ca trực kế tiếp',
+                selected: c.store.sourceMode == m,
+                onTap: () async {
+                  await c.setSourceMode(m);
+                  _say('Nguồn khung hình: ${_sourceLabel(m)}. '
+                      '${c.isRunning ? 'Có hiệu lực từ ca trực kế tiếp.' : ''}');
+                },
+              ),
+
+            // ==========================================
+            // NHÓM 3: PHÍM CỨNG & TIỆN ÍCH
+            // ==========================================
+            const SectionTitle('Phím cứng & Tiện ích', icon: Icons.touch_app_rounded),
+            BigSwitchRow(
+              label: 'Tự động vào thẳng Canh đường khi mở app',
+              hint: 'Mở app là quét ngay, không cần bấm nút Bắt đầu',
+              value: c.store.autoStart,
+              onChanged: (v) async {
+                await c.setAutoStart(v);
+                _say(v ? 'Đã bật tự động vào canh đường.' : 'Đã tắt tự động vào canh đường.');
+              },
+            ),
+            BigSwitchRow(
+              label: 'Bấm đúp phím cứng Âm lượng',
+              hint: 'Tăng âm lượng x2: Quét / Mô tả • Giảm âm lượng x2: Ra lệnh giọng nói',
+              value: c.store.volumeShortcuts,
+              onChanged: (v) async {
+                await c.setVolumeShortcuts(v);
+                _say(v ? 'Đã bật phím tắt âm lượng.' : 'Đã tắt phím tắt âm lượng.');
+              },
+            ),
+            const SizedBox(height: 8),
+            BigButton(
+              label: c.isListeningVoice ? 'Đang nghe lệnh... (bấm để dừng)' : 'Thử ra lệnh giọng nói',
+              hint: 'Nói: "Bắt đầu", "Dừng lại", "Trước mặt có gì", "Đọc chậm", "Đọc nhanh"',
+              icon: c.isListeningVoice ? Icons.mic_rounded : Icons.mic_none_rounded,
+              color: c.isListeningVoice ? Tone.accent : Tone.surface,
+              filled: c.isListeningVoice,
+              onTap: c.toggleVoiceCommand,
+            ),
+            const SizedBox(height: 12),
+            const SectionTitle('Tự mô tả định kỳ', icon: Icons.timer_rounded),
+            for (final sec in const [0, 10, 20, 30])
+              ChoiceRow(
+                label: sec == 0 ? 'Không tự mô tả' : 'Mỗi $sec giây',
+                hint: sec == 0 ? 'Bạn chạm màn hình để nghe' : 'App tự nói khi bạn đứng yên',
+                selected: c.store.describeEverySec == sec,
+                onTap: () async {
+                  await c.setDescribeEverySec(sec);
+                  _say(sec == 0 ? 'Tắt tự mô tả.' : 'App sẽ tự mô tả mỗi $sec giây.');
+                },
+              ),
+            const SectionTitle('Lời giới hạn khi mở ca', icon: Icons.info_outline_rounded),
+            BigSwitchRow(
+              label: 'Đọc lại điều app không nhìn thấy được',
+              hint: 'Nghe mỗi lần bắt đầu ca trực',
+              value: c.settings.announceDisclaimer,
+              onChanged: (v) => _update(
+                (s) => s.copyWith(announceDisclaimer: v),
+                v ? 'Có, app sẽ nhắc lại giới hạn.' : 'App sẽ không nhắc nữa.',
+              ),
+            ),
+            const SectionTitle('Gỡ sự cố & Đặt lại', icon: Icons.build_rounded),
             const BodyText(
               'Nếu app không nói gì dù camera mở, kiểm tra nút Im lặng và âm lượng. '
               'Nếu mất giọng nói, tắt máy bật lại; app không tự tải giọng từ mạng.',
               color: Tone.dim,
             ),
+            const SizedBox(height: 8),
             BigButton(
               label: 'Đặt lại mọi cài đặt',
               hint: 'Giữ phần đã đồng ý lời giới hạn',
@@ -288,19 +303,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ('Nhanh', 1.10),
     ];
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: Tone.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: Tone.border, width: 1.5),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: Tone.border, width: 1.6),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Icon(Icons.speed_rounded, color: Tone.accent, size: 24),
-              const SizedBox(width: 10),
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: Tone.accent.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Icon(Icons.speed_rounded, color: Tone.accent, size: 24),
+              ),
+              const SizedBox(width: 12),
               Expanded(
                 child: Text(
                   'Tốc độ đọc: ${shown}x ($tag)',
@@ -313,7 +335,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           Wrap(
             spacing: 8,
             runSpacing: 8,
@@ -326,7 +348,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           Semantics(
             label: 'Thanh trượt tốc độ đọc, hiện là $shown lần, mức $tag',
             child: Slider(
@@ -407,7 +429,10 @@ class _SpeedPresetButton extends StatelessWidget {
       color: selected ? Tone.accent : Tone.surfaceRaised,
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
-        onTap: onTap,
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onTap();
+        },
         borderRadius: BorderRadius.circular(14),
         child: Container(
           constraints: const BoxConstraints(minHeight: 48),
@@ -416,8 +441,17 @@ class _SpeedPresetButton extends StatelessWidget {
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
               color: selected ? Tone.accent : Tone.border,
-              width: 1.5,
+              width: selected ? 2.0 : 1.5,
             ),
+            boxShadow: selected
+                ? [
+                    BoxShadow(
+                      color: Tone.accent.withValues(alpha: 0.25),
+                      blurRadius: 10,
+                      offset: const Offset(0, 2),
+                    ),
+                  ]
+                : null,
           ),
           child: Text(
             label,

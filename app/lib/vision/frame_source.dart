@@ -133,7 +133,8 @@ class ReplayFrameSource implements FrameSource {
 /// Camera sau của điện thoại, lấy luồng YUV420 3 plane chuẩn của CameraX rồi
 /// đan thành NV21 theo hướng cầm máy.
 ///
-/// LƯU Ý QUAN TRỌNG: KHÔNG truyền `imageFormatGroup: ImageFormatGroup.nv21` vào
+/// LƯU Ý QUAN TRỌNG:
+/// 1. KHÔNG truyền `imageFormatGroup: ImageFormatGroup.nv21` vào
 /// `CameraController`! Trong `camera_android_camerax`, khi cấu hình
 /// `OUTPUT_IMAGE_FORMAT_NV21`, CameraX trả về một `ImageProxy` chỉ có **1 plane**
 /// nhưng plugin vẫn gọi `ImageProxyUtils.planesToNV21(planes)` bên phía Java
@@ -142,11 +143,17 @@ class ReplayFrameSource implements FrameSource {
 /// đường! Để mặc định `ImageFormatGroup.yuv420`, CameraX luôn trả đủ 3 plane
 /// Y, U, V an toàn trên mọi máy thật và máy ảo Android, sau đó `nv21Frame`
 /// bên dưới đan thành đệm NV21 chuẩn cho bước tiền xử lý YOLO.
+///
+/// 2. KHÔNG truyền `fps: 15` (để null mặc định)! Truyền `fps: 15` sẽ ép CameraX đặt
+/// `CONTROL_AE_TARGET_FPS_RANGE = [15, 15]`. Trên hầu hết máy Android thật, dải cố
+/// định [15, 15] không nằm trong `CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES` của phần cứng,
+/// làm Camera2 HAL ném `IllegalArgumentException` trên main thread khiến app bị văng
+/// ngay lập tức khi mở camera. Để null để CameraX tự chọn dải tối ưu của phần cứng.
 class CameraFrameSource implements FrameSource {
-  CameraFrameSource({this.preset = ResolutionPreset.medium, this.targetFps = 15});
+  CameraFrameSource({this.preset = ResolutionPreset.medium, this.targetFps});
 
   final ResolutionPreset preset;
-  final int targetFps;
+  final int? targetFps;
 
   CameraController? _controller;
   bool _running = false;
@@ -178,6 +185,13 @@ class CameraFrameSource implements FrameSource {
     _controller = null;
     _running = false;
     try {
+      if (controller?.value.isStreamingImages == true) {
+        await controller?.stopImageStream();
+      }
+    } catch (e) {
+      debugPrint('hủy mở camera stopImageStream: $e');
+    }
+    try {
       await controller?.dispose();
     } catch (e) {
       debugPrint('hủy mở camera: $e');
@@ -185,38 +199,70 @@ class CameraFrameSource implements FrameSource {
     throw StateError('đã hủy lệnh mở camera (người dùng bấm Dừng)');
   }
 
-  /// Mở camera rồi phát khung. Ném `StateError` có mô tả để UI đọc ra lời,
-  /// người dùng không nhìn thấy thông báo on-screen thì phải được nghe.
-  ///
-  /// Không xin quyền bằng tay: CameraX đã tự làm ngay trong `initialize()`
-  /// (`camera_android_camerax`: `CameraPermissionsManager.requestPermissions` ->
-  /// `ActivityCompat.requestPermissions`), thiếu quyền thì trả `CameraException`
-  /// mã `CameraAccessDenied`. Bỏ hẳn `permission_handler` vì mỗi module native
-  /// thêm vào là thêm một kiểu hỏng lúc build APK (bản 14.1.1 không biên dịch
-  /// được với Kotlin 2.2), mà app cũng không cần quyền nào khác ngoài CAMERA.
+  /// Mở camera rồi phát khung. Bắt toàn bộ lỗi (CameraException, PlatformException,
+  /// Exception, Error) sạch sẽ không bao giờ để ném uncaught exception làm văng app.
   @override
   Future<void> start(void Function(RawFrame frame) onFrame) async {
     if (_running) return;
     _stopRequested = false;
-    final cameras = await availableCameras();
+
+    List<CameraDescription> cameras = const [];
+    try {
+      cameras = await availableCameras();
+    } on CameraException catch (e) {
+      throw StateError(
+        'lỗi tìm camera (${e.code}: ${e.description ?? 'không rõ lý do'})',
+      );
+    } on PlatformException catch (e) {
+      throw StateError(
+        'lỗi hệ thống camera (${e.code}: ${e.message ?? 'không rõ lý do'})',
+      );
+    } catch (e) {
+      throw StateError('không thể truy cập danh sách camera: $e');
+    }
+
     await _abortIfCancelled(null);
     if (cameras.isEmpty) throw StateError('máy không có camera nào');
     final back = cameras.firstWhere(
       (c) => c.lensDirection == CameraLensDirection.back,
       orElse: () => cameras.first,
     );
-    final controller = CameraController(
-      back,
-      preset,
-      enableAudio: false,
-      fps: targetFps,
-      imageFormatGroup: ImageFormatGroup.yuv420,
-    );
-    // initialize() là chỗ CameraX hỏi quyền, nên lỗi quyền nổi lên ở đây.
+
+    CameraController? controller;
     try {
+      controller = CameraController(
+        back,
+        preset,
+        enableAudio: false,
+        imageFormatGroup: ImageFormatGroup.yuv420,
+      );
+
+      // initialize() là chỗ CameraX hỏi quyền, cấu hình preview và capture session
       await controller.initialize();
+      await _abortIfCancelled(controller);
+
+      _controller = controller;
+      // App khóa chiều dọc: ảnh phải xoay thêm đúng sensorOrientation để đứng.
+      _rotation = ((back.sensorOrientation / 90).round() * 90) % 360;
+      _label = 'camera ${back.name} ${controller.value.previewSize ?? ''}'.trim();
+
+      await controller.startImageStream((CameraImage image) {
+        if (!_running) return;
+        try {
+          final frame = nv21Frame(image, rotation: _rotation);
+          if (frame != null) onFrame(frame);
+        } catch (e, st) {
+          debugPrint('nv21Frame stream error: $e\n$st');
+        }
+      });
+      await _abortIfCancelled(controller);
+      _running = true;
     } on CameraException catch (e) {
-      await controller.dispose();
+      _controller = null;
+      _running = false;
+      try {
+        await controller?.dispose();
+      } catch (_) {}
       throw StateError(switch (e.code) {
         'CameraAccessDenied' =>
           'chưa được cấp quyền camera - bật quyền Camera cho app trong Cài đặt rồi thử lại',
@@ -224,24 +270,26 @@ class CameraFrameSource implements FrameSource {
           'đang có một lần xin quyền chưa xong, chờ chút rồi bấm lại',
         _ => 'mở camera thất bại (${e.code}: ${e.description ?? 'không rõ lý do'})',
       });
-    }
-    _controller = controller;
-    await _abortIfCancelled(controller);
-    // App khóa chiều dọc: ảnh phải xoay thêm đúng sensorOrientation để đứng.
-    _rotation = ((back.sensorOrientation / 90).round() * 90) % 360;
-    _label = 'camera ${back.name} ${controller.value.previewSize ?? ''}'.trim();
-
-    await controller.startImageStream((CameraImage image) {
-      if (!_running) return;
+    } on PlatformException catch (e) {
+      _controller = null;
+      _running = false;
       try {
-        final frame = nv21Frame(image, rotation: _rotation);
-        if (frame != null) onFrame(frame);
-      } catch (e) {
-        debugPrint('nv21Frame error: $e');
+        await controller?.dispose();
+      } catch (_) {}
+      throw StateError(
+        'lỗi hệ thống khi mở camera (${e.code}: ${e.message ?? 'không rõ lý do'})',
+      );
+    } catch (e) {
+      _controller = null;
+      _running = false;
+      try {
+        await controller?.dispose();
+      } catch (_) {}
+      if (e is StateError && e.message.contains('đã hủy lệnh mở camera')) {
+        rethrow;
       }
-    });
-    await _abortIfCancelled(controller);
-    _running = true;
+      throw StateError('không thể khởi tạo camera: $e');
+    }
   }
 
   @override
@@ -251,105 +299,156 @@ class CameraFrameSource implements FrameSource {
     final controller = _controller;
     if (controller == null) return;
     try {
-      await controller.stopImageStream();
-    } catch (_) {
-      // stream có thể đã đóng trước đó (app bị nền hóa)
+      if (controller.value.isStreamingImages) {
+        await controller.stopImageStream();
+      }
+    } catch (e) {
+      debugPrint('CameraFrameSource.stop error: $e');
     }
   }
 
   @override
   Future<void> dispose() async {
-    await stop();
+    _running = false;
     _stopRequested = true; // chặn start() mở lại sau khi đã dispose
     final controller = _controller;
     _controller = null;
-    await controller?.dispose();
+    if (controller != null) {
+      try {
+        if (controller.value.isStreamingImages) {
+          await controller.stopImageStream();
+        }
+      } catch (e) {
+        debugPrint('CameraFrameSource.dispose stopImageStream error: $e');
+      }
+      try {
+        await controller.dispose();
+      } catch (e) {
+        debugPrint('CameraFrameSource.dispose error: $e');
+      }
+    }
   }
 }
 
 /// Đệm NV21 kế tiếp: Y rồi VU xen kẽ. Hai thành phần đầu của một điểm ảnh màu
 /// thuộc hai ô chẵn, nên width/height phải chẵn - CameraX luôn trả như vậy.
-/// Có kiểm tra biên (`pixelStride` và `rowStride` của YUV_420_888) để không bao
-/// giờ ném `RangeError` kể cả khi driver camera cắt bỏ byte padding cuối hàng.
+/// Có kiểm tra biên chặt chẽ (`pixelStride` và `rowStride` của YUV_420_888, 1 plane,
+/// 2 plane, 3 plane) để không bao giờ ném `RangeError` kể cả khi driver camera
+/// cắt bỏ byte padding cuối hàng hay kích thước bất thường.
 RawFrame? nv21Frame(CameraImage image, {int rotation = 0, int? tMs}) {
-  final width = image.width & ~1;
-  final height = image.height & ~1;
-  if (width <= 0 || height <= 0) return null;
-  final yBytes = width * height;
-  final cBytes = (width >> 1) * (height >> 1) * 2;
-  final out = Uint8List(yBytes + cBytes);
-  final planes = image.planes;
-  if (planes.isEmpty) return null;
+  try {
+    final width = image.width & ~1;
+    final height = image.height & ~1;
+    if (width <= 0 || height <= 0) return null;
+    final yBytes = width * height;
+    final cBytes = (width >> 1) * (height >> 1) * 2;
+    final out = Uint8List(yBytes + cBytes);
+    final planes = image.planes;
+    if (planes.isEmpty) return null;
 
-  // thân NV21: một plane duy nhất
-  if (planes.length == 1) {
-    final src = planes.first.bytes;
-    final row = planes.first.bytesPerRow <= 0 ? width : planes.first.bytesPerRow;
-    if (row == width && src.length >= out.length) {
-      out.setRange(0, out.length, src);
-    } else {
+    // thân NV21: một plane duy nhất
+    if (planes.length == 1) {
+      final src = planes.first.bytes;
+      final row = planes.first.bytesPerRow <= 0 ? width : planes.first.bytesPerRow;
+      if (row == width && src.length >= out.length) {
+        out.setRange(0, out.length, src);
+      } else {
+        for (var y = 0; y < height; y++) {
+          final srcStart = y * row;
+          if (srcStart >= src.length) break;
+          final copyLen = (srcStart + width <= src.length) ? width : (src.length - srcStart);
+          final dstStart = y * width;
+          if (copyLen > 0 && dstStart + copyLen <= out.length) {
+            out.setRange(dstStart, dstStart + copyLen, src, srcStart);
+          }
+        }
+        final chromaRows = height >> 1;
+        final chromaBase = row * height;
+        for (var y = 0; y < chromaRows; y++) {
+          final srcStart = chromaBase + y * row;
+          if (srcStart >= src.length) break;
+          final copyLen = (srcStart + width <= src.length) ? width : (src.length - srcStart);
+          final dstStart = yBytes + y * width;
+          if (copyLen > 0 && dstStart + copyLen <= out.length) {
+            out.setRange(dstStart, dstStart + copyLen, src, srcStart);
+          }
+        }
+      }
+    } else if (planes.length == 2) {
+      // 2 planes: Plane 0 là Y, Plane 1 là UV hoặc VU xen kẽ (semi-planar NV12 / NV21)
+      final yPlane = planes[0];
+      final uvPlane = planes[1];
+      final yBuf = yPlane.bytes;
+      final uvBuf = uvPlane.bytes;
+      final rowY = yPlane.bytesPerRow <= 0 ? width : yPlane.bytesPerRow;
       for (var y = 0; y < height; y++) {
-        final srcStart = y * row;
-        if (srcStart >= src.length) break;
-        final copyLen = (srcStart + width <= src.length) ? width : (src.length - srcStart);
-        if (copyLen > 0) {
-          out.setRange(y * width, y * width + copyLen, src, srcStart);
+        final srcStart = y * rowY;
+        if (srcStart >= yBuf.length) break;
+        final copyLen = (srcStart + width <= yBuf.length) ? width : (yBuf.length - srcStart);
+        final dstStart = y * width;
+        if (copyLen > 0 && dstStart + copyLen <= out.length) {
+          out.setRange(dstStart, dstStart + copyLen, yBuf, srcStart);
         }
       }
-      final chromaRows = height >> 1;
-      final chromaBase = row * height;
-      for (var y = 0; y < chromaRows; y++) {
-        final srcStart = chromaBase + y * row;
-        if (srcStart >= src.length) break;
-        final copyLen = (srcStart + width <= src.length) ? width : (src.length - srcStart);
-        if (copyLen > 0) {
-          final at = yBytes + y * width;
-          out.setRange(at, at + copyLen, src, srcStart);
+      final halfH = height >> 1;
+      final rowUV = uvPlane.bytesPerRow <= 0 ? width : uvPlane.bytesPerRow;
+      for (var y = 0; y < halfH; y++) {
+        final srcStart = y * rowUV;
+        if (srcStart >= uvBuf.length) break;
+        final copyLen = (srcStart + width <= uvBuf.length) ? width : (uvBuf.length - srcStart);
+        final dstStart = yBytes + y * width;
+        if (copyLen > 0 && dstStart + copyLen <= out.length) {
+          out.setRange(dstStart, dstStart + copyLen, uvBuf, srcStart);
         }
       }
-    }
-  } else if (planes.length >= 3) {
-    // YUV_420_888 ba plane -> đan VU thành NV21 (hỗ trợ cả pixelStride = 1 và 2)
-    final y = planes[0], u = planes[1], v = planes[2];
-    final yBuf = y.bytes;
-    final uBuf = u.bytes;
-    final vBuf = v.bytes;
-    final rowY = y.bytesPerRow <= 0 ? width : y.bytesPerRow;
-    for (var i = 0; i < height; i++) {
-      final srcStart = i * rowY;
-      if (srcStart >= yBuf.length) break;
-      final copyLen = (srcStart + width <= yBuf.length) ? width : (yBuf.length - srcStart);
-      if (copyLen > 0) {
-        out.setRange(i * width, i * width + copyLen, yBuf, srcStart);
+    } else if (planes.length >= 3) {
+      // YUV_420_888 ba plane -> đan VU thành NV21 (hỗ trợ cả pixelStride = 1 và 2)
+      final y = planes[0], u = planes[1], v = planes[2];
+      final yBuf = y.bytes;
+      final uBuf = u.bytes;
+      final vBuf = v.bytes;
+      final rowY = y.bytesPerRow <= 0 ? width : y.bytesPerRow;
+      for (var i = 0; i < height; i++) {
+        final srcStart = i * rowY;
+        if (srcStart >= yBuf.length) break;
+        final copyLen = (srcStart + width <= yBuf.length) ? width : (yBuf.length - srcStart);
+        final dstStart = i * width;
+        if (copyLen > 0 && dstStart + copyLen <= out.length) {
+          out.setRange(dstStart, dstStart + copyLen, yBuf, srcStart);
+        }
       }
-    }
-    final halfW = width >> 1;
-    final halfH = height >> 1;
-    final rowU = u.bytesPerRow <= 0 ? halfW : u.bytesPerRow;
-    final rowV = v.bytesPerRow <= 0 ? halfW : v.bytesPerRow;
-    final pixU = (u.bytesPerPixel ?? 1) <= 0 ? 1 : (u.bytesPerPixel ?? 1);
-    final pixV = (v.bytesPerPixel ?? 1) <= 0 ? 1 : (v.bytesPerPixel ?? 1);
-    var at = yBytes;
-    for (var i = 0; i < halfH; i++) {
-      final baseU = i * rowU;
-      final baseV = i * rowV;
-      for (var j = 0; j < halfW; j++) {
-        final idxV = baseV + j * pixV;
-        final idxU = baseU + j * pixU;
-        out[at++] = idxV < vBuf.length ? vBuf[idxV] : 128;
-        out[at++] = idxU < uBuf.length ? uBuf[idxU] : 128;
+      final halfW = width >> 1;
+      final halfH = height >> 1;
+      final rowU = u.bytesPerRow <= 0 ? halfW : u.bytesPerRow;
+      final rowV = v.bytesPerRow <= 0 ? halfW : v.bytesPerRow;
+      final pixU = (u.bytesPerPixel ?? 1) <= 0 ? 1 : (u.bytesPerPixel ?? 1);
+      final pixV = (v.bytesPerPixel ?? 1) <= 0 ? 1 : (v.bytesPerPixel ?? 1);
+      var at = yBytes;
+      for (var i = 0; i < halfH; i++) {
+        final baseU = i * rowU;
+        final baseV = i * rowV;
+        for (var j = 0; j < halfW; j++) {
+          if (at + 1 >= out.length) break;
+          final idxV = baseV + j * pixV;
+          final idxU = baseU + j * pixU;
+          out[at++] = (idxV >= 0 && idxV < vBuf.length) ? vBuf[idxV] : 128;
+          out[at++] = (idxU >= 0 && idxU < uBuf.length) ? uBuf[idxU] : 128;
+        }
       }
+    } else {
+      return null;
     }
-  } else {
+
+    return RawFrame(
+      pixels: out,
+      width: width,
+      height: height,
+      format: FrameFormat.nv21,
+      rotation: rotation,
+      tMs: tMs ?? DateTime.now().millisecondsSinceEpoch,
+    );
+  } catch (e, st) {
+    debugPrint('nv21Frame error: $e\n$st');
     return null;
   }
-
-  return RawFrame(
-    pixels: out,
-    width: width,
-    height: height,
-    format: FrameFormat.nv21,
-    rotation: rotation,
-    tMs: tMs ?? DateTime.now().millisecondsSinceEpoch,
-  );
 }

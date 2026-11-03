@@ -144,14 +144,19 @@ void _writeSonarTone(
   final n = end - startSample;
   if (n <= 0) return;
   final attackSamples = math.max(1, (sampleRate * 0.006).round());
+  final releaseSamples = math.max(1, (sampleRate * 0.005).round());
   for (var i = 0; i < n; i++) {
     final t = i / sampleRate;
     final progress = i / n;
     final attack = i < attackSamples
         ? 0.5 * (1.0 - math.cos(math.pi * i / attackSamples))
         : 1.0;
+    // Release fade-out ở đuôi xung để dốc về chính xác 0.0, triệt tiêu tiếng lẹt xẹt
+    final release = (n - 1 - i) < releaseSamples
+        ? 0.5 * (1.0 - math.cos(math.pi * (n - 1 - i) / releaseSamples))
+        : 1.0;
     final decay = math.exp(-3.2 * progress) * (1.0 - 0.85 * progress * progress);
-    final env = attack * decay * gain;
+    final env = attack * decay * release * gain;
     // Sóng cơ bản + họa âm bậc 2 + họa âm bậc 3 nhẹ giúp hiệu ứng Haas 3D rõ nét
     final wave = 0.76 * math.sin(2.0 * math.pi * freqHz * t) +
         0.19 * math.sin(2.0 * math.pi * (freqHz * 2.0) * t) +
@@ -212,6 +217,14 @@ Float32List synthesizeSonarPing(
     return (wav: monoWav, seconds: 0.0);
   }
 
+  // Micro-fade ở đầu giọng nói (5ms) để giọng nói chuyển tiếp êm từ khoảng lặng sonar
+  final voiceFadeInSamples = math.max(16, (sr * 0.005).round());
+  final voiceCopy = Float32List.fromList(voice);
+  final fIn = math.min(voiceFadeInSamples, voiceCopy.length ~/ 2);
+  for (var i = 0; i < fIn; i++) {
+    voiceCopy[i] *= 0.5 * (1.0 - math.cos(math.pi * i / fIn));
+  }
+
   final ping = synthesizeSonarPing(sr, tier: tier, meters: meters);
   final int itdSamples = (sr * 0.00048).round().clamp(1, 64).toInt();
 
@@ -222,7 +235,10 @@ Float32List synthesizeSonarPing(
         Zone.center => (0.72, 0.72, 0.86, 0.86, 0, 0),
       };
 
-  final int totalFrames = ping.length + voice.length + math.max<int>(delayL, delayR);
+  // Khoảng đệm mượt mà (transition buffer 12ms) giữa Sonar ping và giọng đọc
+  final transitionSamples = (sr * 0.012).round();
+  final voiceOffset = ping.length + transitionSamples;
+  final int totalFrames = voiceOffset + voiceCopy.length + math.max<int>(delayL, delayR);
   final left = Float32List(totalFrames);
   final right = Float32List(totalFrames);
 
@@ -232,11 +248,26 @@ Float32List synthesizeSonarPing(
     right[i + delayR] = s * pingR;
   }
 
-  final voiceOffset = ping.length;
-  for (var i = 0; i < voice.length; i++) {
-    final s = voice[i];
+  for (var i = 0; i < voiceCopy.length; i++) {
+    final s = voiceCopy[i];
     left[voiceOffset + i + delayL] = s * voiceL;
     right[voiceOffset + i + delayR] = s * voiceR;
+  }
+
+  // Chuẩn hóa âm lượng stereo chống clipping mà vẫn bảo toàn 100% tỷ số ILD định vị 3D
+  var peak = 0.0;
+  for (var i = 0; i < totalFrames; i++) {
+    final l = left[i].abs();
+    if (l > peak) peak = l;
+    final r = right[i].abs();
+    if (r > peak) peak = r;
+  }
+  if (peak > 0.90) {
+    final scale = 0.90 / peak;
+    for (var i = 0; i < totalFrames; i++) {
+      left[i] *= scale;
+      right[i] *= scale;
+    }
   }
 
   final stereoWav = encodeWav16Stereo(left, right, sr);
@@ -315,7 +346,8 @@ Float32List decodePcm16Le(Uint8List blob, int offset, int length) {
 /// cao độ giọng nói và triệt tiêu hoàn toàn hiện tượng lệch pha gây rè ("rè rè").
 Float32List stretchAudio(Float32List input, int sampleRate, double speed) {
   final rate = speed.clamp(0.45, 1.60);
-  if ((rate - 1.0).abs() < 0.035 || input.length < 512) {
+  // Nếu tốc độ gần 1.0 (sai số < 0.05), trả về nguyên bản 100% để giữ chất lượng thu âm phòng thu 24 kHz
+  if ((rate - 1.0).abs() < 0.05 || input.length < 512) {
     return input;
   }
 
@@ -348,16 +380,17 @@ Float32List stretchAudio(Float32List input, int sampleRate, double speed) {
       final maxCand = math.min(input.length - winLen, inPos + searchRadius);
       final overlapCheck = math.min(hopOut, 240);
       var refEnergy = 0.0;
-      for (var k = 0; k < overlapCheck; k += 2) {
+      for (var k = 0; k < overlapCheck; k++) {
         final r = input[naturalNext + k];
         refEnergy += r * r;
       }
       if (refEnergy > 1e-7) {
         var bestNcc = -2.0;
-        for (var cand = minCand; cand <= maxCand; cand += 2) {
+        // Quét liên tục từng mẫu (step 1) để đảm bảo độ chính xác pha tuyệt đối, tránh rè âm ở tần số cao
+        for (var cand = minCand; cand <= maxCand; cand++) {
           var dot = 0.0;
           var candEnergy = 0.0;
-          for (var k = 0; k < overlapCheck; k += 2) {
+          for (var k = 0; k < overlapCheck; k++) {
             final r = input[naturalNext + k];
             final c = input[cand + k];
             dot += r * c;
@@ -384,12 +417,21 @@ Float32List stretchAudio(Float32List input, int sampleRate, double speed) {
     outPos += hopOut;
   }
 
+  // Chuẩn hóa chồng lấp Hann OLA mượt mà:
+  // Ở thân câu (hopOut <= i < outPos), norm[i] ~ 1.0, chia cho norm[i] để giữ nguyên biên độ phẳng.
+  // Ở hai đầu mép (i < hopOut và i >= outPos), norm[i] dốc dần về 0 theo cửa sổ Hann.
+  // Dùng max(1.0, norm[i]) ở mép để duy trì đường dốc cosine êm ái về 0, tuyệt đối không
+  // chia cho số cực nhỏ gây nổ click/bụp ở mẫu đầu và mẫu cuối.
   for (var i = 0; i < outLen; i++) {
     final w = norm[i];
-    if (w > 1e-4) {
-      final v = out[i] / w;
-      out[i] = v < -1.0 ? -1.0 : (v > 1.0 ? 1.0 : v);
+    final double divisor;
+    if (i < hopOut || i >= outPos) {
+      divisor = math.max(1.0, w);
+    } else {
+      divisor = w > 1e-4 ? w : 1.0;
     }
+    final v = out[i] / divisor;
+    out[i] = v < -1.0 ? -1.0 : (v > 1.0 ? 1.0 : v);
   }
   return out;
 }

@@ -164,6 +164,9 @@ class _AppShellState extends State<_AppShell> {
             onAccepted: () => setState(() => _consented = true),
           );
         }
+        if (controller.store.autoStart && controller.phase == GuardPhase.booting) {
+          return const _SplashScreen(text: 'Đang chuẩn bị trợ lý thị giác AI...');
+        }
         return HomeScreen(controller: controller);
       },
     );

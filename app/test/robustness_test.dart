@@ -15,9 +15,29 @@ library;
 
 import 'dart:typed_data';
 
+import 'package:camera/camera.dart';
+// ignore: depend_on_referenced_packages
+import 'package:camera_platform_interface/camera_platform_interface.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:vocal_vision/vision/frame_source.dart';
 import 'package:vocal_vision/vision/postprocess.dart';
 import 'package:vocal_vision/vision/preprocess.dart';
+
+CameraImage fakeImage({
+  required int width,
+  required int height,
+  required List<CameraImagePlane> planes,
+  ImageFormatGroup group = ImageFormatGroup.yuv420,
+}) {
+  return CameraImage.fromPlatformInterface(
+    CameraImageData(
+      format: CameraImageFormat(group, raw: 35),
+      planes: planes,
+      width: width,
+      height: height,
+    ),
+  );
+}
 
 RawFrame rgba({required int w, required int h, required int bytes, int? fill}) {
   // Viết tay `cond ? Uint8List(n) : Uint8List(n)..fillRange(...)` KHÔNG như hiểu:
@@ -118,6 +138,99 @@ void main() {
         decodeYolo(Float32List(84 * 100), lb: lb, imgW: 640, imgH: 480, conf: 0.25, anchors: 100),
         isEmpty,
       );
+    });
+  });
+
+  group('nv21Frame và CameraFrameSource an toàn tuyệt đối', () {
+    test('nv21Frame với 1 plane NV21', () {
+      const w = 64, h = 48;
+      final bytes = Uint8List(w * h * 3 ~/ 2)..fillRange(0, w * h * 3 ~/ 2, 100);
+      final img = fakeImage(
+        width: w,
+        height: h,
+        planes: [
+          CameraImagePlane(bytes: bytes, bytesPerRow: w, bytesPerPixel: 1),
+        ],
+      );
+      final frame = nv21Frame(img);
+      expect(frame, isNotNull);
+      expect(frame!.format, FrameFormat.nv21);
+      expect(frame.width, w);
+      expect(frame.height, h);
+      expect(frame.pixels.length, w * h * 3 ~/ 2);
+    });
+
+    test('nv21Frame với 2 plane semi-planar (NV12 / NV21)', () {
+      const w = 64, h = 48;
+      final yBytes = Uint8List(w * h)..fillRange(0, w * h, 120);
+      final uvBytes = Uint8List(w * (h ~/ 2))..fillRange(0, w * (h ~/ 2), 140);
+      final img = fakeImage(
+        width: w,
+        height: h,
+        planes: [
+          CameraImagePlane(bytes: yBytes, bytesPerRow: w, bytesPerPixel: 1),
+          CameraImagePlane(bytes: uvBytes, bytesPerRow: w, bytesPerPixel: 2),
+        ],
+      );
+      final frame = nv21Frame(img);
+      expect(frame, isNotNull);
+      expect(frame!.format, FrameFormat.nv21);
+      expect(frame.pixels.length, w * h * 3 ~/ 2);
+    });
+
+    test('nv21Frame với 3 plane YUV420 chuẩn (pixelStride 1 & 2)', () {
+      const w = 64, h = 48;
+      final yBytes = Uint8List(w * h)..fillRange(0, w * h, 80);
+      final uBytes = Uint8List((w ~/ 2) * (h ~/ 2) * 2)..fillRange(0, (w ~/ 2) * (h ~/ 2) * 2, 110);
+      final vBytes = Uint8List((w ~/ 2) * (h ~/ 2) * 2)..fillRange(0, (w ~/ 2) * (h ~/ 2) * 2, 130);
+      final img = fakeImage(
+        width: w,
+        height: h,
+        planes: [
+          CameraImagePlane(bytes: yBytes, bytesPerRow: w, bytesPerPixel: 1),
+          CameraImagePlane(bytes: uBytes, bytesPerRow: w, bytesPerPixel: 2),
+          CameraImagePlane(bytes: vBytes, bytesPerRow: w, bytesPerPixel: 2),
+        ],
+      );
+      final frame = nv21Frame(img);
+      expect(frame, isNotNull);
+      expect(frame!.format, FrameFormat.nv21);
+      expect(frame.pixels.length, w * h * 3 ~/ 2);
+    });
+
+    test('nv21Frame với buffer bị cắt ngắn không bao giờ throw RangeError', () {
+      const w = 64, h = 48;
+      // Đệm bị cắt ngắn hơn so với width*height
+      final yBytes = Uint8List(w * h - 50);
+      final uBytes = Uint8List(10);
+      final vBytes = Uint8List(5);
+      final img = fakeImage(
+        width: w,
+        height: h,
+        planes: [
+          CameraImagePlane(bytes: yBytes, bytesPerRow: w, bytesPerPixel: 1),
+          CameraImagePlane(bytes: uBytes, bytesPerRow: w, bytesPerPixel: 2),
+          CameraImagePlane(bytes: vBytes, bytesPerRow: w, bytesPerPixel: 2),
+        ],
+      );
+      final frame = nv21Frame(img);
+      expect(frame, isNotNull);
+      expect(frame!.pixels.length, w * h * 3 ~/ 2);
+    });
+
+    test('nv21Frame với 0 plane hoặc kích thước 0x0 an toàn trả null', () {
+      final img0 = fakeImage(width: 0, height: 0, planes: []);
+      expect(nv21Frame(img0), isNull);
+
+      final imgNoPlanes = fakeImage(width: 64, height: 48, planes: []);
+      expect(nv21Frame(imgNoPlanes), isNull);
+    });
+
+    test('CameraFrameSource khởi tạo an toàn với targetFps mặc định null', () {
+      final source = CameraFrameSource();
+      expect(source.targetFps, isNull);
+      expect(source.isLive, isTrue);
+      expect(source.label, 'camera');
     });
   });
 }

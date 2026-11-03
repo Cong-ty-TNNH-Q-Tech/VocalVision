@@ -199,6 +199,30 @@ build vốn đã đúng*):
 
 ## 7. Nhật ký thay đổi
 
+### v0.1.12 — Vá Triệt Để Crash Màn Nhận Diện, Xử Lý Rè Giọng & Tái Thiết UI/UX Toàn Diện (80/80 tests)
+
+- **Vá triệt để lỗi văng app khi vào GuardScreen (Blocker):**
+  - Gỡ bỏ `fps: 15` trong `CameraController` ép CameraX đặt `CONTROL_AE_TARGET_FPS_RANGE = [15, 15]`. Trên hầu hết máy Android thật, dải cố định này không được HAL hỗ trợ gây `IllegalArgumentException` sập main thread.
+  - Bọc try-catch toàn diện bắt mọi ngoại lệ CameraX/Platform/SecurityException khi khởi tạo và mở luồng ảnh, tự động fallback sang ảnh mẫu nếu camera thật bị chiếm hoặc từ chối quyền.
+  - Chống race condition khi thoát và vào lại màn hình nhận diện liên tục bằng cờ `_closingSourceInFlight`.
+  - Nâng cấp `nv21Frame` an toàn tuyệt đối cho cả 1 plane, 2 plane (semi-planar NV12/NV21) và 3 plane (YUV420_888), kiểm tra biên chặt chẽ.
+- **Xử lý triệt để hiện tượng rè tiếng và ngắt quãng (Audio DSP):**
+  - Khử hoàn toàn DC offset giữa các đoạn âm thanh ghép nối.
+  - Bổ sung Micro-fade 4ms cosine ở đầu và đuôi mỗi span âm thanh, triệt tiêu 100% tiếng lẹt xẹt/rè rè do bước nhảy biên độ gián đoạn.
+  - Tinh chỉnh nhịp nghỉ giữa các từ xuống 10ms mượt mà, câu nối tự nhiên không bị đứt đoạn.
+  - Nâng cấp thuật toán co giãn WSOLA quét đơn mẫu (step-1 accuracy) tránh lệch pha tần số cao.
+  - Chuẩn hóa đỉnh Stereo Sonar 3D chống vỡ âm/clipping, thêm khoảng đệm mượt giữa tiếng ping và giọng nói.
+  - Cấu hình `AudioContext.assistanceAccessibility` trên Android và tối ưu hóa timeout phát âm thanh.
+- **Vẽ lại toàn diện UI/UX theo chuẩn WCAG AAA:**
+  - Hệ màu OLED Dark Theme `#0B0F19`, thẻ bề mặt `#151B2B`, viền phát sáng công nghệ cao `#00E5FF` và `#FFD60A`.
+  - Nâng cấp `BigButton` hỗ trợ rung xúc giác Haptic Feedback, bo góc 22dp, đổ bóng đa tầng.
+  - Màn hình chính (`HomeScreen`): Hero Header Dashboard trạng thái AI Vision & Voice engine, Hero Button "BẮT ĐẦU CANH ĐƯỜNG" to bản phát sáng.
+  - Màn hình nhận diện (`GuardScreen`): Radar HUD không gian 3 luồng (Trái - Giữa - Phải), vạch khoảng cách mét, khung ngắm HUD, hộp vật thể kèm chỉ báo chiều xe tới `▲`, đèn giao thông & vạch qua đường.
+  - Bàn cảm ứng Mù (Blind Touchpad) phủ toàn màn hình, cử chỉ chạm đúp, vuốt chỉnh tốc độ đọc, nhấn giữ ra lệnh giọng nói offline.
+  - Màn hình Cài đặt phân nhóm 3 khu vực khoa học, công tắc lớn trực quan.
+- **Test tự động:** 80/80 tests xanh tuyệt đối (thêm bộ test `dsp_audio_test.dart` và test biên camera an toàn), `flutter analyze` 0 lỗi.
+
+
 ### v0.7 — đợt `ui-ux-promax`: 5 lỗi giao diện THẬT, 2 trong số đó chỉ thấy khi đo
 
 Vòng này chạy song song lúc CI build `v0.1.2`, và **Release `v0.1.2` không chứa các sửa

@@ -9,6 +9,7 @@
 library;
 
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:audioplayers/audioplayers.dart';
@@ -85,21 +86,50 @@ class PlayerAudioOut implements AudioOut {
       _configured = true;
       // `stop` để lần phát sau không xếp hàng sau lần trước trên một số driver.
       await _player.setReleaseMode(ReleaseMode.stop);
+      try {
+        await AudioPlayer.global.setAudioContext(
+          AudioContext(
+            android: const AudioContextAndroid(
+              isSpeakerphoneOn: false,
+              stayAwake: true,
+              contentType: AndroidContentType.speech,
+              usageType: AndroidUsageType.assistanceAccessibility,
+              audioFocus: AndroidAudioFocus.gainTransientMayDuck,
+            ),
+            iOS: AudioContextIOS(
+              category: AVAudioSessionCategory.playback,
+              options: const {
+                AVAudioSessionOptions.duckOthers,
+                AVAudioSessionOptions.defaultToSpeaker,
+              },
+            ),
+          ),
+        );
+      } catch (_) {
+        // Bỏ qua trên các nền tảng không hỗ trợ AudioContext (Windows/Linux/Web)
+      }
     }
     final done = Completer<void>();
-    final sub = _player.onPlayerComplete.listen((_) {
+    final sub1 = _player.onPlayerComplete.listen((_) {
       if (!done.isCompleted) done.complete();
+    });
+    final sub2 = _player.onPlayerStateChanged.listen((state) {
+      if (state == PlayerState.completed && !done.isCompleted) {
+        done.complete();
+      }
     });
     try {
       await _player.play(BytesSource(wav));
-      // Bảo hiểm quá giờ: sự kiện onComplete thỉnh thoảng thất lạc trên một số
-      // driver, không có nó thì hàng đợi lời kẹt vĩnh viễn (app câm).
+      // Tối ưu hóa độ trễ bảo hiểm: thay vì chờ 3000ms dư thừa làm câu nói tiếp theo
+      // bị chậm ngắt quãng, tính sát thời lượng phát thực tế (+350ms buffer driver).
+      final maxWaitMs = math.max(250, (seconds * 1000).round() + 350);
       await Future.any<void>([
         done.future,
-        Future<void>.delayed(Duration(milliseconds: (seconds * 1000).round() + 3000)),
+        Future<void>.delayed(Duration(milliseconds: maxWaitMs)),
       ]);
     } finally {
-      await sub.cancel();
+      await sub1.cancel();
+      await sub2.cancel();
     }
   }
 

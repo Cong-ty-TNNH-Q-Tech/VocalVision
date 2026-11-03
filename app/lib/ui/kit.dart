@@ -2,8 +2,9 @@
 ///
 /// Ba quy tắc dẫn tới mọi quyết định dưới đây:
 ///  1. Chạm phải dễ: nút cao >= 88-96 dp, cách nhau rõ, không có vùng chết gần mép.
-///  2. Nhìn phải thấy: nền tối sâu, chữ vàng/trắng tương phản cao (WCAG AAA), cỡ chữ
-///     gốc đã lớn (không bắt người dùng tìm hệ số phóng đại), phân cấp thị giác rõ.
+///  2. Nhìn phải thấy: nền tối sâu OLED (#0B0F19), thẻ bề mặt (#151B2B), viền tinh tế (#222D42),
+///     chữ vàng/trắng tương phản cao (WCAG AAA), cỡ chữ gốc đã lớn (không bắt người dùng tìm
+///     hệ số phóng đại), phân cấp thị giác rõ.
 ///  3. Nghe phải đủ: mọi nút có `Semantics` tự mô tả (TalkBack đọc được), và mọi
 ///     thao tác quan trọng đều được xác nhận bằng lời chứ không bằng hình.
 library;
@@ -11,24 +12,29 @@ library;
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../engine/risk.dart';
 
-/// Bảng màu tương phản cao. Tên class là `Tone` chứ không phải `Ink`: Flutter
-/// đã có `Ink` trong material, trùng tên thì mọi tham chiếu đều ambiguous.
+/// Bảng màu tương phản cao WCAG AAA.
 class Tone {
   Tone._();
 
-  static const bg = Color(0xFF07090E);
-  static const fg = Color(0xFFFFFFFF);
-  static const accent = Color(0xFFFFD60A); // vàng kim tương phản cao - hành động chính
-  static const dim = Color(0xFFC4C9D4);
-  static const critical = Color(0xFFFF453A);
-  static const warning = Color(0xFFFF9F0A);
-  static const info = Color(0xFF32D74B);
-  static const surface = Color(0xFF141821);
-  static const surfaceRaised = Color(0xFF1C2230);
-  static const border = Color(0xFF2B3346);
+  static const bg = Color(0xFF0B0F19); // Nền tối sâu OLED
+  static const surface = Color(0xFF151B2B); // Thẻ bề mặt cao cấp
+  static const surfaceRaised = Color(0xFF1E2638); // Thẻ nổi / nâng
+  static const border = Color(0xFF222D42); // Viền tinh tế
+  static const borderLight = Color(0xFF334155); // Viền sáng phụ
+
+  static const fg = Color(0xFFFFFFFF); // Trắng thuần tương phản cực đại
+  static const dim = Color(0xFFC4C9D4); // Chữ phụ xám sáng dễ đọc
+
+  // Điểm nhấn rực rỡ và dễ thấy (WCAG AAA)
+  static const accent = Color(0xFFFFD60A); // Vàng kim Electric Gold - hành động chính
+  static const cyan = Color(0xFF00E5FF); // Electric Cyan hiện đại
+  static const info = Color(0xFF32D74B); // Emerald Green
+  static const warning = Color(0xFFFF9F0A); // Amber Warning
+  static const critical = Color(0xFFFF453A); // Crimson Critical
 
   /// Tỷ số tương phản WCAG 2.1 giữa hai màu (công thức của W3C).
   ///
@@ -86,7 +92,7 @@ ThemeData buildTheme() {
     colorScheme: const ColorScheme.dark(
       primary: Tone.accent,
       onPrimary: Colors.black,
-      secondary: Tone.accent,
+      secondary: Tone.cyan,
       surface: Tone.surface,
       onSurface: Tone.fg,
       error: Tone.critical,
@@ -125,7 +131,7 @@ ThemeData buildTheme() {
   );
 }
 
-/// Nút chạm lớn, có nhãn đọc được. `hint` là dòng nhỏ dưới nhãn chính.
+/// Nút chạm lớn công thái học, hỗ trợ rung phản hồi Haptic Feedback, nhãn rõ ràng.
 class BigButton extends StatelessWidget {
   const BigButton({
     super.key,
@@ -136,6 +142,7 @@ class BigButton extends StatelessWidget {
     this.color = Tone.accent,
     this.filled = true,
     this.enabled = true,
+    this.isGlowing = false,
   });
 
   final String label;
@@ -145,6 +152,7 @@ class BigButton extends StatelessWidget {
   final Color color;
   final bool filled;
   final bool enabled;
+  final bool isGlowing;
 
   @override
   Widget build(BuildContext context) {
@@ -154,7 +162,9 @@ class BigButton extends StatelessWidget {
     // màu chữ trùng màu nền.
     final onSurfaceBg = !filled && color == Tone.surface;
     final fg = filled ? Colors.black : (onSurfaceBg ? Tone.fg : color);
-    final edge = filled ? color : (onSurfaceBg ? Tone.border : color.withValues(alpha: 0.75));
+    final edge = filled
+        ? (isGlowing ? color : color.withValues(alpha: 0.9))
+        : (onSurfaceBg ? Tone.border : color.withValues(alpha: 0.75));
 
     final scale = MediaQuery.textScalerOf(context).scale(100) / 100;
     final screenH = MediaQuery.sizeOf(context).height;
@@ -168,14 +178,19 @@ class BigButton extends StatelessWidget {
       enabled: enabled,
       label: hint == null ? label : '$label. $hint',
       child: Material(
-        color: filled ? color : Tone.surface,
-        borderRadius: BorderRadius.circular(20),
+        color: filled ? (enabled ? color : color.withValues(alpha: 0.55)) : Tone.surface,
+        borderRadius: BorderRadius.circular(22),
         child: InkWell(
-          onTap: enabled ? onTap : null,
-          borderRadius: BorderRadius.circular(20),
+          onTap: enabled && onTap != null
+              ? () {
+                  HapticFeedback.lightImpact();
+                  onTap!();
+                }
+              : null,
+          borderRadius: BorderRadius.circular(22),
           child: Container(
             constraints: BoxConstraints(
-              minHeight: compact ? 82 : 94,
+              minHeight: compact ? 82 : (isGlowing ? 98 : 94),
               minWidth: double.infinity,
             ),
             padding: EdgeInsets.symmetric(
@@ -183,14 +198,18 @@ class BigButton extends StatelessWidget {
               vertical: compact ? 12 : 15,
             ),
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: edge, width: filled ? 2.5 : 2.0),
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(
+                color: edge,
+                width: filled ? (isGlowing ? 3.0 : 2.5) : 2.0,
+              ),
               boxShadow: filled && enabled
                   ? [
                       BoxShadow(
-                        color: color.withValues(alpha: 0.22),
-                        blurRadius: 16,
+                        color: color.withValues(alpha: isGlowing ? 0.35 : 0.22),
+                        blurRadius: isGlowing ? 22 : 16,
                         offset: const Offset(0, 6),
+                        spreadRadius: isGlowing ? 1.5 : 0,
                       ),
                     ]
                   : null,
@@ -201,15 +220,21 @@ class BigButton extends StatelessWidget {
                 if (icon != null) ...[
                   if (showBadgeBox)
                     Container(
-                      width: 48,
-                      height: 48,
+                      width: 50,
+                      height: 50,
                       decoration: BoxDecoration(
                         color: filled
-                            ? Colors.black.withValues(alpha: 0.14)
+                            ? Colors.black.withValues(alpha: 0.16)
                             : (onSurfaceBg
-                                  ? Tone.surfaceRaised
-                                  : color.withValues(alpha: 0.15)),
-                        borderRadius: BorderRadius.circular(14),
+                                ? Tone.surfaceRaised
+                                : color.withValues(alpha: 0.16)),
+                        borderRadius: BorderRadius.circular(15),
+                        border: Border.all(
+                          color: filled
+                              ? Colors.black.withValues(alpha: 0.22)
+                              : color.withValues(alpha: 0.35),
+                          width: 1.2,
+                        ),
                       ),
                       child: Icon(
                         icon,
@@ -302,6 +327,12 @@ class SectionTitle extends StatelessWidget {
             decoration: BoxDecoration(
               color: Tone.accent,
               borderRadius: BorderRadius.circular(4),
+              boxShadow: [
+                BoxShadow(
+                  color: Tone.accent.withValues(alpha: 0.45),
+                  blurRadius: 8,
+                ),
+              ],
             ),
           ),
           const SizedBox(width: 10),
@@ -358,25 +389,36 @@ class ChoiceRow extends StatelessWidget {
     child: Semantics(
       button: true,
       selected: selected,
-      // trình đọc màn hình phải nói được "đã chọn", không chỉ đọc nhãn
       label: hint == null
           ? '$label${selected ? ', đã chọn' : ''}'
           : '$label. $hint${selected ? ', đã chọn' : ''}',
       child: Material(
         color: selected ? Tone.accent.withValues(alpha: 0.14) : Tone.surface,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(20),
         child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(18),
+          onTap: () {
+            HapticFeedback.selectionClick();
+            onTap();
+          },
+          borderRadius: BorderRadius.circular(20),
           child: Container(
             constraints: const BoxConstraints(minHeight: 74),
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(18),
+              borderRadius: BorderRadius.circular(20),
               border: Border.all(
                 color: selected ? Tone.accent : Tone.border,
                 width: selected ? 2.5 : 1.5,
               ),
+              boxShadow: selected
+                  ? [
+                      BoxShadow(
+                        color: Tone.accent.withValues(alpha: 0.08),
+                        blurRadius: 10,
+                        offset: const Offset(0, 3),
+                      ),
+                    ]
+                  : null,
             ),
             child: Row(
               children: [
@@ -430,7 +472,7 @@ class ChoiceRow extends StatelessWidget {
   );
 }
 
-/// Công tắc lớn kèm nhãn, dùng cho bật/tắt tiếng và bật/tắt lớp vật thể.
+/// Công tắc lớn kèm nhãn trạng thái rõ ràng, dùng cho bật/tắt tiếng và bật/tắt các tính năng.
 class BigSwitchRow extends StatelessWidget {
   const BigSwitchRow({
     super.key,
@@ -446,91 +488,126 @@ class BigSwitchRow extends StatelessWidget {
   final ValueChanged<bool> onChanged;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 8),
-    child: Semantics(
-      button: true,
-      checked: value,
-      label: hint == null ? label : '$label. $hint',
-      child: Material(
-        color: value ? Tone.surfaceRaised : Tone.surface,
-        borderRadius: BorderRadius.circular(18),
-        child: InkWell(
-          onTap: () => onChanged(!value),
-          borderRadius: BorderRadius.circular(18),
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 74),
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(
-                color: value ? Tone.accent.withValues(alpha: 0.6) : Tone.border,
-                width: 1.5,
-              ),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        label,
-                        style: const TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w700,
-                          color: Tone.fg,
-                        ),
-                      ),
-                      if (hint != null) ...[
-                        const SizedBox(height: 3),
-                        Text(
-                          hint!,
-                          style: const TextStyle(fontSize: 15, color: Tone.dim),
-                        ),
-                      ],
-                    ],
-                  ),
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Semantics(
+        button: true,
+        checked: value,
+        label: hint == null ? label : '$label. $hint',
+        child: Material(
+          color: value ? Tone.surfaceRaised : Tone.surface,
+          borderRadius: BorderRadius.circular(20),
+          child: InkWell(
+            onTap: () {
+              HapticFeedback.selectionClick();
+              onChanged(!value);
+            },
+            borderRadius: BorderRadius.circular(20),
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 76),
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(
+                  color: value ? Tone.accent.withValues(alpha: 0.75) : Tone.border,
+                  width: value ? 2.0 : 1.5,
                 ),
-                const SizedBox(width: 10),
-                // `Switch` bên trong một hàng đã là `Semantics(button, checked)` sẽ
-                // sinh THÊM một node toggle nữa: TalkBack đọc hai mục cho cùng một
-                // lựa chọn. Tắt chạm và tắt ngữ nghĩa cho Switch.
-                ExcludeSemantics(
-                  child: IgnorePointer(
-                    child: Switch(
-                      value: value,
-                      onChanged: null,
-                      activeThumbColor: Tone.accent,
-                      activeTrackColor: Tone.accent.withValues(alpha: 0.35),
+                boxShadow: value
+                    ? [
+                        BoxShadow(
+                          color: Tone.accent.withValues(alpha: 0.10),
+                          blurRadius: 12,
+                          offset: const Offset(0, 3),
+                        ),
+                      ]
+                    : null,
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          label,
+                          style: const TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w700,
+                            color: Tone.fg,
+                          ),
+                        ),
+                        if (hint != null) ...[
+                          const SizedBox(height: 3),
+                          Text(
+                            hint!,
+                            style: const TextStyle(fontSize: 15, color: Tone.dim),
+                          ),
+                        ],
+                      ],
                     ),
                   ),
-                ),
-              ],
+                  const SizedBox(width: 8),
+                  // Huy hiệu trạng thái chữ nổi bật BẬT / TẮT
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: value ? Tone.accent.withValues(alpha: 0.20) : Tone.surfaceRaised,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: value ? Tone.accent.withValues(alpha: 0.6) : Tone.border,
+                        width: 1,
+                      ),
+                    ),
+                    child: Text(
+                      value ? 'BẬT' : 'TẮT',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: value ? Tone.accent : Tone.dim,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  // ExcludeSemantics để TalkBack chỉ đọc 1 node cho cả hàng
+                  ExcludeSemantics(
+                    child: IgnorePointer(
+                      child: Switch(
+                        value: value,
+                        onChanged: null,
+                        activeThumbColor: Tone.accent,
+                        activeTrackColor: Tone.accent.withValues(alpha: 0.35),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
-/// Dòng trạng thái ngắn (model, giọng nói, fps...).
+/// Dòng trạng thái hiện đại kèm chấm phát sáng (pulsing/glow indicator).
 class StatusChip extends StatelessWidget {
   const StatusChip({
     super.key,
     required this.text,
     this.color = Tone.dim,
     this.icon,
+    this.showDot = true,
   });
+
   final String text;
   final Color color;
   final IconData? icon;
+  final bool showDot;
 
   @override
   Widget build(BuildContext context) {
-    // MỘT dòng, cắt bằng dấu ba chấm — ở MỌI cỡ chữ.
     return Container(
       margin: const EdgeInsets.only(right: 8, bottom: 8),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
@@ -538,12 +615,36 @@ class StatusChip extends StatelessWidget {
         color: Tone.surface,
         borderRadius: BorderRadius.circular(30),
         border: Border.all(color: color.withValues(alpha: 0.75), width: 1.8),
+        boxShadow: [
+          BoxShadow(
+            color: color.withValues(alpha: 0.14),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (icon != null) ...[
             Icon(icon, size: 17, color: color),
+            const SizedBox(width: 7),
+          ] else if (showDot) ...[
+            Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: color,
+                boxShadow: [
+                  BoxShadow(
+                    color: color.withValues(alpha: 0.8),
+                    blurRadius: 6,
+                    spreadRadius: 1,
+                  ),
+                ],
+              ),
+            ),
             const SizedBox(width: 7),
           ],
           Flexible(
@@ -559,6 +660,155 @@ class StatusChip extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Badge trạng thái hiện đại với chấm phát sáng và viền màu theo mức rủi ro.
+class StatusBadge extends StatelessWidget {
+  const StatusBadge({
+    super.key,
+    required this.label,
+    this.color = Tone.info,
+    this.icon,
+  });
+
+  final String label;
+  final Color color;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: color.withValues(alpha: 0.5), width: 1.2),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 7,
+            height: 7,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: color,
+              boxShadow: [
+                BoxShadow(
+                  color: color.withValues(alpha: 0.9),
+                  blurRadius: 5,
+                  spreadRadius: 1,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 6),
+          if (icon != null) ...[
+            Icon(icon, size: 14, color: color),
+            const SizedBox(width: 4),
+          ],
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w800,
+              color: color,
+              letterSpacing: 0.3,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Thanh TopBar chuẩn công thái học có nút quay lại lớn và nhãn rõ ràng.
+class TopBar extends StatelessWidget implements PreferredSizeWidget {
+  const TopBar({
+    super.key,
+    required this.title,
+    this.subtitle,
+    this.onBack,
+    this.actions,
+  });
+
+  final String title;
+  final String? subtitle;
+  final VoidCallback? onBack;
+  final List<Widget>? actions;
+
+  @override
+  Size get preferredSize => Size.fromHeight(subtitle != null ? 72 : 58);
+
+  @override
+  Widget build(BuildContext context) {
+    final canPop = Navigator.of(context).canPop();
+    return SafeArea(
+      bottom: false,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        decoration: const BoxDecoration(
+          color: Tone.bg,
+          border: Border(bottom: BorderSide(color: Tone.border, width: 1.2)),
+        ),
+        child: Row(
+          children: [
+            if (canPop || onBack != null)
+              Semantics(
+                button: true,
+                label: 'Quay lại',
+                child: IconButton(
+                  icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Tone.fg, size: 22),
+                  onPressed: () {
+                    HapticFeedback.lightImpact();
+                    if (onBack != null) {
+                      onBack!();
+                    } else {
+                      Navigator.of(context).maybePop();
+                    }
+                  },
+                ),
+              )
+            else
+              const SizedBox(width: 6),
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w800,
+                      color: Tone.fg,
+                      letterSpacing: -0.3,
+                    ),
+                  ),
+                  if (subtitle != null) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: Tone.dim,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            if (actions != null) ...actions!,
+          ],
+        ),
       ),
     );
   }

@@ -248,6 +248,7 @@ class _ConsentScreenState extends State<ConsentScreen> {
                   label: 'Tôi hiểu, cho tôi dùng',
                   hint: 'Hoặc chạm đúp 2 lần bất kỳ đâu trên màn hình',
                   icon: Icons.check_circle_rounded,
+                  isGlowing: true,
                   onTap: _accept,
                 ),
               ],
@@ -447,11 +448,61 @@ class _HomeScreenState extends State<HomeScreen> {
                 ],
               ),
             ),
-            const SizedBox(height: 18),
+            // Card chỉ dẫn thao tác nhanh bằng phím cứng
+            Container(
+              margin: const EdgeInsets.only(top: 14),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              decoration: BoxDecoration(
+                color: Tone.surface,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: Tone.border, width: 1.5),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: Tone.cyan.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(Icons.touch_app_rounded, color: Tone.cyan, size: 22),
+                  ),
+                  const SizedBox(width: 12),
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'CHỈ DẪN THAO TÁC NHANH',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                            color: Tone.cyan,
+                            letterSpacing: 0.5,
+                          ),
+                        ),
+                        SizedBox(height: 2),
+                        Text(
+                          'Chạm đúp Tăng âm lượng để Quét • Chạm đúp Giảm âm lượng để Ra lệnh giọng nói.',
+                          style: TextStyle(
+                            fontSize: 14,
+                            color: Tone.dim,
+                            fontWeight: FontWeight.w600,
+                            height: 1.3,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
             BigButton(
               label: 'Bắt đầu canh đường',
               hint: 'Camera quét phía trước và đọc cảnh báo',
               icon: Icons.play_arrow_rounded,
+              isGlowing: true,
               enabled: controller.phase != GuardPhase.booting,
               onTap: _openGuard,
             ),

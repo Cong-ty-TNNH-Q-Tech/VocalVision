@@ -18,6 +18,7 @@ import 'package:flutter/services.dart';
 
 import '../app/guard_controller.dart';
 import '../engine/alert_engine.dart';
+import '../engine/geometry.dart';
 import '../engine/risk.dart';
 import 'copy.dart';
 import 'kit.dart';
@@ -54,6 +55,7 @@ class _GuardScreenState extends State<GuardScreen> {
   }
 
   Future<void> _stop() async {
+    HapticFeedback.heavyImpact();
     await widget.controller.stopGuard();
     if (mounted) Navigator.of(context).pop();
   }
@@ -89,10 +91,12 @@ class _GuardScreenState extends State<GuardScreen> {
     if (_dragDy <= -36.0 || vy <= -180.0) {
       // Vuốt lên -> Tăng tốc độ đọc (+0.15x) kèm đọc thử ngay
       _dragDy = 0.0;
+      HapticFeedback.selectionClick();
       unawaited(c.stepSpeechSpeed(0.15));
     } else if (_dragDy >= 36.0 || vy >= 180.0) {
       // Vuốt xuống -> Giảm tốc độ đọc (-0.15x) kèm đọc thử ngay
       _dragDy = 0.0;
+      HapticFeedback.selectionClick();
       unawaited(c.stepSpeechSpeed(-0.15));
     }
   }
@@ -118,7 +122,10 @@ class _GuardScreenState extends State<GuardScreen> {
                     behavior: HitTestBehavior.opaque,
                     excludeFromSemantics: true,
                     onTap: _handleBlindTap,
-                    onLongPress: c.toggleVoiceCommand,
+                    onLongPress: () {
+                      HapticFeedback.heavyImpact();
+                      c.toggleVoiceCommand();
+                    },
                     onVerticalDragStart: _onVerticalDragStart,
                     onVerticalDragUpdate: _onVerticalDragUpdate,
                     onVerticalDragEnd: _onVerticalDragEnd,
@@ -131,7 +138,10 @@ class _GuardScreenState extends State<GuardScreen> {
                     behavior: HitTestBehavior.opaque,
                     excludeFromSemantics: true,
                     onTap: _handleBlindTap,
-                    onLongPress: c.toggleVoiceCommand,
+                    onLongPress: () {
+                      HapticFeedback.heavyImpact();
+                      c.toggleVoiceCommand();
+                    },
                     onVerticalDragStart: _onVerticalDragStart,
                     onVerticalDragUpdate: _onVerticalDragUpdate,
                     onVerticalDragEnd: _onVerticalDragEnd,
@@ -220,6 +230,21 @@ class _GuardScreenState extends State<GuardScreen> {
               ? Tone.accent
               : (topTier.rank >= 2 ? Tone.forTier(topTier) : Tone.border));
 
+    // Phát hiện trạng thái cảnh phố (Street Scene) từ cảnh báo gần đây
+    final recentLogs = c.log.take(4).toList();
+    bool hasRedLight = false;
+    bool hasYellowLight = false;
+    bool hasGreenLight = false;
+    bool hasCrosswalk = false;
+
+    for (final l in recentLogs) {
+      final t = l.text.toLowerCase();
+      if (t.contains('đèn đỏ') || t.contains('red light')) hasRedLight = true;
+      if (t.contains('đèn vàng') || t.contains('yellow light')) hasYellowLight = true;
+      if (t.contains('đèn xanh') || t.contains('green light')) hasGreenLight = true;
+      if (t.contains('vạch qua đường') || t.contains('crosswalk')) hasCrosswalk = true;
+    }
+
     return Semantics(
       button: true,
       label:
@@ -229,47 +254,133 @@ class _GuardScreenState extends State<GuardScreen> {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: _handleBlindTap,
-        onLongPress: c.toggleVoiceCommand,
+        onLongPress: () {
+          HapticFeedback.heavyImpact();
+          c.toggleVoiceCommand();
+        },
         onVerticalDragStart: _onVerticalDragStart,
         onVerticalDragUpdate: _onVerticalDragUpdate,
         onVerticalDragEnd: _onVerticalDragEnd,
-        // TalkBack mà thấy HAI node cùng hành động chạm (node `Semantics` ở trên +
-        // node do `GestureDetector` tự tạo) thì đọc đúp. Chỉ bỏ GestureDetector khỏi
-        // cây ngữ nghĩa.
         excludeFromSemantics: true,
         child: Container(
           decoration: BoxDecoration(
             gradient: const RadialGradient(
               center: Alignment(0, -0.2),
-              radius: 1.1,
-              colors: [Color(0xFF131A29), Color(0xFF090C14)],
+              radius: 1.15,
+              colors: [Color(0xFF141C2E), Color(0xFF090D17)],
             ),
-            borderRadius: BorderRadius.circular(22),
+            borderRadius: BorderRadius.circular(24),
             border: Border.all(
               color: borderColor,
               width: topTier.rank >= 3 || c.isListeningVoice ? 3.0 : 2.0,
             ),
+            boxShadow: [
+              BoxShadow(
+                color: (topTier.rank >= 2 ? Tone.forTier(topTier) : Tone.accent)
+                    .withValues(alpha: topTier.rank >= 3 ? 0.25 : 0.08),
+                blurRadius: 18,
+                spreadRadius: 1,
+              ),
+            ],
           ),
           clipBehavior: Clip.antiAlias,
           child: Stack(
             fit: StackFit.expand,
             children: [
+              // HUD Radar hành lang & Hộp vật thể
               Center(
                 child: AspectRatio(
                   aspectRatio: c.lastAspect <= 0 ? 1.0 : c.lastAspect,
                   child: CustomPaint(painter: _BoxOverlay(c.lastObjects)),
                 ),
               ),
+
+              // Street Scene HUD: Đèn giao thông & Vạch qua đường
+              Positioned(
+                top: 10,
+                left: 12,
+                right: 12,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    // Mini Traffic Light HUD Widget
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: Tone.bg.withValues(alpha: 0.82),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: Tone.borderLight, width: 1.2),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _trafficDot(Tone.critical, active: hasRedLight),
+                          const SizedBox(width: 5),
+                          _trafficDot(Tone.warning, active: hasYellowLight),
+                          const SizedBox(width: 5),
+                          _trafficDot(Tone.info, active: hasGreenLight),
+                          if (hasRedLight || hasYellowLight || hasGreenLight) ...[
+                            const SizedBox(width: 6),
+                            Text(
+                              hasRedLight ? 'ĐÈN ĐỎ' : (hasYellowLight ? 'ĐÈN VÀNG' : 'ĐÈN XANH'),
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                color: hasRedLight
+                                    ? Tone.critical
+                                    : (hasYellowLight ? Tone.warning : Tone.info),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+
+                    // Crosswalk HUD Badge nếu nhận diện có vạch qua đường
+                    if (hasCrosswalk)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: Tone.cyan.withValues(alpha: 0.20),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: Tone.cyan.withValues(alpha: 0.7), width: 1.2),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.view_week_rounded, color: Tone.cyan, size: 14),
+                            SizedBox(width: 5),
+                            Text(
+                              'VẠCH QUA ĐƯỜNG',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                color: Tone.cyan,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+
               if (c.phase == GuardPhase.running && c.lastObjects.isEmpty)
                 Center(
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
                       decoration: BoxDecoration(
-                        color: Tone.surface.withValues(alpha: 0.85),
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: Tone.border),
+                        color: Tone.surface.withValues(alpha: 0.88),
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: Tone.borderLight, width: 1.5),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.3),
+                            blurRadius: 10,
+                          ),
+                        ],
                       ),
                       child: Text(
                         'Không thấy vật nào trong tầm',
@@ -278,21 +389,24 @@ class _GuardScreenState extends State<GuardScreen> {
                         overflow: TextOverflow.ellipsis,
                         style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                           color: Tone.dim,
-                          fontWeight: FontWeight.w600,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                     ),
                   ),
                 ),
+
+              // Chỉ dẫn Blind Touchpad ở mép dưới khung
               Positioned(
                 left: 12,
                 right: 12,
                 bottom: 10,
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
                   decoration: BoxDecoration(
-                    color: Tone.bg.withValues(alpha: 0.78),
-                    borderRadius: BorderRadius.circular(12),
+                    color: Tone.bg.withValues(alpha: 0.82),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: Tone.borderLight),
                   ),
                   child: Text(
                     hint,
@@ -300,7 +414,7 @@ class _GuardScreenState extends State<GuardScreen> {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 15,
+                      fontSize: 14,
                       fontWeight: FontWeight.w600,
                       color: c.phase == GuardPhase.failed ? Tone.critical : Tone.dim,
                     ),
@@ -314,11 +428,33 @@ class _GuardScreenState extends State<GuardScreen> {
     );
   }
 
-  /// Ba dòng gần nhất, màu theo mức. `liveRegion` để trình đọc màn hình nói lại.
+  Widget _trafficDot(Color color, {required bool active}) {
+    return Container(
+      width: 10,
+      height: 10,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: active ? color : color.withValues(alpha: 0.25),
+        boxShadow: active
+            ? [
+                BoxShadow(
+                  color: color.withValues(alpha: 0.9),
+                  blurRadius: 6,
+                  spreadRadius: 1,
+                ),
+              ]
+            : null,
+      ),
+    );
+  }
+
+  /// Dynamic Alert Banner tự động co giãn, chữ to đậm, viền phát sáng theo mức cảnh báo nguy cấp nhất.
   Widget _alertPanel(BuildContext context, GuardController c) {
     final lines = c.log.take(3).toList();
     final scale = MediaQuery.textScalerOf(context).scale(100) / 100;
     final latestTier = lines.isEmpty ? Tier.none : lines.first.tier;
+    final tierColor = latestTier.rank >= 2 ? Tone.forTier(latestTier) : Tone.border;
+
     return Semantics(
       liveRegion: true,
       label: lines.isEmpty
@@ -333,13 +469,22 @@ class _GuardScreenState extends State<GuardScreen> {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
         decoration: BoxDecoration(
           color: Tone.surface,
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(20),
           border: Border.all(
             color: latestTier.rank >= 2
-                ? Tone.forTier(latestTier).withValues(alpha: 0.65)
+                ? tierColor.withValues(alpha: 0.85)
                 : Tone.border,
-            width: 1.8,
+            width: latestTier.rank >= 3 ? 2.5 : 1.8,
           ),
+          boxShadow: latestTier.rank >= 2
+              ? [
+                  BoxShadow(
+                    color: tierColor.withValues(alpha: latestTier.rank >= 3 ? 0.30 : 0.14),
+                    blurRadius: 16,
+                    offset: const Offset(0, 4),
+                  ),
+                ]
+              : null,
         ),
         child: lines.isEmpty
             ? Center(
@@ -371,8 +516,9 @@ class _GuardScreenState extends State<GuardScreen> {
                                 shape: BoxShape.circle,
                                 boxShadow: [
                                   BoxShadow(
-                                    color: Tone.forTier(l.tier).withValues(alpha: 0.5),
-                                    blurRadius: 6,
+                                    color: Tone.forTier(l.tier).withValues(alpha: 0.7),
+                                    blurRadius: 7,
+                                    spreadRadius: 1,
                                   ),
                                 ],
                               ),
@@ -412,13 +558,14 @@ class _GuardScreenState extends State<GuardScreen> {
       hint: guardStopHint,
       icon: Icons.stop_rounded,
       color: Tone.critical,
+      isGlowing: true,
       onTap: _stop,
     );
     return Column(children: [mute, const SizedBox(height: 10), stop]);
   }
 }
 
-/// Vẽ HUD radar + hộp phát hiện lên khung nhìn.
+/// Vẽ HUD radar 3 luồng không gian (Trái - Chính diện - Phải) + hộp phát hiện lên khung nhìn.
 class _BoxOverlay extends CustomPainter {
   _BoxOverlay(this.objects);
 
@@ -428,34 +575,74 @@ class _BoxOverlay extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (size.width <= 0 || size.height <= 0) return;
 
-    // Tô nhẹ hành lang ưu tiên ở giữa (1/3 -> 2/3)
-    final centerCorridor = Rect.fromLTWH(size.width / 3, 0, size.width / 3, size.height);
-    canvas.drawRect(
-      centerCorridor,
-      Paint()..color = Tone.accent.withValues(alpha: 0.03),
-    );
+    // Phân tích mức rủi ro tối đa của từng luồng không gian (Trái - Chính diện - Phải)
+    Tier maxLeftTier = Tier.none;
+    Tier maxCenterTier = Tier.none;
+    Tier maxRightTier = Tier.none;
 
-    // Vạch chia vùng trái / giữa / phải
+    for (final o in objects) {
+      switch (o.zone) {
+        case Zone.left:
+          if (o.tier.rank > maxLeftTier.rank) maxLeftTier = o.tier;
+        case Zone.center:
+          if (o.tier.rank > maxCenterTier.rank) maxCenterTier = o.tier;
+        case Zone.right:
+          if (o.tier.rank > maxRightTier.rank) maxRightTier = o.tier;
+      }
+    }
+
+    final laneWidth = size.width / 3.0;
+
+    // Tô nhẹ từng hành lang theo mức rủi ro phản hồi
+    // 1. Luồng Trái
+    if (maxLeftTier.rank >= 2) {
+      canvas.drawRect(
+        Rect.fromLTWH(0, 0, laneWidth, size.height),
+        Paint()..color = Tone.forTier(maxLeftTier).withValues(alpha: maxLeftTier.rank >= 3 ? 0.12 : 0.06),
+      );
+    }
+    // 2. Luồng Chính diện (Hành lang ưu tiên di chuyển)
+    canvas.drawRect(
+      Rect.fromLTWH(laneWidth, 0, laneWidth, size.height),
+      Paint()..color = maxCenterTier.rank >= 2
+          ? Tone.forTier(maxCenterTier).withValues(alpha: maxCenterTier.rank >= 3 ? 0.14 : 0.08)
+          : Tone.accent.withValues(alpha: 0.04),
+    );
+    // 3. Luồng Phải
+    if (maxRightTier.rank >= 2) {
+      canvas.drawRect(
+        Rect.fromLTWH(laneWidth * 2, 0, laneWidth, size.height),
+        Paint()..color = Tone.forTier(maxRightTier).withValues(alpha: maxRightTier.rank >= 3 ? 0.12 : 0.06),
+      );
+    }
+
+    // Vạch chia 3 luồng Trái / Chính diện / Phải kèm nhãn
     final guide = Paint()
-      ..color = Colors.white.withValues(alpha: 0.14)
+      ..color = Colors.white.withValues(alpha: 0.16)
       ..strokeWidth = 1.2;
     for (final fx in const [1 / 3, 2 / 3]) {
       final x = size.width * fx;
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), guide);
+      canvas.drawLine(Offset(x, 26), Offset(x, size.height), guide);
     }
 
-    // Vạch chân trời ước lượng khoảng cách (xa / vừa / gần)
+    // Nhãn 3 luồng ở trên cùng của Radar
+    _drawLaneLabel(canvas, 'TRÁI', Offset(laneWidth * 0.5, 30), maxLeftTier);
+    _drawLaneLabel(canvas, 'CHÍNH DIỆN', Offset(laneWidth * 1.5, 30), maxCenterTier);
+    _drawLaneLabel(canvas, 'PHẢI', Offset(laneWidth * 2.5, 30), maxRightTier);
+
+    // Vạch khoảng cách (1.5m / 3.0m / 5.0m)
     final horizonPaint = Paint()
-      ..color = Colors.white.withValues(alpha: 0.08)
+      ..color = Colors.white.withValues(alpha: 0.10)
       ..strokeWidth = 1;
-    for (final fy in const [0.35, 0.58, 0.78]) {
+    for (final (fy, distText) in const [(0.38, '5m'), (0.60, '3m'), (0.80, '1.5m')]) {
       final y = size.height * fy;
-      canvas.drawLine(Offset(size.width * 0.15, y), Offset(size.width * 0.85, y), horizonPaint);
+      canvas.drawLine(Offset(size.width * 0.10, y), Offset(size.width * 0.90, y), horizonPaint);
+      _drawDistanceTag(canvas, distText, Offset(size.width * 0.92, y - 6));
     }
 
     // 4 góc ngắm HUD (viewfinder brackets)
     final bracketPaint = Paint()
-      ..color = Tone.accent.withValues(alpha: 0.45)
+      ..color = Tone.cyan.withValues(alpha: 0.6)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2.5
       ..strokeCap = StrokeCap.round;
@@ -482,6 +669,7 @@ class _BoxOverlay extends CustomPainter {
       bracketPaint,
     );
 
+    // Vẽ từng hộp vật thể đã nhận diện
     for (final o in objects) {
       if (o.boxNorm.length != 4 || o.boxNorm[2] <= 0 || o.boxNorm[3] <= 0) {
         continue;
@@ -498,7 +686,7 @@ class _BoxOverlay extends CustomPainter {
       // Nền bán trong suốt bên trong hộp vật thể
       canvas.drawRRect(
         rrect,
-        Paint()..color = color.withValues(alpha: 0.14),
+        Paint()..color = color.withValues(alpha: 0.15),
       );
 
       final stroke = Paint()
@@ -507,20 +695,27 @@ class _BoxOverlay extends CustomPainter {
         ..strokeWidth = o.tier.rank >= 3 ? 4.0 : 2.5;
       canvas.drawRRect(rrect, stroke);
 
+      // Nhãn vật thể + khoảng cách mét + chiều xe tới
+      final isApproaching = (o.closingSpeed ?? 0) > 0.3;
+      final approachText = isApproaching ? ' ▲' : '';
+      final labelText = '${o.nameVi.toUpperCase()} · ${o.meters.toStringAsFixed(1)}m$approachText';
+
       final label = TextPainter(
         text: TextSpan(
-          text: '${o.nameVi} · ${o.meters.toStringAsFixed(1)} m',
+          text: labelText,
           style: const TextStyle(
-            fontSize: 14,
+            fontSize: 13,
             fontWeight: FontWeight.w800,
             color: Colors.black,
           ),
         ),
         textDirection: TextDirection.ltr,
       )..layout();
-      final ty = rect.top - label.height - 6 < 0
+
+      final ty = rect.top - label.height - 8 < 0
           ? rect.top + 4
-          : rect.top - label.height - 6;
+          : rect.top - label.height - 8;
+
       canvas.drawRRect(
         RRect.fromRectAndRadius(
           Rect.fromLTWH(rect.left, ty, label.width + 14, label.height + 6),
@@ -530,6 +725,38 @@ class _BoxOverlay extends CustomPainter {
       );
       label.paint(canvas, Offset(rect.left + 7, ty + 3));
     }
+  }
+
+  void _drawLaneLabel(Canvas canvas, String text, Offset center, Tier tier) {
+    final color = tier.rank >= 2 ? Tone.forTier(tier) : Colors.white.withValues(alpha: 0.35);
+    final painter = TextPainter(
+      text: TextSpan(
+        text: text,
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w800,
+          color: color,
+          letterSpacing: 0.5,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    painter.paint(canvas, Offset(center.dx - painter.width / 2, center.dy));
+  }
+
+  void _drawDistanceTag(Canvas canvas, String text, Offset offset) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: text,
+        style: TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.w700,
+          color: Colors.white.withValues(alpha: 0.35),
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    painter.paint(canvas, offset);
   }
 
   @override

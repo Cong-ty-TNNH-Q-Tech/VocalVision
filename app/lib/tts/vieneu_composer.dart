@@ -17,6 +17,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart' show rootBundle;
@@ -37,6 +38,38 @@ class _ClausePiece {
   const _ClausePiece(this.spans, this.pauseAfterMs);
   final List<_Span> spans;
   final int pauseAfterMs;
+}
+
+/// Triệt tiêu thành phần một chiều (DC offset) để tránh bước nhảy biên độ và
+/// tiếng bụp tần số thấp ở điểm nối.
+void _removeDcOffset(Float32List samples) {
+  if (samples.isEmpty) return;
+  var sum = 0.0;
+  for (var i = 0; i < samples.length; i++) {
+    sum += samples[i];
+  }
+  final mean = sum / samples.length;
+  if (mean.abs() > 1e-5) {
+    for (var i = 0; i < samples.length; i++) {
+      samples[i] -= mean;
+    }
+  }
+}
+
+/// Áp dụng micro-fade mượt mà (cosine ramp / Hann half-window 3-5 ms) ở đầu và
+/// đuôi mảng mẫu để triệt tiêu hoàn toàn bước nhảy biên độ (amplitude step
+/// discontinuity) gây lách cách / rè khi giải mã hoặc nối audio.
+void _applyMicroFade(Float32List samples, int fadeSamples) {
+  final n = samples.length;
+  if (n == 0 || fadeSamples <= 0) return;
+  final f = math.min(fadeSamples, n ~/ 2);
+  for (var i = 0; i < f; i++) {
+    // Hann cosine ramp: 0.5 * (1.0 - cos(pi * i / f))
+    final wIn = 0.5 * (1.0 - math.cos(math.pi * i / f));
+    samples[i] *= wIn;
+    final wOut = 0.5 * (1.0 - math.cos(math.pi * (f - 1 - i) / f));
+    samples[n - f + i] *= wOut;
+  }
 }
 
 class VieNeuComposer {
@@ -102,9 +135,15 @@ class VieNeuComposer {
     );
   }
 
-  Float32List _decodeSpan(_Span span) => encoding == 'pcm16le'
-      ? decodePcm16Le(_blob, span.offset, span.length)
-      : decodeUlawSignMag(_blob, span.offset, span.length);
+  Float32List _decodeSpan(_Span span) {
+    final raw = encoding == 'pcm16le'
+        ? decodePcm16Le(_blob, span.offset, span.length)
+        : decodeUlawSignMag(_blob, span.offset, span.length);
+    _removeDcOffset(raw);
+    final microFadeSamples = math.max(16, (sampleRate * 0.004).round());
+    _applyMicroFade(raw, microFadeSamples);
+    return raw;
+  }
 
   /// Chuẩn hóa chuỗi tra cứu giống hệt `norm_key` lúc đóng gói.
   static String normalizeKey(String text) {
@@ -126,6 +165,7 @@ class VieNeuComposer {
     if (exact != null) {
       final rawSamples = _decodeSpan(exact);
       final stretched = _applySpeed(rawSamples, speed);
+      _removeDcOffset(stretched);
       final normalized = normalize(stretched, target: 0.82);
       final wav = encodeWav16(normalized, sampleRate);
       sw.stop();
@@ -146,7 +186,8 @@ class VieNeuComposer {
     final clampedSpeed = speed.clamp(0.45, 1.50);
     // Khi đọc chậm thì khoảng nghỉ giữa các mệnh đề cũng giãn ra tự nhiên
     final pauseScale = (0.85 / clampedSpeed).clamp(0.65, 1.85);
-    final intraGapSamples = ((0.022 * sampleRate) * pauseScale).round();
+    // Nhịp nghỉ tự nhiên giữa các từ: 8-12 ms (thay vì 22 ms thô cũ gây ngắt quãng)
+    final intraGapSamples = ((0.010 * sampleRate) * pauseScale).round();
 
     for (var pIdx = 0; pIdx < pieces.length; pIdx++) {
       final piece = pieces[pIdx];
@@ -182,6 +223,7 @@ class VieNeuComposer {
       offset += c.length;
     }
 
+    _removeDcOffset(merged);
     final finalSamples = normalize(merged, target: 0.82);
     final wav = encodeWav16(finalSamples, sampleRate);
     sw.stop();
@@ -199,7 +241,10 @@ class VieNeuComposer {
   /// không qua nội suy thời lượng (0% biến dạng DSP).
   Float32List _applySpeed(Float32List samples, double userSpeed) {
     final effectiveRate = (userSpeed / 0.85).clamp(0.50, 1.55);
-    return stretchAudio(samples, sampleRate, effectiveRate);
+    final stretched = stretchAudio(samples, sampleRate, effectiveRate);
+    final microFadeSamples = math.max(16, (sampleRate * 0.004).round());
+    _applyMicroFade(stretched, microFadeSamples);
+    return stretched;
   }
 
   List<_ClausePiece>? _parsePieces(String text) {
@@ -215,16 +260,16 @@ class VieNeuComposer {
         i++;
         continue;
       }
-      var pauseMs = 95;
+      var pauseMs = 85;
       if (i + 1 < matches.length) {
         final nextPart = matches[i + 1].group(0)!;
         if (RegExp(r'^[.!?;:,]+$').hasMatch(nextPart)) {
           if (nextPart.contains('.') || nextPart.contains('!') || nextPart.contains('?')) {
-            pauseMs = 190;
+            pauseMs = 120; // 120 ms (chuẩn 80-140 ms, câu nối mềm mại tự nhiên)
           } else if (nextPart.contains(';') || nextPart.contains(':')) {
-            pauseMs = 155;
+            pauseMs = 100; // 100 ms
           } else {
-            pauseMs = 90;
+            pauseMs = 80;  // 80 ms
           }
           i++;
         }
