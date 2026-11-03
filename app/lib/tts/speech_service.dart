@@ -15,14 +15,24 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/services.dart' show HapticFeedback;
 
+import '../engine/geometry.dart';
+import '../engine/risk.dart';
 import 'hybrid_synthesizer.dart';
 import 'speech_worker.dart';
 import 'tts_assets.dart';
 import 'vieneu_composer.dart';
+import 'wav.dart';
 
 /// Một câu cần đọc.
 class Utterance {
-  const Utterance(this.text, {this.preempt = false, this.tag = ''});
+  const Utterance(
+    this.text, {
+    this.preempt = false,
+    this.tag = '',
+    this.zone,
+    this.tier = Tier.none,
+    this.meters = 2.0,
+  });
 
   final String text;
 
@@ -31,6 +41,16 @@ class Utterance {
 
   /// Nhãn debug: alert / clear / summary / disclaimer / test.
   final String tag;
+
+  /// Hướng không gian 3D (Trái / Giữa / Phải) để tạo tín hiệu Radar Sonar +
+  /// định vị âm thanh vòm Binaural trước lời nói.
+  final Zone? zone;
+
+  /// Mức độ nguy hiểm để chọn nhịp Sonar (Critical: 2 nhịp gấp, Warning: 1 nhịp).
+  final Tier tier;
+
+  /// Khoảng cách ước lượng (m) để điều chỉnh cường độ âm báo Sonar.
+  final double meters;
 
   @override
   String toString() => '${preempt ? "!" : ""}[$tag] $text';
@@ -128,12 +148,17 @@ class SpeechService {
   SpeechService({
     AudioOut? out,
     this.speed = 1.0,
+    this.spatialAudio = true,
     this.threads = 2,
     this.synthTimeout = const Duration(seconds: 8),
   }) : _out = out ?? PlayerAudioOut();
 
   /// Tốc độ đọc (0.85 = điềm tĩnh rõ chữ, 0.55 = rất chậm, 1.10 = nhanh).
   double speed;
+
+  /// Bật/tắt Âm thanh không gian 3D (Binaural Radar Sonar + định vị hướng Trái/Giữa/Phải).
+  bool spatialAudio;
+
   final int threads;
 
   TtsEngineMode _engineMode = TtsEngineMode.auto;
@@ -336,6 +361,42 @@ class SpeechService {
   /// `false` khi câu không vào được hàng (muted/hỏng giọng) để caller còn rung.
   bool announce(String text) => enqueue(Utterance(text, preempt: true, tag: 'test'));
 
+  /// Phát thử chuỗi cảnh báo Âm thanh không gian 3D (Trái -> Giữa -> Phải) để
+  /// người dùng cảm nhận rõ hiệu ứng Sonar + định vị hướng tai nghe.
+  void announceSpatialPreview() {
+    enqueue(
+      const Utterance(
+        'Cẩn thận. Xe đạp bên trái, cách hai bước.',
+        preempt: true,
+        tag: 'spatial_demo',
+        zone: Zone.left,
+        tier: Tier.warning,
+        meters: 1.6,
+      ),
+      backlog: true,
+    );
+    enqueue(
+      const Utterance(
+        'Dừng lại. Xe máy đang tới rất nhanh.',
+        tag: 'spatial_demo',
+        zone: Zone.center,
+        tier: Tier.critical,
+        meters: 1.0,
+      ),
+      backlog: true,
+    );
+    enqueue(
+      const Utterance(
+        'Cẩn thận. Người bên phải, cách hai bước.',
+        tag: 'spatial_demo',
+        zone: Zone.right,
+        tier: Tier.warning,
+        meters: 1.6,
+      ),
+      backlog: true,
+    );
+  }
+
   Future<void> _pump() async {
     if (_pumping) return;
     _pumping = true;
@@ -394,9 +455,25 @@ class SpeechService {
         _queue.remove(u);
         _voiceFailures = 0;
         lastSynthMs = audio.synthMs;
-        lastSeconds = audio.seconds;
+
+        var wavToPlay = audio.wav;
+        var secsToPlay = audio.seconds;
+        if (spatialAudio && u.zone != null && audio.wav.length > 44) {
+          final spatial = applySpatialRadarCue(
+            audio.wav,
+            zone: u.zone!,
+            tier: u.tier,
+            meters: u.meters,
+          );
+          if (spatial.seconds > 0) {
+            wavToPlay = spatial.wav;
+            secsToPlay = spatial.seconds;
+          }
+        }
+
+        lastSeconds = secsToPlay;
         spokenCount++;
-        await _play(audio.wav, audio.seconds);
+        await _play(wavToPlay, secsToPlay);
       }
     } finally {
       _activeText = null;

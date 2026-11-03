@@ -1,11 +1,14 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- App cần camera để nhìn chướng ngại vật, cần rung để phản hồi khi người
-         dùng không nghe được tiếng (chế độ im lặng). Không cần INTERNET: mọi
-         model (YOLO + VieNeu/Piper) nằm trong asset, suy luận chạy trên máy. -->
+         dùng không nghe được tiếng (chế độ im lặng), và cần micro để nhận lệnh
+         giọng nói offline rảnh tay. Không cần INTERNET: mọi model (YOLO +
+         VieNeu/Piper) nằm trong asset, suy luận chạy trên máy. -->
     <uses-permission android:name="android.permission.CAMERA"/>
     <uses-permission android:name="android.permission.VIBRATE"/>
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false"/>
+    <uses-feature android:name="android.hardware.microphone" android:required="false"/>
 
     <application
         android:label="VocalVision"
@@ -52,6 +55,9 @@
         </intent>
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE"/>
+        </intent>
+        <intent>
+            <action android:name="android.speech.RecognitionService"/>
         </intent>
     </queries>
 </manifest>

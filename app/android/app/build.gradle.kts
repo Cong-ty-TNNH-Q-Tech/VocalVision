@@ -50,11 +50,26 @@ android {
         }
     }
 
+    signingConfigs {
+        create("vocalvision") {
+            // Dùng keystore cố định trong repo thay vì `debug.keystore` ngẫu nhiên của
+            // từng máy ảo CI trên GitHub Actions (mỗi lần CI tạo VM mới lại sinh chứng
+            // chỉ debug khác nhau -> cài đè bản mới lên bản cũ bị lỗi "App not installed"
+            // do lệch chữ ký INSTALL_FAILED_UPDATE_INCOMPATIBLE).
+            storeFile = file("vocalvision-release.p12")
+            storePassword = "vocalvision123"
+            keyAlias = "vocalvision"
+            keyPassword = "vocalvision123"
+            storeType = "PKCS12"
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("vocalvision")
+        }
         release {
-            // Ký bằng debug keystore: APK release vẫn cài trực tiếp từ file được
-            // (mục đích nghiệm thu). Khi lên CH Play thì thay bằng keystore riêng.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("vocalvision")
         }
     }
 }

@@ -90,6 +90,48 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 'Cẩn thận. Người phía trước, cách hai bước. Dừng lại. Xe máy đang tới rất nhanh.',
               ),
             ),
+            const SectionTitle('Âm thanh không gian 3D (Sonar)', icon: Icons.surround_sound_rounded),
+            BigSwitchRow(
+              label: 'Radar Sonar 3D trước lời nói',
+              hint: 'Định vị hướng Trái / Giữa / Phải bằng âm thanh vòm Binaural',
+              value: c.speech.spatialAudio,
+              onChanged: (v) async {
+                await c.setSpatialAudio(v);
+                if (v) {
+                  c.speech.announceSpatialPreview();
+                } else {
+                  _say('Đã bật tiếng.');
+                }
+              },
+            ),
+            const SizedBox(height: 8),
+            BigButton(
+              label: 'Nghe thử Radar 3D (Trái - Giữa - Phải)',
+              hint: 'Phát 3 cảnh báo mẫu từ tai trái, chính diện và tai phải',
+              icon: Icons.headphones_rounded,
+              color: Tone.surface,
+              filled: false,
+              onTap: c.speech.announceSpatialPreview,
+            ),
+            const SectionTitle('Điều khiển Rảnh tay & Phím cứng', icon: Icons.mic_rounded),
+            BigSwitchRow(
+              label: 'Bấm đúp phím cứng Âm lượng',
+              hint: 'Tăng âm lượng x2: Quét / Mô tả • Giảm âm lượng x2: Ra lệnh giọng nói',
+              value: c.store.volumeShortcuts,
+              onChanged: (v) async {
+                await c.setVolumeShortcuts(v);
+                _say('Đã bật tiếng.');
+              },
+            ),
+            const SizedBox(height: 8),
+            BigButton(
+              label: c.isListeningVoice ? 'Đang nghe lệnh... (bấm để dừng)' : 'Thử ra lệnh giọng nói',
+              hint: 'Nói: "Bắt đầu", "Dừng lại", "Trước mặt có gì", "Đọc chậm", "Đọc nhanh"',
+              icon: c.isListeningVoice ? Icons.mic_rounded : Icons.mic_none_rounded,
+              color: c.isListeningVoice ? Tone.accent : Tone.surface,
+              filled: c.isListeningVoice,
+              onTap: c.toggleVoiceCommand,
+            ),
             const SectionTitle('Bộ máy giọng đọc (FE)', icon: Icons.graphic_eq_rounded),
             for (final mode in TtsEngineMode.values)
               ChoiceRow(
@@ -291,6 +333,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     await c.store.resetKeepingConsent();
     await c.applySettings(c.store.loadGuardSettings());
     await c.setTtsEngine(c.store.ttsEngine);
+    await c.setSpatialAudio(c.store.spatialAudio);
+    await c.setVolumeShortcuts(c.store.volumeShortcuts);
     setState(() => _speed = c.store.speechSpeed);
     await c.setSpeechSpeed(_speed);
     c.speech.setMuted(c.store.muted);

@@ -191,10 +191,46 @@ class _ConsentScreenState extends State<ConsentScreen> {
   );
 }
 
-class HomeScreen extends StatelessWidget {
+class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, required this.controller});
 
   final GuardController controller;
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  GuardController get controller => widget.controller;
+
+  @override
+  void initState() {
+    super.initState();
+    controller.onNavigateToGuard = _openGuard;
+  }
+
+  @override
+  void didUpdateWidget(covariant HomeScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != controller) {
+      oldWidget.controller.onNavigateToGuard = null;
+      controller.onNavigateToGuard = _openGuard;
+    }
+  }
+
+  @override
+  void dispose() {
+    if (controller.onNavigateToGuard == _openGuard) {
+      controller.onNavigateToGuard = null;
+    }
+    super.dispose();
+  }
+
+  void _openGuard() {
+    if (!mounted) return;
+    if (controller.phase == GuardPhase.booting) return;
+    pushScreen(context, GuardScreen(controller: controller));
+  }
 
   void _selfTest() {
     final s = controller.speech;
@@ -287,6 +323,11 @@ class HomeScreen extends StatelessWidget {
                         icon: Icons.record_voice_over_rounded,
                       ),
                       StatusChip(
+                        text: controller.speech.spatialAudio ? '3D Sonar: bật' : '3D Sonar: tắt',
+                        color: controller.speech.spatialAudio ? Tone.info : Tone.dim,
+                        icon: Icons.surround_sound_rounded,
+                      ),
+                      StatusChip(
                         text: 'Nguồn: ${controller.source?.label ?? 'tự động'}',
                         color: Tone.dim,
                         icon: Icons.camera_rounded,
@@ -321,12 +362,23 @@ class HomeScreen extends StatelessWidget {
               hint: 'Camera quét phía trước và đọc cảnh báo',
               icon: Icons.play_arrow_rounded,
               enabled: controller.phase != GuardPhase.booting,
-              onTap: () => pushScreen(context, GuardScreen(controller: controller)),
+              onTap: _openGuard,
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
+            BigButton(
+              label: controller.isListeningVoice
+                  ? 'Đang nghe lệnh... (chạm để dừng)'
+                  : 'Ra lệnh giọng nói',
+              hint: 'Bấm đúp Giảm âm lượng hoặc nói: "Bắt đầu", "Trước mặt có gì"',
+              icon: controller.isListeningVoice ? Icons.mic_rounded : Icons.mic_none_rounded,
+              color: controller.isListeningVoice ? Tone.accent : Tone.surface,
+              filled: controller.isListeningVoice,
+              onTap: controller.toggleVoiceCommand,
+            ),
+            const SizedBox(height: 12),
             BigButton(
               label: 'Cài đặt',
-              hint: 'Ngôn ngữ, độ nhạy, lớp vật thể, tốc độ đọc',
+              hint: 'Giọng nói, Âm thanh 3D Sonar, Phím cứng, Tốc độ đọc',
               icon: Icons.tune_rounded,
               color: Tone.surface,
               filled: false,

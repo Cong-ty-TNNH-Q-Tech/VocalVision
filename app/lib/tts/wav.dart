@@ -1,5 +1,6 @@
-/// Đóng gói PCM float 32-bit thành WAV 16-bit mono trong bộ nhớ + bộ kéo giãn
-/// thời lượng giữ nguyên cao độ (WSOLA) và giải mã G.711 u-law.
+/// Đóng gói PCM float 32-bit thành WAV 16-bit (mono & stereo 3D) trong bộ nhớ +
+/// bộ kéo giãn thời lượng giữ nguyên cao độ (WSOLA), giải mã G.711 u-law và
+/// tổng hợp âm thanh không gian 3D (Binaural Radar Sonar).
 ///
 /// sherpa-onnx và bộ ghép VieNeu trả về `Float32List` (dải -1..1) còn các bộ
 /// phát sóng của Flutter (audioplayers) ăn file WAV/PCM. Làm trong bộ nhớ để
@@ -8,6 +9,9 @@ library;
 
 import 'dart:math' as math;
 import 'dart:typed_data';
+
+import '../engine/geometry.dart';
+import '../engine/risk.dart';
 
 /// Dung lượng header WAV theo chuẩn RIFF PCM.
 const int _headerBytes = 44;
@@ -61,6 +65,182 @@ Uint8List encodeWav16(Float32List samples, int sampleRate) {
     at += 2;
   }
   return out;
+}
+
+/// WAV 16-bit Stereo (2 kênh Trái/Phải đan xen), dùng cho âm thanh không gian 3D.
+Uint8List encodeWav16Stereo(Float32List left, Float32List right, int sampleRate) {
+  final frames = math.min(left.length, right.length);
+  final byteRate = sampleRate * 4; // 2 kênh * 2 byte
+  final dataSize = frames * 4;
+  final out = Uint8List(_headerBytes + dataSize);
+  final d = ByteData.view(out.buffer);
+
+  void fourcc(int at, String s) {
+    for (var i = 0; i < 4; i++) {
+      out[at + i] = s.codeUnitAt(i);
+    }
+  }
+
+  fourcc(0, 'RIFF');
+  _putLE32(d, 4, 36 + dataSize);
+  fourcc(8, 'WAVE');
+  fourcc(12, 'fmt ');
+  _putLE32(d, 16, 16);
+  _putLE16(d, 20, 1); // PCM
+  _putLE16(d, 22, 2); // 2 kênh (Stereo)
+  _putLE32(d, 24, sampleRate);
+  _putLE32(d, 28, byteRate);
+  _putLE16(d, 32, 4); // block align = 2 kênh * 2 byte
+  _putLE16(d, 34, 16); // 16 bits/sample
+  fourcc(36, 'data');
+  _putLE32(d, 40, dataSize);
+
+  var at = _headerBytes;
+  for (var i = 0; i < frames; i++) {
+    _putLE16(d, at, _toPcm16(left[i]));
+    _putLE16(d, at + 2, _toPcm16(right[i]));
+    at += 4;
+  }
+  return out;
+}
+
+/// Giải mã WAV 16-bit PCM về mảng mẫu mono `Float32List` và `sampleRate`.
+({Float32List samples, int sampleRate}) decodeWav16Mono(Uint8List wav) {
+  if (wav.length < _headerBytes) {
+    return (samples: Float32List(0), sampleRate: 16000);
+  }
+  final d = ByteData.sublistView(wav);
+  final channels = d.getUint16(22, Endian.little).clamp(1, 2);
+  final sampleRate = d.getUint32(24, Endian.little).clamp(8000, 96000);
+  final dataBytes = wav.length - _headerBytes;
+  final frameBytes = 2 * channels;
+  final frames = dataBytes ~/ frameBytes;
+  final out = Float32List(frames);
+  var at = _headerBytes;
+  for (var i = 0; i < frames; i++) {
+    if (channels == 1) {
+      out[i] = d.getInt16(at, Endian.little) / 32768.0;
+    } else {
+      final l = d.getInt16(at, Endian.little) / 32768.0;
+      final r = d.getInt16(at + 2, Endian.little) / 32768.0;
+      out[i] = 0.5 * (l + r);
+    }
+    at += frameBytes;
+  }
+  return (samples: out, sampleRate: sampleRate);
+}
+
+/// Tạo một xung âm báo Sonar mượt (có cạnh lên cosine và tắt dần tự nhiên + họa
+/// âm bậc hai để tai người định vị hướng trái/phải dễ hơn sóng sin thuần).
+void _writeSonarTone(
+  Float32List buf,
+  int startSample,
+  int lengthSamples,
+  int sampleRate, {
+  required double freqHz,
+  required double gain,
+}) {
+  final end = math.min(buf.length, startSample + lengthSamples);
+  final n = end - startSample;
+  if (n <= 0) return;
+  final attackSamples = math.max(1, (sampleRate * 0.006).round());
+  for (var i = 0; i < n; i++) {
+    final t = i / sampleRate;
+    final progress = i / n;
+    final attack = i < attackSamples
+        ? 0.5 * (1.0 - math.cos(math.pi * i / attackSamples))
+        : 1.0;
+    final decay = math.exp(-3.2 * progress) * (1.0 - 0.85 * progress * progress);
+    final env = attack * decay * gain;
+    // Sóng cơ bản + họa âm bậc 2 + họa âm bậc 3 nhẹ giúp hiệu ứng Haas 3D rõ nét
+    final wave = 0.76 * math.sin(2.0 * math.pi * freqHz * t) +
+        0.19 * math.sin(2.0 * math.pi * (freqHz * 2.0) * t) +
+        0.05 * math.sin(2.0 * math.pi * (freqHz * 3.0) * t);
+    buf[startSample + i] = (wave * env).clamp(-1.0, 1.0);
+  }
+}
+
+/// Tổng hợp tín hiệu Radar Sonar trước lời nói dựa theo mức nguy hiểm `tier` và
+/// khoảng cách `meters` (vật càng gần âm sonar càng rõ và gấp).
+Float32List synthesizeSonarPing(
+  int sampleRate, {
+  required Tier tier,
+  double meters = 2.0,
+}) {
+  final distGain = (1.15 - (meters.clamp(0.5, 4.5) - 0.5) * 0.14).clamp(0.45, 0.95);
+  switch (tier) {
+    case Tier.critical:
+      // 2 nhịp sonar gấp rút tăng cao độ (A5 880 Hz -> D6 1175 Hz)
+      final p1 = (sampleRate * 0.058).round();
+      final gap1 = (sampleRate * 0.022).round();
+      final p2 = (sampleRate * 0.068).round();
+      final tailGap = (sampleRate * 0.032).round();
+      final out = Float32List(p1 + gap1 + p2 + tailGap);
+      _writeSonarTone(out, 0, p1, sampleRate, freqHz: 880.0, gain: 0.88 * distGain);
+      _writeSonarTone(out, p1 + gap1, p2, sampleRate, freqHz: 1174.66, gain: 0.95 * distGain);
+      return out;
+    case Tier.warning:
+      // 1 nhịp sonar ấm rõ (E5 659.25 Hz)
+      final p1 = (sampleRate * 0.075).round();
+      final tailGap = (sampleRate * 0.030).round();
+      final out = Float32List(p1 + tailGap);
+      _writeSonarTone(out, 0, p1, sampleRate, freqHz: 659.25, gain: 0.72 * distGain);
+      return out;
+    case Tier.info:
+    case Tier.none:
+      // 1 nhịp tick nhẹ (C5 523.25 Hz)
+      final p1 = (sampleRate * 0.042).round();
+      final tailGap = (sampleRate * 0.024).round();
+      final out = Float32List(p1 + tailGap);
+      _writeSonarTone(out, 0, p1, sampleRate, freqHz: 523.25, gain: 0.42 * distGain);
+      return out;
+  }
+}
+
+/// Ghép tín hiệu Radar Sonar 3D + định vị âm thanh vòm Binaural (kết hợp chênh
+/// lệch biên độ ILD và độ trễ pha Haas ITD ~0.48 ms giữa hai tai) vào WAV.
+({Uint8List wav, double seconds}) applySpatialRadarCue(
+  Uint8List monoWav, {
+  required Zone zone,
+  required Tier tier,
+  double meters = 2.0,
+}) {
+  final decoded = decodeWav16Mono(monoWav);
+  final voice = decoded.samples;
+  final sr = decoded.sampleRate;
+  if (voice.isEmpty) {
+    return (wav: monoWav, seconds: 0.0);
+  }
+
+  final ping = synthesizeSonarPing(sr, tier: tier, meters: meters);
+  final int itdSamples = (sr * 0.00048).round().clamp(1, 64).toInt();
+
+  final (double pingL, double pingR, double voiceL, double voiceR, int delayL, int delayR) =
+      switch (zone) {
+        Zone.left => (0.96, 0.16, 1.00, 0.52, 0, itdSamples),
+        Zone.right => (0.16, 0.96, 0.52, 1.00, itdSamples, 0),
+        Zone.center => (0.80, 0.80, 0.96, 0.96, 0, 0),
+      };
+
+  final int totalFrames = ping.length + voice.length + math.max<int>(delayL, delayR);
+  final left = Float32List(totalFrames);
+  final right = Float32List(totalFrames);
+
+  for (var i = 0; i < ping.length; i++) {
+    final s = ping[i];
+    left[i + delayL] = s * pingL;
+    right[i + delayR] = s * pingR;
+  }
+
+  final voiceOffset = ping.length;
+  for (var i = 0; i < voice.length; i++) {
+    final s = voice[i];
+    left[voiceOffset + i + delayL] = s * voiceL;
+    right[voiceOffset + i + delayR] = s * voiceR;
+  }
+
+  final stereoWav = encodeWav16Stereo(left, right, sr);
+  return (wav: stereoWav, seconds: totalFrames / sr);
 }
 
 /// Đỉnh biên độ tuyệt đối - dùng để chuẩn hoá giọng nói nhỏ/bất thường.

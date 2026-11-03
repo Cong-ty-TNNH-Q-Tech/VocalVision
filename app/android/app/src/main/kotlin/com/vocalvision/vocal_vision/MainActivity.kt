@@ -1,10 +1,18 @@
 package com.vocalvision.vocal_vision
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.view.KeyEvent
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
@@ -19,7 +27,10 @@ import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity() {
     companion object {
-        private const val CHANNEL = "vocal_vision/system_tts"
+        private const val TTS_CHANNEL = "vocal_vision/system_tts"
+        private const val CONTROL_CHANNEL = "vocal_vision/control"
+        private const val REQ_RECORD_AUDIO = 9401
+        private const val DOUBLE_PRESS_WINDOW_MS = 450L
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -30,6 +41,14 @@ class MainActivity : FlutterActivity() {
     private val initWaiters = mutableListOf<(Boolean) -> Unit>()
     private val pendingJobs = ConcurrentHashMap<String, PendingJob>()
 
+    private var controlChannel: MethodChannel? = null
+    private var speechRecognizer: SpeechRecognizer? = null
+    private var pendingVoiceLang: String? = null
+    private var triedOnlineFallback = false
+
+    private var lastVolUpMs = 0L
+    private var lastVolDownMs = 0L
+
     private data class PendingJob(
         val file: File,
         val startMs: Long,
@@ -39,7 +58,7 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         ensureTts {}
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, TTS_CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "isAvailable" -> handleIsAvailable(call, result)
@@ -47,7 +66,190 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        val ctrl = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CONTROL_CHANNEL)
+        ctrl.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "startListening" -> handleStartListening(call, result)
+                "stopListening" -> {
+                    stopVoiceRecognition()
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
+        controlChannel = ctrl
     }
+
+    // -------------------------------------------------------------------------
+    // Phím cứng Âm lượng đúp & Nút tai nghe (Hardware Key Shortcuts)
+    // -------------------------------------------------------------------------
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (event != null && event.repeatCount == 0) {
+            val now = System.currentTimeMillis()
+            when (keyCode) {
+                KeyEvent.KEYCODE_VOLUME_UP -> {
+                    if (now - lastVolUpMs in 50..DOUBLE_PRESS_WINDOW_MS) {
+                        lastVolUpMs = 0L
+                        controlChannel?.invokeMethod("onHardwareShortcut", "volume_up_double")
+                        return true
+                    }
+                    lastVolUpMs = now
+                }
+                KeyEvent.KEYCODE_VOLUME_DOWN -> {
+                    if (now - lastVolDownMs in 50..DOUBLE_PRESS_WINDOW_MS) {
+                        lastVolDownMs = 0L
+                        controlChannel?.invokeMethod("onHardwareShortcut", "volume_down_double")
+                        return true
+                    }
+                    lastVolDownMs = now
+                }
+                KeyEvent.KEYCODE_HEADSETHOOK,
+                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                    controlChannel?.invokeMethod("onHardwareShortcut", "headset_hook")
+                    return true
+                }
+            }
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    // -------------------------------------------------------------------------
+    // Nhận diện giọng nói Offline (SpeechRecognizer)
+    // -------------------------------------------------------------------------
+
+    private fun handleStartListening(call: MethodCall, result: MethodChannel.Result) {
+        val lang = call.argument<String>("lang") ?: "vi"
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            emitVoiceStatus("error", "Thiết bị không hỗ trợ nhận diện giọng nói")
+            result.success(false)
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingVoiceLang = lang
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_RECORD_AUDIO)
+            result.success(true)
+            return
+        }
+        triedOnlineFallback = false
+        startVoiceRecognitionInternal(lang, preferOffline = true)
+        result.success(true)
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_RECORD_AUDIO) {
+            val lang = pendingVoiceLang
+            pendingVoiceLang = null
+            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED && lang != null) {
+                triedOnlineFallback = false
+                startVoiceRecognitionInternal(lang, preferOffline = true)
+            } else {
+                emitVoiceStatus("error", "Chưa cấp quyền micro")
+            }
+        }
+    }
+
+    private fun startVoiceRecognitionInternal(lang: String, preferOffline: Boolean) {
+        mainHandler.post {
+            try {
+                stopVoiceRecognition()
+                val recognizer = SpeechRecognizer.createSpeechRecognizer(this)
+                speechRecognizer = recognizer
+                val localeTag = if (lang.lowercase(Locale.ROOT).startsWith("en")) "en-US" else "vi-VN"
+
+                recognizer.setRecognitionListener(object : RecognitionListener {
+                    override fun onReadyForSpeech(params: Bundle?) {
+                        emitVoiceStatus("listening", null)
+                    }
+
+                    override fun onBeginningOfSpeech() {}
+                    override fun onRmsChanged(rmsdB: Float) {}
+                    override fun onBufferReceived(buffer: ByteArray?) {}
+
+                    override fun onEndOfSpeech() {
+                        emitVoiceStatus("processing", null)
+                    }
+
+                    override fun onError(error: Int) {
+                        // Nếu máy chưa tải gói giọng offline mà gọi EXTRA_PREFER_OFFLINE = true
+                        // bị báo lỗi, tự động thử lại 1 lần ở chế độ mặc định của hệ thống.
+                        if (preferOffline && !triedOnlineFallback &&
+                            (error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ||
+                                error == SpeechRecognizer.ERROR_SERVER_DISCONNECTED ||
+                                error == SpeechRecognizer.ERROR_NETWORK ||
+                                error == SpeechRecognizer.ERROR_CLIENT)
+                        ) {
+                            triedOnlineFallback = true
+                            startVoiceRecognitionInternal(lang, preferOffline = false)
+                            return
+                        }
+                        emitVoiceStatus("error", "Mã lỗi nhận diện: $error")
+                    }
+
+                    override fun onResults(results: Bundle?) {
+                        val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                            ?: arrayListOf()
+                        emitVoiceStatus("stopped", null)
+                        controlChannel?.invokeMethod(
+                            "onVoiceResult",
+                            hashMapOf<String, Any>(
+                                "candidates" to matches,
+                            ),
+                        )
+                    }
+
+                    override fun onPartialResults(partialResults: Bundle?) {}
+                    override fun onEvent(eventType: Int, params: Bundle?) {}
+                })
+
+                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, localeTag)
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, localeTag)
+                    putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, preferOffline)
+                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 4)
+                }
+                recognizer.startListening(intent)
+            } catch (e: Exception) {
+                emitVoiceStatus("error", e.message ?: "Lỗi mở micro")
+            }
+        }
+    }
+
+    private fun stopVoiceRecognition() {
+        try {
+            speechRecognizer?.stopListening()
+            speechRecognizer?.cancel()
+            speechRecognizer?.destroy()
+        } catch (_: Exception) {
+        } finally {
+            speechRecognizer = null
+        }
+    }
+
+    private fun emitVoiceStatus(status: String, detail: String?) {
+        mainHandler.post {
+            controlChannel?.invokeMethod(
+                "onVoiceStatus",
+                hashMapOf<String, Any?>(
+                    "status" to status,
+                    "detail" to detail,
+                ),
+            )
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Android System TTS Bridge
+    // -------------------------------------------------------------------------
 
     private fun ensureTts(onDone: (Boolean) -> Unit) {
         if (ttsReady && tts != null) {
@@ -232,6 +434,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        stopVoiceRecognition()
         for ((_, job) in pendingJobs) {
             job.file.delete()
         }

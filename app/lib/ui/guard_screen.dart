@@ -2,6 +2,7 @@
 ///
 /// Màn hình này phục vụ người KHÔNG nhìn được là chính, nên:
 ///  * Chạm bất kỳ đâu trong khung = "nói cho tôi biết trước mặt có gì".
+///  * Nhấn giữ khung hình (hoặc bấm đúp Giảm âm lượng) = ra lệnh giọng nói.
 ///  * Bảng cảnh báo là `liveRegion`: TalkBack đọc lại khi nội dung đổi, không cần
 ///    tìm lại tiêu điểm.
 ///  * Phần hình chỉ là trợ giúp cho người còn thị lực một phần - màu hộp lấy theo
@@ -110,33 +111,45 @@ class _GuardScreenState extends State<GuardScreen> {
           ),
         if (scale < 1.3)
           StatusChip(
-            text: c.speech.muted ? 'Đang im lặng' : 'Có tiếng',
-            color: c.speech.muted ? Tone.critical : Tone.info,
-            icon: c.speech.muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+            text: c.isListeningVoice
+                ? 'Đang nghe lệnh'
+                : (c.speech.muted ? 'Đang im lặng' : '3D Sonar'),
+            color: c.isListeningVoice
+                ? Tone.accent
+                : (c.speech.muted ? Tone.critical : Tone.info),
+            icon: c.isListeningVoice
+                ? Icons.mic_rounded
+                : (c.speech.muted ? Icons.volume_off_rounded : Icons.surround_sound_rounded),
           ),
       ],
     );
   }
 
   Widget _frameView(BuildContext context, GuardController c) {
-    final hint = switch (c.phase) {
-      GuardPhase.starting => 'Đang mở camera...',
-      GuardPhase.booting => 'Đang chuẩn bị mô hình...',
-      GuardPhase.failed => c.statusMessage ?? 'Không mở được camera',
-      _ => guardTapHint,
-    };
+    final hint = c.isListeningVoice
+        ? 'Đang nghe lệnh giọng nói...'
+        : switch (c.phase) {
+            GuardPhase.starting => 'Đang mở camera...',
+            GuardPhase.booting => 'Đang chuẩn bị mô hình...',
+            GuardPhase.failed => c.statusMessage ?? 'Không mở được camera',
+            _ => guardTapHint,
+          };
     final topTier = c.lastObjects.isEmpty ? Tier.none : c.lastObjects.first.tier;
     final borderColor = c.phase == GuardPhase.failed
         ? Tone.critical
-        : (topTier.rank >= 2 ? Tone.forTier(topTier) : Tone.border);
+        : (c.isListeningVoice
+              ? Tone.accent
+              : (topTier.rank >= 2 ? Tone.forTier(topTier) : Tone.border));
 
     return Semantics(
       button: true,
-      label: 'Nghe mô tả phía trước. Chạm vào khung hình.',
+      label: 'Nghe mô tả phía trước. Chạm vào khung hình, hoặc nhấn giữ để ra lệnh giọng nói.',
       onTap: c.requestDescribe,
+      onLongPress: c.toggleVoiceCommand,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: c.requestDescribe,
+        onLongPress: c.toggleVoiceCommand,
         // TalkBack mà thấy HAI node cùng hành động chạm (node `Semantics` ở trên +
         // node do `GestureDetector` tự tạo) thì đọc đúp. Chỉ bỏ GestureDetector khỏi
         // cây ngữ nghĩa.
@@ -151,7 +164,7 @@ class _GuardScreenState extends State<GuardScreen> {
             borderRadius: BorderRadius.circular(22),
             border: Border.all(
               color: borderColor,
-              width: topTier.rank >= 3 ? 3.0 : 2.0,
+              width: topTier.rank >= 3 || c.isListeningVoice ? 3.0 : 2.0,
             ),
           ),
           clipBehavior: Clip.antiAlias,

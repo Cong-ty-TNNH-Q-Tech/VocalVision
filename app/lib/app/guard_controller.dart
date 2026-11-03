@@ -26,6 +26,7 @@ import '../vision/frame_source.dart';
 import '../vision/preprocess.dart';
 import 'self_trace.dart';
 import 'settings_store.dart';
+import 'voice_command.dart';
 
 enum GuardPhase { idle, booting, starting, running, stopped, failed }
 
@@ -58,15 +59,31 @@ class GuardController extends ChangeNotifier {
     settings = store.loadGuardSettings();
     speech.speed = store.speechSpeed;
     speech.engineMode = store.ttsEngine;
+    speech.spatialAudio = store.spatialAudio;
     speech.language = settings.language;
+    _control = ControlBridge(
+      onHardwareShortcut: _onHardwareShortcut,
+      onVoiceResult: _onVoiceResult,
+      onVoiceStatus: _onVoiceStatus,
+    );
   }
 
   final SpeechService speech;
   final SettingsStore store;
+  late final ControlBridge _control;
+
+  /// Callback tùy chọn để UI điều hướng sang màn hình canh đường khi người dùng
+  /// ra lệnh giọng nói "Bắt đầu canh đường" hoặc bấm đúp phím Tăng âm lượng ở
+  /// màn hình chính.
+  VoidCallback? onNavigateToGuard;
 
   GuardPhase phase = GuardPhase.idle;
   String? statusMessage;
   GuardSettings settings = GuardSettings();
+
+  /// Trạng thái đang lắng nghe lệnh giọng nói offline.
+  bool isListeningVoice = false;
+  String? lastVoiceCommand;
 
   YoloDetector? detector;
   AlertEngine? engine;
@@ -169,6 +186,7 @@ class GuardController extends ChangeNotifier {
       settings = store.loadGuardSettings();
       speech.speed = store.speechSpeed;
       speech.engineMode = store.ttsEngine;
+      speech.spatialAudio = store.spatialAudio;
       speech.language = settings.language;
       speech.setMuted(store.muted);
       selfTrace('boot: cai dat xong, muted=${store.muted}');
@@ -419,6 +437,155 @@ class GuardController extends ChangeNotifier {
     _describePending = true;
   }
 
+  // ---------------------------------------------------------------------------
+  // Điều khiển bằng Giọng nói Offline & Phím cứng Âm lượng
+  // ---------------------------------------------------------------------------
+
+  Future<void> toggleVoiceCommand() async {
+    if (isListeningVoice) {
+      await stopVoiceCommand();
+    } else {
+      await startVoiceCommand();
+    }
+  }
+
+  Future<void> startVoiceCommand() async {
+    HapticFeedback.mediumImpact();
+    await speech.silence();
+    isListeningVoice = true;
+    statusMessage = 'Đang nghe lệnh giọng nói...';
+    notifyListeners();
+    final started = await _control.startListening(lang: settings.language);
+    if (!started) {
+      isListeningVoice = false;
+      statusMessage = 'Thiết bị không hỗ trợ nhận diện giọng nói.';
+      speech.announce('Thiết bị không hỗ trợ nhận diện giọng nói.');
+      notifyListeners();
+    }
+  }
+
+  Future<void> stopVoiceCommand() async {
+    await _control.stopListening();
+    if (isListeningVoice) {
+      isListeningVoice = false;
+      notifyListeners();
+    }
+  }
+
+  void _onHardwareShortcut(String shortcut) {
+    if (_disposed || !store.volumeShortcuts) return;
+    switch (shortcut) {
+      case 'volume_up_double':
+        HapticFeedback.mediumImpact();
+        if (isRunning) {
+          requestDescribe();
+        } else {
+          final nav = onNavigateToGuard;
+          if (nav != null) {
+            nav();
+          } else {
+            unawaited(startGuard());
+          }
+        }
+      case 'volume_down_double':
+      case 'headset_hook':
+        HapticFeedback.mediumImpact();
+        unawaited(toggleVoiceCommand());
+    }
+  }
+
+  void _onVoiceStatus(String status, String? detail) {
+    if (_disposed) return;
+    if (status == 'listening') {
+      isListeningVoice = true;
+      HapticFeedback.selectionClick();
+      notifyListeners();
+    } else if (status == 'stopped') {
+      isListeningVoice = false;
+      notifyListeners();
+    } else if (status == 'error') {
+      isListeningVoice = false;
+      HapticFeedback.lightImpact();
+      statusMessage = detail ?? 'Chưa nghe rõ câu lệnh.';
+      speech.announce('Chưa nghe rõ câu lệnh.');
+      notifyListeners();
+    }
+  }
+
+  void _onVoiceResult(List<String> candidates) {
+    if (_disposed) return;
+    isListeningVoice = false;
+    final matched = VoiceCommandMatcher.matchCandidates(candidates);
+    if (matched == null) {
+      final heard = candidates.isNotEmpty ? candidates.first : '';
+      statusMessage = heard.isEmpty
+          ? 'Chưa nghe rõ câu lệnh.'
+          : 'Chưa hiểu lệnh: "$heard"';
+      speech.announce('Chưa nghe rõ câu lệnh.');
+      notifyListeners();
+      return;
+    }
+    final (intent, rawText) = matched;
+    lastVoiceCommand = rawText;
+    executeVoiceIntent(intent, rawText: rawText);
+  }
+
+  /// Thực thi lệnh giọng nói đã nhận diện và phản hồi bằng lời + xúc giác.
+  void executeVoiceIntent(VoiceIntent intent, {String? rawText}) {
+    HapticFeedback.mediumImpact();
+    if (rawText != null && rawText.isNotEmpty) {
+      statusMessage = 'Lệnh giọng nói: "$rawText"';
+    }
+    switch (intent) {
+      case VoiceIntent.startGuard:
+        if (isRunning) {
+          requestDescribe();
+        } else {
+          final nav = onNavigateToGuard;
+          if (nav != null) {
+            nav();
+          } else {
+            unawaited(startGuard());
+          }
+        }
+      case VoiceIntent.stopGuard:
+        unawaited(stopGuard());
+      case VoiceIntent.describe:
+        if (isRunning) {
+          requestDescribe();
+        } else {
+          speech.announce('Ứng dụng đang không quét.');
+        }
+      case VoiceIntent.slower:
+        final next = (speech.speed - 0.15).clamp(0.5, 1.4);
+        unawaited(setSpeechSpeed(next));
+        speech.announce('Cẩn thận. Người phía trước, cách hai bước.');
+      case VoiceIntent.faster:
+        final next = (speech.speed + 0.15).clamp(0.5, 1.4);
+        unawaited(setSpeechSpeed(next));
+        speech.announce('Cẩn thận. Người phía trước, cách hai bước.');
+      case VoiceIntent.mute:
+        speech.setMuted(true);
+        unawaited(store.setMuted(true));
+        notifyListeners();
+      case VoiceIntent.unmute:
+        speech.setMuted(false);
+        unawaited(store.setMuted(false));
+        speech.announce('Đã bật tiếng.');
+        notifyListeners();
+      case VoiceIntent.spatialOn:
+        unawaited(setSpatialAudio(true));
+        speech.announceSpatialPreview();
+      case VoiceIntent.spatialOff:
+        unawaited(setSpatialAudio(false));
+        speech.announce('Đã bật tiếng.');
+      case VoiceIntent.status:
+        speech.announce('Kiểm tra. Đây là giọng nói của ứng dụng.');
+        speech.enqueue(Utterance(healthLine(), tag: 'test'));
+    }
+    notifyListeners();
+  }
+
   /// Giãn khoảng nghỉ tối thiểu giữa hai câu và cooldown theo tốc độ đọc mà
   /// người dùng chọn: khi đọc chậm (0.5x..0.85x), một câu kéo dài 2.5-3.5 s nên
   /// engine phải chờ lâu hơn tương ứng, tránh bắn câu mới khi câu cũ chưa dứt.
@@ -457,6 +624,17 @@ class GuardController extends ChangeNotifier {
   Future<void> setTtsEngine(TtsEngineMode mode) async {
     speech.engineMode = mode;
     await store.setTtsEngine(mode);
+    notifyListeners();
+  }
+
+  Future<void> setSpatialAudio(bool enabled) async {
+    speech.spatialAudio = enabled;
+    await store.setSpatialAudio(enabled);
+    notifyListeners();
+  }
+
+  Future<void> setVolumeShortcuts(bool enabled) async {
+    await store.setVolumeShortcuts(enabled);
     notifyListeners();
   }
 
@@ -619,7 +797,16 @@ class GuardController extends ChangeNotifier {
       // mất LUÔN cả rung - người dùng bấm Im lặng vì ồn rồi đứng trước xe đang
       // tới mà không thấy gì. Engine đã quyết định cảnh báo này đáng báo.
       _hapticFor(a.tier);
-      final accepted = speech.enqueue(Utterance(a.text, preempt: a.preempt, tag: a.kind));
+      final accepted = speech.enqueue(
+        Utterance(
+          a.text,
+          preempt: a.preempt,
+          tag: a.kind,
+          zone: a.kind == kindAlert ? a.zone : null,
+          tier: a.tier,
+          meters: a.meters,
+        ),
+      );
       if (accepted) {
         alertsSpoken++;
         log.insert(0, AlertLine(text: a.text, tier: a.tier, kind: a.kind, at: DateTime.now()));
@@ -719,6 +906,7 @@ class GuardController extends ChangeNotifier {
     _shift++; // mọi await đang dở trong startGuard/_process sẽ tự hủy
     _describeTimer?.cancel();
     _watchdog?.cancel();
+    _control.dispose();
     _liveSource = false;
     final s = source;
     source = null;

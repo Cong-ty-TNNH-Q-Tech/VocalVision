@@ -15,12 +15,14 @@ library;
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:vocal_vision/app/guard_controller.dart';
 import 'package:vocal_vision/app/settings_store.dart';
+import 'package:vocal_vision/app/voice_command.dart';
 import 'package:vocal_vision/engine/alert_engine.dart';
 import 'package:vocal_vision/engine/class_spec.dart';
 import 'package:vocal_vision/engine/geometry.dart';
@@ -30,6 +32,7 @@ import 'package:vocal_vision/tts/hybrid_synthesizer.dart';
 import 'package:vocal_vision/tts/speech_service.dart';
 import 'package:vocal_vision/tts/speech_worker.dart';
 import 'package:vocal_vision/tts/vieneu_composer.dart';
+import 'package:vocal_vision/tts/wav.dart';
 import 'package:vocal_vision/ui/copy.dart';
 
 /// Bộ tổng hợp giả. `gate` mô phỏng isolate bận/treo: câu nào cũng chờ tới khi
@@ -84,6 +87,7 @@ class FakeSynth implements SpeechSynthesizer {
 /// cắt (chen ngang / Im lặng) có thứ gì đó thật để cắt.
 class FakeOut implements AudioOut {
   final List<double> played = [];
+  final List<Uint8List> wavs = [];
   int stops = 0;
   bool disposed = false;
   bool slow = false;
@@ -92,6 +96,7 @@ class FakeOut implements AudioOut {
 
   @override
   Future<void> play(Uint8List wav, double seconds) async {
+    wavs.add(wav);
     played.add(seconds);
     if (!slow) return;
     final c = Completer<void>();
@@ -511,6 +516,63 @@ void main() {
         fallback.requests.single,
         'Đang quét 12 phẩy 5 khung hình mỗi giây, 45 mi li giây mỗi khung',
       );
+    });
+
+    test('Âm thanh không gian 3D (Binaural Radar Sonar) tạo WAV Stereo 2 kênh chuẩn hướng Trái/Giữa/Phải', () {
+      final mono = composer.trySynthesize('Cẩn thận. Người bên trái, cách hai bước.', speed: 0.85)!;
+      final leftSpatial = applySpatialRadarCue(
+        mono.wav,
+        zone: Zone.left,
+        tier: Tier.warning,
+        meters: 1.5,
+      );
+      final rightSpatial = applySpatialRadarCue(
+        mono.wav,
+        zone: Zone.right,
+        tier: Tier.critical,
+        meters: 1.0,
+      );
+
+      final bdLeft = ByteData.sublistView(leftSpatial.wav);
+      expect(bdLeft.getUint16(22, Endian.little), 2, reason: 'WAV 3D phải có 2 kênh Stereo');
+      expect(leftSpatial.seconds, greaterThan(mono.seconds), reason: 'phải cộng thêm thời lượng xung Sonar');
+
+      // Tính tổng năng lượng kênh Trái vs kênh Phải
+      (double, double) channelEnergy(Uint8List stereoWav) {
+        final d = ByteData.sublistView(stereoWav);
+        final frames = (stereoWav.length - 44) ~/ 4;
+        var eL = 0.0;
+        var eR = 0.0;
+        var at = 44;
+        for (var i = 0; i < frames; i++) {
+          final l = d.getInt16(at, Endian.little) / 32768.0;
+          final r = d.getInt16(at + 2, Endian.little) / 32768.0;
+          eL += l * l;
+          eR += r * r;
+          at += 4;
+        }
+        return (eL, eR);
+      }
+
+      final (lEnergyL, lEnergyR) = channelEnergy(leftSpatial.wav);
+      final (rEnergyL, rEnergyR) = channelEnergy(rightSpatial.wav);
+      expect(lEnergyL, greaterThan(lEnergyR * 2.5), reason: 'Zone.left phải dồn năng lượng sang tai trái');
+      expect(rEnergyR, greaterThan(rEnergyL * 2.5), reason: 'Zone.right phải dồn năng lượng sang tai phải');
+    });
+
+    test('VoiceCommandMatcher nhận diện chính xác câu lệnh tiếng Việt có dấu và không dấu', () {
+      expect(VoiceCommandMatcher.match('Bắt đầu canh đường'), VoiceIntent.startGuard);
+      expect(VoiceCommandMatcher.match('mo camera'), VoiceIntent.startGuard);
+      expect(VoiceCommandMatcher.match('Dừng lại ngay'), VoiceIntent.stopGuard);
+      expect(VoiceCommandMatcher.match('tat camera'), VoiceIntent.stopGuard);
+      expect(VoiceCommandMatcher.match('Trước mặt có gì thế'), VoiceIntent.describe);
+      expect(VoiceCommandMatcher.match('mo ta xung quanh'), VoiceIntent.describe);
+      expect(VoiceCommandMatcher.match('Đọc chậm lại một chút'), VoiceIntent.slower);
+      expect(VoiceCommandMatcher.match('Đọc nhanh lên'), VoiceIntent.faster);
+      expect(VoiceCommandMatcher.match('Im lặng'), VoiceIntent.mute);
+      expect(VoiceCommandMatcher.match('Bật tiếng lên'), VoiceIntent.unmute);
+      expect(VoiceCommandMatcher.match('Bật âm thanh vòm 3D'), VoiceIntent.spatialOn);
+      expect(VoiceCommandMatcher.match('Kiểm tra trạng thái'), VoiceIntent.status);
     });
   });
 }

@@ -26,6 +26,8 @@ class SettingsStore {
   static const _kMuted = 'vv.muted';
   static const _kSpeed = 'vv.speechSpeed';
   static const _kTtsEngine = 'vv.ttsEngine';
+  static const _kSpatialAudio = 'vv.spatialAudio';
+  static const _kVolumeShortcuts = 'vv.volumeShortcuts';
   static const _kConsent = 'vv.consentV1';
   static const _kSource = 'vv.sourceMode';
   static const _kDescribeEvery = 'vv.describeEverySec';
@@ -62,6 +64,14 @@ class SettingsStore {
   TtsEngineMode get ttsEngine => TtsEngineMode.parse(_prefs.getString(_kTtsEngine));
   Future<void> setTtsEngine(TtsEngineMode m) => _prefs.setString(_kTtsEngine, m.name);
 
+  /// Âm thanh không gian 3D (Binaural Radar Sonar trước lời nói). Mặc định bật.
+  bool get spatialAudio => _prefs.getBool(_kSpatialAudio) ?? true;
+  Future<void> setSpatialAudio(bool v) => _prefs.setBool(_kSpatialAudio, v);
+
+  /// Điều khiển nhanh bằng phím cứng Âm lượng (bấm đúp Tăng/Giảm âm lượng). Mặc định bật.
+  bool get volumeShortcuts => _prefs.getBool(_kVolumeShortcuts) ?? true;
+  Future<void> setVolumeShortcuts(bool v) => _prefs.setBool(_kVolumeShortcuts, v);
+
   bool get consented => _prefs.getBool(_kConsent) ?? false;
   Future<void> setConsented(bool v) => _prefs.setBool(_kConsent, v);
 
@@ -91,6 +101,8 @@ class SettingsStore {
       _kMuted,
       _kSpeed,
       _kTtsEngine,
+      _kSpatialAudio,
+      _kVolumeShortcuts,
       _kSource,
       _kDescribeEvery,
     ]) {
