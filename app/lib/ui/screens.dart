@@ -448,6 +448,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 ],
               ),
             ),
+            const SizedBox(height: 12),
+            const AuthorsCard(),
             // Card chỉ dẫn thao tác nhanh bằng phím cứng
             Container(
               margin: const EdgeInsets.only(top: 14),
@@ -606,6 +608,8 @@ class HelpScreen extends StatelessWidget {
                 ],
               ),
             ),
+          const SizedBox(height: 8),
+          const AuthorsCard(),
         ],
       ),
     ),

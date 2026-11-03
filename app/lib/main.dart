@@ -213,6 +213,38 @@ class _SplashScreen extends StatelessWidget {
               ),
               const SizedBox(height: 16),
               BodyText(text, color: Tone.dim),
+              const SizedBox(height: 16),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                decoration: BoxDecoration(
+                  color: Tone.surfaceRaised,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: Tone.cyan.withValues(alpha: 0.35)),
+                ),
+                child: const Column(
+                  children: [
+                    Text(
+                      'Tác giả: Nguyễn Cảnh Thắng • Nguyễn Duy Quang',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: Tone.accent,
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                    SizedBox(height: 4),
+                    Text(
+                      'Lớp 12A1 • THPT Chu Văn An - Thái Nguyên',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: Tone.dim,
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
+                ),
+              ),
             ],
           ),
         ),

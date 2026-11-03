@@ -813,3 +813,193 @@ class TopBar extends StatelessWidget implements PreferredSizeWidget {
     );
   }
 }
+
+/// Thẻ thông tin Nhóm tác giả & Đơn vị nghiên cứu đề tài KHKT.
+class AuthorsCard extends StatelessWidget {
+  const AuthorsCard({super.key, this.compact = false});
+
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      padding: EdgeInsets.all(compact ? 14 : 18),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Tone.surfaceRaised,
+            Tone.surface,
+          ],
+        ),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(
+          color: Tone.cyan.withValues(alpha: 0.4),
+          width: 1.6,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Tone.cyan.withValues(alpha: 0.06),
+            blurRadius: 16,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: Tone.cyan.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: Tone.cyan.withValues(alpha: 0.4),
+                    width: 1.2,
+                  ),
+                ),
+                child: const Icon(
+                  Icons.school_rounded,
+                  color: Tone.cyan,
+                  size: 24,
+                ),
+              ),
+              const SizedBox(width: 12),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'TÁC GIẢ ĐỀ TÀI',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: Tone.cyan,
+                        letterSpacing: 0.8,
+                      ),
+                    ),
+                    SizedBox(height: 2),
+                    Text(
+                      'Lớp 12A1 • THPT Chu Văn An - Thái Nguyên',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: Tone.fg,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              color: Tone.bg.withValues(alpha: 0.6),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: Tone.border),
+            ),
+            child: const Column(
+              children: [
+                _AuthorRow(
+                  name: 'Nguyễn Cảnh Thắng',
+                  birth: '28/09/2009',
+                  role: 'Đồng tác giả',
+                ),
+                Padding(
+                  padding: EdgeInsets.symmetric(vertical: 8),
+                  child: Divider(color: Tone.border, height: 1),
+                ),
+                _AuthorRow(
+                  name: 'Nguyễn Duy Quang',
+                  birth: '30/08/2009',
+                  role: 'Đồng tác giả',
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AuthorRow extends StatelessWidget {
+  const _AuthorRow({
+    required this.name,
+    required this.birth,
+    required this.role,
+  });
+
+  final String name;
+  final String birth;
+  final String role;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Container(
+          width: 36,
+          height: 36,
+          decoration: BoxDecoration(
+            color: Tone.accent.withValues(alpha: 0.15),
+            shape: BoxShape.circle,
+            border: Border.all(color: Tone.accent.withValues(alpha: 0.5)),
+          ),
+          child: const Icon(
+            Icons.person_rounded,
+            color: Tone.accent,
+            size: 20,
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                name,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: Tone.fg,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                'Sinh ngày: $birth',
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: Tone.dim,
+                ),
+              ),
+            ],
+          ),
+        ),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          decoration: BoxDecoration(
+            color: Tone.surfaceRaised,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: Tone.border),
+          ),
+          child: Text(
+            role,
+            style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: Tone.accent,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
