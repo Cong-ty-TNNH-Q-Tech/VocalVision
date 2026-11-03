@@ -156,5 +156,14 @@ void main() {
       expect(audio.seconds, greaterThan(0.5));
       expect(audio.seconds, lessThan(2.0));
     });
+
+    test('LRU Memoization cache: tổng hợp lặp lại trả kết quả tức thì không tốn CPU', () {
+      const text = 'Cẩn thận. Người bên trái, cách hai bước.';
+      final first = composer.trySynthesize(text, speed: 0.85);
+      expect(first, isNotNull);
+      final second = composer.trySynthesize(text, speed: 0.85);
+      expect(second, isNotNull);
+      expect(identical(first, second), isTrue);
+    });
   });
 }

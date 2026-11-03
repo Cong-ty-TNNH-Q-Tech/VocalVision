@@ -296,7 +296,7 @@ class GuardController extends ChangeNotifier {
       // - tức vật cản thật bị im lặng. Hướng sai này không được phép tồn tại.
       _liveSource = src.isLive;
       try {
-        await src.start(_onFrame);
+        await src.start(_onFrame, isBusy: () => _busy || phase != GuardPhase.running);
       } catch (e) {
         debugPrint('startGuard src.start error: $e');
         await _releaseSource(src);
@@ -318,7 +318,7 @@ class GuardController extends ChangeNotifier {
         source = demo;
         _liveSource = demo.isLive;
         try {
-          await demo.start(_onFrame);
+          await demo.start(_onFrame, isBusy: () => _busy || phase != GuardPhase.running);
         } catch (e2) {
           debugPrint('startGuard demo.start error: $e2');
           await _releaseSource(demo);

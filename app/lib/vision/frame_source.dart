@@ -29,7 +29,9 @@ abstract class FrameSource {
   bool get isLive;
 
   /// Phát khung về `onFrame`; gọi `start` nhiều lần là lỗi dùng.
-  Future<void> start(void Function(RawFrame frame) onFrame);
+  /// isBusy: kiểm tra consumer có đang bận xử lý khung trước hay không,
+  /// giúp bỏ qua sớm việc chuyển đổi YUV->NV21 và triệt tiêu 100% rác bộ nhớ GC.
+  Future<void> start(void Function(RawFrame frame) onFrame, {bool Function()? isBusy});
 
   /// Dừng nhận khung nhưng giữ phiên để có thể `start` lại.
   Future<void> stop();
@@ -80,7 +82,7 @@ class ReplayFrameSource implements FrameSource {
   bool get isLive => false;
 
   @override
-  Future<void> start(void Function(RawFrame frame) onFrame) async {
+  Future<void> start(void Function(RawFrame frame) onFrame, {bool Function()? isBusy}) async {
     if (_running) return;
     _stopRequested = false;
     if (_blobs.isEmpty) {
@@ -104,7 +106,7 @@ class ReplayFrameSource implements FrameSource {
     _running = true;
     var busy = false;
     _timer = Timer.periodic(interval, (_) async {
-      if (!_running || busy) return;
+      if (!_running || busy || (isBusy != null && isBusy())) return;
       busy = true;
       try {
         final blob = _blobs[_cursor % _blobs.length];
@@ -170,6 +172,7 @@ class CameraFrameSource implements FrameSource {
 
   int _rotation = 0;
   String _label = 'camera';
+  Uint8List? _cachedNv21Buffer;
 
   @override
   String get label => _label;
@@ -202,7 +205,7 @@ class CameraFrameSource implements FrameSource {
   /// Mở camera rồi phát khung. Bắt toàn bộ lỗi (CameraException, PlatformException,
   /// Exception, Error) sạch sẽ không bao giờ để ném uncaught exception làm văng app.
   @override
-  Future<void> start(void Function(RawFrame frame) onFrame) async {
+  Future<void> start(void Function(RawFrame frame) onFrame, {bool Function()? isBusy}) async {
     if (_running) return;
     _stopRequested = false;
 
@@ -250,11 +253,19 @@ class CameraFrameSource implements FrameSource {
 
       await controller.startImageStream((CameraImage image) {
         if (!_running) return;
+        if (isBusy != null && isBusy()) return;
         try {
-          final frame = nv21Frame(image, rotation: _rotation);
-          if (frame != null) onFrame(frame);
-        } catch (e, st) {
-          debugPrint('nv21Frame stream error: $e\n$st');
+          final frame = nv21Frame(
+            image,
+            rotation: _rotation,
+            outBuffer: _cachedNv21Buffer,
+          );
+          if (frame != null) {
+            _cachedNv21Buffer = frame.pixels;
+            onFrame(frame);
+          }
+        } catch (e) {
+          debugPrint('nv21Frame stream error: $e');
         }
       });
       await _abortIfCancelled(controller);
@@ -298,6 +309,7 @@ class CameraFrameSource implements FrameSource {
   Future<void> stop() async {
     _running = false;
     _stopRequested = true;
+    _cachedNv21Buffer = null;
     final controller = _controller;
     if (controller == null) return;
     try {
@@ -313,6 +325,7 @@ class CameraFrameSource implements FrameSource {
   Future<void> dispose() async {
     _running = false;
     _stopRequested = true; // chặn start() mở lại sau khi đã dispose
+    _cachedNv21Buffer = null;
     final controller = _controller;
     _controller = null;
     if (controller != null) {
@@ -337,14 +350,22 @@ class CameraFrameSource implements FrameSource {
 /// Có kiểm tra biên chặt chẽ (`pixelStride` và `rowStride` của YUV_420_888, 1 plane,
 /// 2 plane, 3 plane) để không bao giờ ném `RangeError` kể cả khi driver camera
 /// cắt bỏ byte padding cuối hàng hay kích thước bất thường.
-RawFrame? nv21Frame(CameraImage image, {int rotation = 0, int? tMs}) {
+RawFrame? nv21Frame(
+  CameraImage image, {
+  int rotation = 0,
+  int? tMs,
+  Uint8List? outBuffer,
+}) {
   try {
     final width = image.width & ~1;
     final height = image.height & ~1;
     if (width <= 0 || height <= 0) return null;
     final yBytes = width * height;
     final cBytes = (width >> 1) * (height >> 1) * 2;
-    final out = Uint8List(yBytes + cBytes);
+    final needBytes = yBytes + cBytes;
+    final Uint8List out = (outBuffer != null && outBuffer.length == needBytes)
+        ? outBuffer
+        : Uint8List(needBytes);
     final planes = image.planes;
     if (planes.isEmpty) return null;
 

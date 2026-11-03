@@ -90,6 +90,16 @@ class VieNeuComposer {
   final Uint8List _blob;
   final Map<String, _Span> _sentences;
   final Map<String, _Span> _clauses;
+  static const int _maxCacheEntries = 48;
+  final Map<String, SynthesizedAudio> _cache = {};
+
+  SynthesizedAudio _remember(String key, SynthesizedAudio audio) {
+    if (_cache.length >= _maxCacheEntries) {
+      _cache.remove(_cache.keys.first);
+    }
+    _cache[key] = audio;
+    return audio;
+  }
 
   /// Nạp gói giọng VieNeu từ `rootBundle`. Trả về `null` nếu thiếu asset (ví dụ
   /// trong một số môi trường test đơn vị không đóng gói asset).
@@ -193,6 +203,13 @@ class VieNeuComposer {
   SynthesizedAudio? trySynthesize(String text, {double speed = 0.85}) {
     final trimmed = text.trim();
     if (trimmed.isEmpty) return null;
+    final cacheKey = '$trimmed@${speed.toStringAsFixed(2)}';
+    final cached = _cache[cacheKey];
+    if (cached != null) {
+      _cache.remove(cacheKey);
+      _cache[cacheKey] = cached;
+      return cached;
+    }
     final sw = Stopwatch()..start();
 
     // 1. Khớp nguyên câu thu âm liền mạch
@@ -205,11 +222,14 @@ class VieNeuComposer {
       final normalized = normalize(stretched, target: 0.82);
       final wav = encodeWav16(normalized, sampleRate);
       sw.stop();
-      return SynthesizedAudio(
-        wav: wav,
-        sampleRate: sampleRate,
-        seconds: normalized.length / sampleRate,
-        synthMs: sw.elapsedMilliseconds,
+      return _remember(
+        cacheKey,
+        SynthesizedAudio(
+          wav: wav,
+          sampleRate: sampleRate,
+          seconds: normalized.length / sampleRate,
+          synthMs: sw.elapsedMilliseconds,
+        ),
       );
     }
 
@@ -259,11 +279,14 @@ class VieNeuComposer {
     final finalSamples = normalize(merged, target: 0.82);
     final wav = encodeWav16(finalSamples, sampleRate);
     sw.stop();
-    return SynthesizedAudio(
-      wav: wav,
-      sampleRate: sampleRate,
-      seconds: finalSamples.length / sampleRate,
-      synthMs: sw.elapsedMilliseconds,
+    return _remember(
+      cacheKey,
+      SynthesizedAudio(
+        wav: wav,
+        sampleRate: sampleRate,
+        seconds: finalSamples.length / sampleRate,
+        synthMs: sw.elapsedMilliseconds,
+      ),
     );
   }
 

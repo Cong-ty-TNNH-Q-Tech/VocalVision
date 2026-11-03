@@ -116,7 +116,8 @@ class PlayerAudioOut implements AudioOut {
       if (!done.isCompleted) done.complete();
     });
     final sub2 = _player.onPlayerStateChanged.listen((state) {
-      if (state == PlayerState.completed && !done.isCompleted) {
+      if ((state == PlayerState.completed || state == PlayerState.stopped) &&
+          !done.isCompleted) {
         done.complete();
       }
     });
@@ -511,6 +512,11 @@ class SpeechService {
         lastSeconds = secsToPlay;
         spokenCount++;
         await _play(wavToPlay, secsToPlay);
+        if (_queue.isNotEmpty && generation == _generation) {
+          // Nghỉ 35ms giữa 2 câu liên tiếp để AudioTrack / AudioFlinger của Android
+          // xả hết ring-buffer, triệt tiêu tiếng click/pop phần cứng giữa 2 file WAV.
+          await Future<void>.delayed(const Duration(milliseconds: 35));
+        }
       }
     } finally {
       _activeText = null;

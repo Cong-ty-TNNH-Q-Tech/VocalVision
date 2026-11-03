@@ -232,5 +232,23 @@ void main() {
       expect(source.isLive, isTrue);
       expect(source.label, 'camera');
     });
+
+    test('nv21Frame tái sử dụng outBuffer không sinh rác GC', () {
+      const w = 64, h = 48;
+      final yBytes = Uint8List(w * h)..fillRange(0, w * h, 120);
+      final uvBytes = Uint8List(w * (h ~/ 2))..fillRange(0, w * (h ~/ 2), 140);
+      final img = fakeImage(
+        width: w,
+        height: h,
+        planes: [
+          CameraImagePlane(bytes: yBytes, bytesPerRow: w, bytesPerPixel: 1),
+          CameraImagePlane(bytes: uvBytes, bytesPerRow: w, bytesPerPixel: 2),
+        ],
+      );
+      final preallocated = Uint8List(w * h * 3 ~/ 2);
+      final frame = nv21Frame(img, outBuffer: preallocated);
+      expect(frame, isNotNull);
+      expect(identical(frame!.pixels, preallocated), isTrue);
+    });
   });
 }

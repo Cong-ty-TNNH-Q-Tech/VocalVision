@@ -291,7 +291,9 @@ class _GuardScreenState extends State<GuardScreen> {
               Center(
                 child: AspectRatio(
                   aspectRatio: c.lastAspect <= 0 ? 1.0 : c.lastAspect,
-                  child: CustomPaint(painter: _BoxOverlay(c.lastObjects)),
+                  child: RepaintBoundary(
+                    child: CustomPaint(painter: _BoxOverlay(c.lastObjects)),
+                  ),
                 ),
               ),
 
