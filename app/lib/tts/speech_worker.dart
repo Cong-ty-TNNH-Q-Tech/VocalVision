@@ -10,6 +10,8 @@
 library;
 
 import 'dart:async';
+import 'dart:ffi' show DynamicLibrary;
+import 'dart:io' show Platform;
 import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -73,15 +75,6 @@ abstract interface class SpeechSynthesizer {
 }
 
 /// Ô chứa cờ "isolate đã chết".
-///
-/// Tách ra một object riêng vì cái chết có thể đến TRƯỚC khi `SpeechWorker` kịp
-/// tồn tại: `start()` còn đang await handshake thì `onExit` đã gõ cửa. Một field
-/// của instance thì lúc đó chưa có instance để mà set; tham số constructor thì
-/// không sửa được cái đã truyền vào. Truyền một cái ô mutable giải quyết cả hai,
-/// và (khác với biến tĩnh toàn cục) mỗi worker có ô của riêng nó.
-///
-/// Public chỉ vì nó xuất hiện trong field của `SpeechWorker` (khai báo private sẽ
-/// phạm lint "private type trong public API"); không phải thứ gọi tên từ ngoài.
 class SynthHealth {
   bool dead = false;
 }
@@ -116,14 +109,6 @@ class SpeechWorker implements SpeechSynthesizer {
   int _nextId = 0;
   bool _closed = false;
 
-  /// Set khi isolate tự kết thúc (`onExit`) hoặc báo lỗi chết người.
-  ///
-  /// Đây là mắt xích mà bản trước thiếu: `failAllPending` làm xong việc của nó rồi
-  /// quên mất rằng *cái máy đã chết*. `synthesize` vẫn nhận câu mới, `jobPort.send`
-  /// vào cổng của isolate không còn ai nghe bị bỏ đi im lặng, completer không bao
-  /// giờ complete -> mỗi câu đốt trọn `synthTimeout` 8 giây, và phải 3 câu (~24 s)
-  /// mới đủ đếm tới `broken`. Trong 24 giây đó người đi đường đứng im nghe app
-  /// "nói" trong khi app không phát ra tiếng nào.
   @override
   bool get healthy => !_closed && !health.dead;
 
@@ -138,9 +123,6 @@ class SpeechWorker implements SpeechSynthesizer {
 
     late final StreamSubscription<dynamic> sub;
     late final void Function() markDead;
-    // Mọi câu đang chờ phải được bắn lỗi khi isolate không còn trả lời nữa: nếu
-    // chỉ báo lỗi handshake thì `_pump` await mãi một completer mồ côi, hàng đợi
-    // lời đóng băng vĩnh viễn mà app vẫn im lặng - người dùng không biết gì.
     void failAllPending(Object e) {
       if (pending.isEmpty) return;
       for (final completer in pending.values) {
@@ -151,9 +133,6 @@ class SpeechWorker implements SpeechSynthesizer {
 
     sub = receivePort.listen((message) {
       if (message == null) {
-        // `Isolate.spawn(onExit: ...)` gửi đúng `null` khi isolate kết thúc.
-        // Với errorsAreFatal: true, sherpa làm sập isolate là cái chết IM LẶNG -
-        // không có message 'fail' nào cả. Phải coi như mất giọng ngay tại đây.
         final err = StateError('isolate giọng nói đã tắt');
         if (!handshake.isCompleted) {
           handshake.completeError(err);
@@ -163,9 +142,6 @@ class SpeechWorker implements SpeechSynthesizer {
         return;
       }
       if (message is RemoteError) {
-        // onError gửi một `RemoteError` (không phải List): giữ lại nguyên văn lỗi
-        // sherpa báo để người lập trình còn biết chỗ nào sập, thay vì rơi xuống
-        // nhánh "dữ liệu không hiểu được".
         final err = StateError('isolate giọng nói sập: $message');
         if (!handshake.isCompleted) handshake.completeError(err);
         failAllPending(err);
@@ -214,17 +190,11 @@ class SpeechWorker implements SpeechSynthesizer {
       _entry,
       _Boot(paths: paths, threads: threads, reply: receivePort.sendPort),
       debugName: 'vocal-vision-tts',
-      // lỗi trong isolate phải nổi lên handshake, không được âm thầm
       onError: receivePort.sendPort,
-      // và cả cái chết không lời: isolate terminate -> nhận `null` ở cổng này
       onExit: receivePort.sendPort,
       errorsAreFatal: true,
     );
 
-    // `onError` và `onExit` dùng CHUNG một SendPort, nên hai tín hiệu đi xen kẽ
-    // nhau trên cùng dòng message; không có cách nào đánh dấu từng nguồn. Bù lại,
-    // cả hai đều có nghĩa "cái máy này không trả lời được nữa" -> đánh dấu chết
-    // cho cả hai, và chỉ khi nhận `null` (exit) mới chắc chắn 100%.
     markDead = () => health.dead = true;
 
     try {
@@ -284,16 +254,6 @@ class SpeechWorker implements SpeechSynthesizer {
 
 /// Quy đổi tốc độ người dùng chọn (0.5x..1.4x, mặc định ~0.85x) sang tham số
 /// `speed` thực tế của VITS (`vi_VN-vais1000-medium`).
-///
-/// Vì sao không truyền thẳng `userSpeed` vào `tts.generate(speed: userSpeed)`:
-///  1. Giọng VAIS-1000 gốc ở `speed = 1.0` (`length_scale = 1.0`) đọc rất gấp
-///     (~6 âm tiết/giây: câu 9 chữ chỉ mất 1,66 s).
-///  2. Bộ dự đoán thời lượng của VITS làm tròn số khung mỗi âm vị bằng `ceil()`,
-///     nên kéo thanh trượt từ 1.0 xuống 0.8 (`length_scale = 1.25`) chỉ làm câu
-///     dài thêm ~8% (1,66 s -> 1,83 s) — tai người nghe gần như không thấy đổi.
-/// Hàm này chuẩn hóa lại mốc 1.0x về nhịp đọc điềm tĩnh (`vitsSpeed = 0.74`,
-/// tức `length_scale ≈ 1.35`) và mở rộng độ dốc khi người dùng giảm tốc độ
-/// (`pow(s, 1.65)`), giúp mức 0.6x-0.8x chậm lại rõ rệt, tròn vành rõ chữ.
 double effectiveVitsSpeed(double userSpeed) {
   final clamped = userSpeed.clamp(0.45, 1.5);
   const baseAtOne = 0.74;
@@ -304,10 +264,6 @@ double effectiveVitsSpeed(double userSpeed) {
 }
 
 /// Quy đổi tốc độ người dùng sang khoảng nghỉ giữa các mệnh đề (`silenceScale`).
-///
-/// Mặc định của `sherpa_onnx` là `silenceScale = 0.2` (cắt mất 80% khoảng nghỉ
-/// sau dấu chấm/phẩy), khiến hai vế "Dừng lại. Xe máy phía trước..." dính liền
-/// vào nhau. Khi đọc chậm thì khoảng nghỉ giữa hai vế cũng phải giãn ra tương ứng.
 double effectiveSilenceScale(double userSpeed) {
   final clamped = userSpeed.clamp(0.45, 1.5);
   return (1.15 / clamped).clamp(0.75, 2.4);
@@ -325,6 +281,13 @@ void _entry(_Boot boot) {
   final receive = ReceivePort();
   boot.reply.send(['hello', receive.sendPort]);
   try {
+    if (Platform.isAndroid) {
+      try {
+        // Nạp trước `libonnxruntime.so` vào namespace của isolate để `libsherpa-onnx-c-api.so`
+        // luôn thấy ký hiệu `OrtGetApiBase` ngay lập tức.
+        DynamicLibrary.open('libonnxruntime.so');
+      } catch (_) {}
+    }
     sherpa.initBindings();
     final tts = sherpa.OfflineTts(
       sherpa.OfflineTtsConfig(
@@ -334,7 +297,9 @@ void _entry(_Boot boot) {
             model: boot.paths.model,
             tokens: boot.paths.tokens,
             dataDir: boot.paths.dataDir,
-            lengthScale: 1.35,
+            noiseScale: 0.52,
+            noiseScaleW: 0.60,
+            lengthScale: 1.0,
           ),
           numThreads: boot.threads,
           debug: false,

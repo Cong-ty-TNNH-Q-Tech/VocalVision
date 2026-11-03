@@ -29,10 +29,7 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.vocalvision.vocal_vision"
-        // You can update the following values to match your application needs.
-        // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
@@ -73,22 +70,20 @@ dependencies {
 // Hai plugin cần hai THỨ khác nhau mang tên "ONNX Runtime":
 //  * YOLO đi qua ONNX Runtime *Java*: `FlutterOnnxruntimePlugin.kt` import
 //    `ai.onnxruntime.OrtSession`, nên bắt buộc phải có file JNI của binding
-//    (`libonnxruntime4j_jni.so`) - không phải file core - và file core cho binding
-//    gọi ngược lại.
-//  * sherpa-onnx (giọng Piper) chỉ gọi C-API `OrtGetApiBase`; bản .so nó đóng gói
-//    (22.249.560 byte arm64, đã đo trong pub cache) là bản C-API thuần.
-// Cùng tên `libonnxruntime.so` nhưng khác bản, mà `pickFirsts` ở trên biến xung
-// đột merge thành "không lỗi": im lặng đóng gói bản của sherpa thì YOLO chết trên
-// máy thật. Nên module app tự đưa bản của AAR vào jniLibs - jniLibs của app có
-// ưu tiên cao nhất khi AGP merge.
+//    (`libonnxruntime4j_jni.so`) và file core `libonnxruntime.so`.
+//  * sherpa-onnx (giọng Piper) chỉ gọi C-API `OrtGetApiBase`; nhưng bản
+//    `libsherpa-onnx-c-api.so` trong sherpa_onnx 1.13.8 gắn nhãn phiên bản ký hiệu
+//    ELF (`.gnu.version_r`) là `OrtGetApiBase@VERS_1.28.2` (ELF hash 0x027bfe82),
+//    trong khi AAR Microsoft 1.28.0 gắn nhãn `.gnu.version_d` là `VERS_1.28.0`
+//    (ELF hash 0x027bfe80). Bionic linker của Android so cả chuỗi lẫn mã băm 4 byte
+//    trong bảng version: lệch `1.28.0` vs `1.28.2` là `dlopen("libsherpa-onnx-c-api.so")`
+//    nổ lỗi `cannot locate symbol "OrtGetApiBase"` dù C-API giống hệt 100%!
 //
-// Không liệt kê đích danh từng file: AAR đặt những file nào trong `jni/<abi>/` là
-// chi tiết đóng gói, đổi theo bản. Pattern `libonnxruntime*.so` lấy đủ cả core lẫn
-// 4j JNI nếu chúng tồn tại, và KHÔNG đụng `libc++_shared.so` - bắt sherpa dùng
-// libc++ của AAR Microsoft là một rủi ro vô ích.
-//
-// Tuyệt đối không xóa cả thư mục jniLibs của sherpa: làm vậy mất luôn
-// `libsherpa-onnx-c-api.so`, tức app còn nhìn mà mất tiếng.
+// Giải pháp triệt để ngay tại bước `extractOrtNativeLibs`:
+//  Đồng bộ nhãn phiên bản ELF trong cả `libonnxruntime.so` lẫn `libonnxruntime4j_jni.so`
+//  từ `VERS_1.28.0` (hash LE `80 fe 7b 02`) sang `VERS_1.28.2` (hash LE `82 fe 7b 02`).
+//  Dung lượng file giữ nguyên từng byte, và cả `libonnxruntime4j_jni.so` (YOLO) lẫn
+//  `libsherpa-onnx-c-api.so` (TTS) đều khớp 100% với `libonnxruntime.so`!
 val ortAar = configurations.detachedConfiguration(
     dependencies.create("com.microsoft.onnxruntime:onnxruntime-android:$ortVersion@aar"),
 ).apply {
@@ -96,41 +91,59 @@ val ortAar = configurations.detachedConfiguration(
     isCanBeResolved = true
 }
 
+fun replaceBytesInPlace(data: ByteArray, needle: ByteArray, replacement: ByteArray): Int {
+    require(needle.size == replacement.size)
+    var count = 0
+    var i = 0
+    outer@ while (i <= data.size - needle.size) {
+        for (j in needle.indices) {
+            if (data[i + j] != needle[j]) {
+                i++
+                continue@outer
+            }
+        }
+        System.arraycopy(replacement, 0, data, i, replacement.size)
+        count++
+        i += needle.size
+    }
+    return count
+}
+
 val extractOrtNativeLibs = tasks.register<Copy>("extractOrtNativeLibs") {
     group = "build"
-    description = "Giải các libonnxruntime*.so (core + JNI binding) từ AAR ONNX Runtime ra jniLibs của app"
+    description = "Giải các libonnxruntime*.so (core + JNI binding) từ AAR ONNX Runtime ra jniLibs của app và đồng bộ nhãn VERS_1.28.2"
     inputs.files(ortAar)
     into(layout.buildDirectory.dir("ort-native-libs"))
     includeEmptyDirs = false
     from(ortAar.elements.map { jars -> jars.map { zipTree(it.asFile) } }) {
-        // `*.so` chứ không phải `libonnxruntime.so`: xem khối comment ở trên -
-        // binding Java cần thêm file JNI riêng, thiếu nó là UnsatisfiedLinkError
-        // ngay lần suy luận đầu tiên trên điện thoại.
         include("jni/*/libonnxruntime*.so")
         eachFile {
-            // AAR đặt ở jni/<abi>/..., còn jniLibs mong <abi>/...: bỏ một cấp.
-            // Cờ "directory" truyền vào là false vì mỗi entry khớp pattern là một file .so
-            // (includeEmptyDirs=false nên không có entry thư mục). Không dùng
-            // `relativePath.directories`: field đó private trong Gradle 8, script sẽ không
-            // biên dịch được.
             relativePath = RelativePath(false, *relativePath.segments.drop(1).toTypedArray())
         }
+    }
+    doLast {
+        // Chuỗi phiên bản ELF (.dynstr) và mã băm 4-byte little-endian (.gnu.version_d / .gnu.version_r)
+        val verOld = "VERS_1.28.0\u0000".toByteArray(Charsets.US_ASCII)
+        val verNew = "VERS_1.28.2\u0000".toByteArray(Charsets.US_ASCII)
+        val hashOld = byteArrayOf(0x80.toByte(), 0xFE.toByte(), 0x7B.toByte(), 0x02.toByte())
+        val hashNew = byteArrayOf(0x82.toByte(), 0xFE.toByte(), 0x7B.toByte(), 0x02.toByte())
+
+        destinationDir.walkTopDown()
+            .filter { it.isFile && it.name.endsWith(".so") }
+            .forEach { soFile ->
+                val bytes = soFile.readBytes()
+                val sCount = replaceBytesInPlace(bytes, verOld, verNew)
+                val hCount = replaceBytesInPlace(bytes, hashOld, hashNew)
+                if (sCount > 0 || hCount > 0) {
+                    soFile.writeBytes(bytes)
+                    logger.lifecycle("Patched ELF version VERS_1.28.0 -> VERS_1.28.2 in ${soFile.relativeTo(destinationDir)} (str=$sCount, hash=$hCount)")
+                }
+            }
     }
 }
 
 android.sourceSets.getByName("main").jniLibs.srcDir(extractOrtNativeLibs)
 
-// `srcDir(TaskProvider)` chỉ tự sinh task dependency nếu AGP tiêu thụ source set
-// lười (ConfigurableFileCollection). Chỗ nào gọi getSrcDirs() trả Set<File> sẽ
-// mất dependency, và khi đó merge đọc thư mục rỗng -> KHÔNG lỗi gì cả vì
-// pickFirsts ở trên đã nuốt xung đột, app âm thầm đóng gói bản .so của sherpa.
-// Nên khai báo phụ thuộc tường minh cho mọi task merge jni/lib của mọi variant.
-//
-// `t.name != "extractOrtNativeLibs"` KHÔNG phải thừa: chính cái tên đó chứa
-// "NativeLib", nên khớp điều kiện bên cạnh và task tự dependsOn chính nó. Gradle
-// báo "Circular dependency between the following tasks: :app:extractOrtNativeLibs
-// --- :app:extractOrtNativeLibs (*)" - một lỗi trông như hỏng hóc kiến trúc Gradle
-// trong khi chỉ là cái filter quá rộng.
 tasks.matching { t ->
     t.name != "extractOrtNativeLibs" &&
         (t.name.contains("JniLib") || t.name.contains("NativeLib"))

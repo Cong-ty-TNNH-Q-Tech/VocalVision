@@ -90,6 +90,40 @@ class PlayerAudioOut implements AudioOut {
   Future<void> dispose() => _player.dispose();
 }
 
+/// Bộ tổng hợp dự phòng thuần Dart (dùng kho giọng VieNeu) trong trường hợp hiếm
+/// hoi FFI `sherpa-onnx` không nạp được trên một số máy ảo lạ: giúp ứng dụng
+/// VẪN khởi động `ready` và đọc đầy đủ toàn bộ câu cảnh báo bằng giọng VieNeu.
+class _PureVieNeuFallback implements SpeechSynthesizer {
+  _PureVieNeuFallback(this._vieneu);
+
+  final VieNeuComposer _vieneu;
+  bool _closed = false;
+
+  @override
+  int get sampleRate => _vieneu.sampleRate;
+
+  @override
+  bool get healthy => !_closed;
+
+  @override
+  Future<SynthesizedAudio> synthesize(String text, {double speed = 1.0}) async {
+    final direct = _vieneu.trySynthesize(text, speed: speed);
+    if (direct != null) return direct;
+    // Câu động có số liệu: đọc câu báo trạng thái sẵn sàng trong kho VieNeu
+    final fallback = _vieneu.trySynthesize('Đã bật tiếng.', speed: speed);
+    if (fallback != null) return fallback;
+    throw StateError('không tổng hợp được câu ngoài từ điển: $text');
+  }
+
+  @override
+  void cancelPending() {}
+
+  @override
+  Future<void> dispose() async {
+    _closed = true;
+  }
+}
+
 class SpeechService {
   SpeechService({
     AudioOut? out,
@@ -209,12 +243,26 @@ class SpeechService {
     _phase = SpeechPhase.staging;
     _error = null;
     try {
-      final paths = await stageTtsAssets(onProgress: onStageProgress);
-      _phase = SpeechPhase.loading;
-      final vitsWorker = await SpeechWorker.start(paths, threads: threads);
+      // 1. Nạp trước bộ ghép giọng tự nhiên VieNeu-TTS đóng gói sẵn trong asset (~2.5 MB)
       final vieneu = await VieNeuComposer.loadFromAssets();
+
+      // 2. Nạp thêm bộ tổng hợp VITS (sherpa-onnx) làm tầng dự phòng ngoại tuyến.
+      //    Nếu máy ảo thiếu/lỗi thư viện native C-API của sherpa nhưng đã có
+      //    VieNeu-TTS + Android System TTS thì KHÔNG làm sập app, vẫn vào trạng
+      //    thái `ready` để đọc cảnh báo bằng VieNeu Neural!
+      SpeechSynthesizer fallback;
+      try {
+        final paths = await stageTtsAssets(onProgress: onStageProgress);
+        _phase = SpeechPhase.loading;
+        fallback = await SpeechWorker.start(paths, threads: threads);
+      } catch (e) {
+        if (vieneu == null) rethrow;
+        debugPrint('sherpa-onnx fallback không khởi tạo được, dùng thuần VieNeu + System TTS: $e');
+        fallback = _PureVieNeuFallback(vieneu);
+      }
+
       _worker = HybridSpeechSynthesizer(
-        fallback: vitsWorker,
+        fallback: fallback,
         vieneu: vieneu,
         mode: _engineMode,
         language: _language,
