@@ -437,6 +437,11 @@ class GuardController extends ChangeNotifier {
     _describePending = true;
   }
 
+  /// Hủy yêu cầu mô tả đang chờ (dùng khi cú chạm thứ hai tạo thành chạm đúp).
+  void cancelPendingDescribe() {
+    _describePending = false;
+  }
+
   // ---------------------------------------------------------------------------
   // Điều khiển bằng Giọng nói Offline & Phím cứng Âm lượng
   // ---------------------------------------------------------------------------
@@ -638,6 +643,11 @@ class GuardController extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> setAutoStart(bool enabled) async {
+    await store.setAutoStart(enabled);
+    notifyListeners();
+  }
+
   Future<void> toggleMute() async {
     final to = !speech.muted;
     speech.setMuted(to);
@@ -651,6 +661,20 @@ class GuardController extends ChangeNotifier {
     speech.speed = clamped;
     await store.setSpeechSpeed(clamped);
     _syncEnginePace();
+    notifyListeners();
+  }
+
+  /// Tăng/giảm nhanh tốc độ đọc theo cử chỉ vuốt lên/xuống (Blind Touchpad) và
+  /// đọc ngay câu mẫu để người khiếm thị cảm nhận tốc độ mới.
+  Future<void> stepSpeechSpeed(double delta, {bool speakSample = true}) async {
+    final raw = (speech.speed + delta).clamp(0.5, 1.4);
+    final rounded = ((raw * 20).round() / 20.0).clamp(0.5, 1.4);
+    HapticFeedback.mediumImpact();
+    await setSpeechSpeed(rounded);
+    statusMessage = 'Tốc độ đọc: ${rounded.toStringAsFixed(2)}x';
+    if (speakSample) {
+      speech.announce('Cẩn thận. Người phía trước, cách hai bước.');
+    }
     notifyListeners();
   }
 

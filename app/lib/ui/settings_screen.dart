@@ -115,6 +115,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             const SectionTitle('Điều khiển Rảnh tay & Phím cứng', icon: Icons.mic_rounded),
             BigSwitchRow(
+              label: 'Tự động vào thẳng Canh đường khi mở app',
+              hint: 'Mở app là quét ngay, không cần bấm nút Bắt đầu',
+              value: c.store.autoStart,
+              onChanged: (v) async {
+                await c.setAutoStart(v);
+                _say('Đã bật tiếng.');
+              },
+            ),
+            BigSwitchRow(
               label: 'Bấm đúp phím cứng Âm lượng',
               hint: 'Tăng âm lượng x2: Quét / Mô tả • Giảm âm lượng x2: Ra lệnh giọng nói',
               value: c.store.volumeShortcuts,
@@ -335,6 +344,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     await c.setTtsEngine(c.store.ttsEngine);
     await c.setSpatialAudio(c.store.spatialAudio);
     await c.setVolumeShortcuts(c.store.volumeShortcuts);
+    await c.setAutoStart(c.store.autoStart);
     setState(() => _speed = c.store.speechSpeed);
     await c.setSpeechSpeed(_speed);
     c.speech.setMuted(c.store.muted);

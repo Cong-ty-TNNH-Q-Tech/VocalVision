@@ -75,6 +75,38 @@ void main() {
     expect(controller.store.consented, isTrue);
   });
 
+  testWidgets('Blind Touchpad trên ConsentScreen: chạm đúp tắt/bật tiếng, vuốt dọc đổi tốc độ', (tester) async {
+    usePhoneSurface(tester);
+    final controller = await buildController();
+    await tester.pumpWidget(
+      wrap(
+        controller,
+        ConsentScreen(controller: controller, onAccepted: () {}),
+      ),
+    );
+
+    final startSpeed = controller.speech.speed;
+    expect(controller.speech.muted, isFalse);
+
+    // Chạm đúp bất kỳ đâu trên vùng nội dung -> bật Im lặng ngay
+    final titleFinder = find.text(consentTitle);
+    await tester.tap(titleFinder);
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.tap(titleFinder);
+    await tester.pumpAndSettle();
+    expect(controller.speech.muted, isTrue);
+
+    // Vuốt xuống -> giảm tốc độ đọc (-0.15x)
+    await tester.drag(titleFinder, const Offset(0, 120));
+    await tester.pumpAndSettle();
+    expect(controller.speech.speed, closeTo(startSpeed - 0.15, 1e-6));
+
+    // Vuốt lên -> tăng tốc độ đọc (+0.15x)
+    await tester.drag(titleFinder, const Offset(0, -120));
+    await tester.pumpAndSettle();
+    expect(controller.speech.speed, closeTo(startSpeed, 1e-6));
+  });
+
   testWidgets('trang chủ: bốn hành động lớn, nguồn mặc định là tự động', (tester) async {
     usePhoneSurface(tester);
     final controller = await buildController(consented: true);

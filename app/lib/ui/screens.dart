@@ -5,9 +5,13 @@
 /// hoặc nghe hết, và mặc định cất tiếng khi mở lần đầu.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../app/guard_controller.dart';
+import '../app/self_trace.dart';
 import '../tts/speech_service.dart';
 import 'copy.dart';
 import 'guard_screen.dart';
@@ -30,7 +34,10 @@ class ConsentScreen extends StatefulWidget {
 }
 
 class _ConsentScreenState extends State<ConsentScreen> {
+  static const int _doubleTapWindowMs = 320;
   bool _autoSpoke = false;
+  int _lastTapMs = 0;
+  Offset _pointerStart = Offset.zero;
 
   @override
   void initState() {
@@ -39,6 +46,7 @@ class _ConsentScreenState extends State<ConsentScreen> {
     // phải biết giới hạn trước khi bước ra đường. Giọng nói nạp chậm hơn trang
     // này hiện ra, nên nghe theo listener chứ không kiểm tra một lần rồi thôi.
     widget.controller.addListener(_maybeAutoRead);
+    widget.controller.onNavigateToGuard = _accept;
     WidgetsBinding.instance.addPostFrameCallback((_) => _maybeAutoRead());
   }
 
@@ -51,6 +59,9 @@ class _ConsentScreenState extends State<ConsentScreen> {
   @override
   void dispose() {
     widget.controller.removeListener(_maybeAutoRead);
+    if (widget.controller.onNavigateToGuard == _accept) {
+      widget.controller.onNavigateToGuard = null;
+    }
     super.dispose();
   }
 
@@ -63,6 +74,49 @@ class _ConsentScreenState extends State<ConsentScreen> {
     }
   }
 
+  void _accept() {
+    widget.controller.store.setConsented(true);
+    widget.controller.speech.announce(
+      'Được. Hãy cầm máy ngang tầm ngực, camera hướng về phía trước.',
+    );
+    widget.onAccepted();
+  }
+
+  /// Bàn cảm ứng Mù (Blind Touchpad) trên ConsentScreen:
+  ///  * Chạm 1 lần: đọc lại lưu ý an toàn (hoặc hỏi trước mặt có gì).
+  ///  * Chạm đúp: Bật / Tắt tiếng nhanh.
+  ///  * Nhấn giữ: Mở Micro ra lệnh giọng nói ("Đồng ý", "Bắt đầu", "Đọc chậm"...).
+  ///  * Vuốt lên / xuống: Tăng / Giảm tốc độ đọc kèm đọc thử ngay.
+  void _handleBlindTap() {
+    final c = widget.controller;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (now - _lastTapMs <= _doubleTapWindowMs) {
+      _lastTapMs = 0;
+      HapticFeedback.mediumImpact();
+      unawaited(c.toggleMute());
+      return;
+    }
+    _lastTapMs = now;
+    HapticFeedback.selectionClick();
+    _read();
+  }
+
+  void _onPointerDown(PointerDownEvent event) {
+    _pointerStart = event.position;
+  }
+
+  void _onPointerUp(PointerUpEvent event) {
+    final dy = event.position.dy - _pointerStart.dy;
+    final dx = event.position.dx - _pointerStart.dx;
+    if (dy.abs() >= 40.0 && dy.abs() > dx.abs() * 1.2) {
+      if (dy < 0) {
+        unawaited(widget.controller.stepSpeechSpeed(0.15));
+      } else {
+        unawaited(widget.controller.stepSpeechSpeed(-0.15));
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Trước khi dùng')),
@@ -70,89 +124,100 @@ class _ConsentScreenState extends State<ConsentScreen> {
       child: Column(
         children: [
           Expanded(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    color: Tone.surface,
-                    borderRadius: BorderRadius.circular(22),
-                    border: Border.all(color: Tone.warning.withValues(alpha: 0.6), width: 2),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(
-                              color: Tone.warning.withValues(alpha: 0.16),
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                            child: const Icon(
-                              Icons.warning_amber_rounded,
-                              color: Tone.warning,
-                              size: 30,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Text(
-                              'LƯU Ý AN TOÀN BẮT BUỘC',
-                              style: TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w800,
-                                color: Tone.warning,
-                                letterSpacing: 0.6,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      Text(consentTitle, style: Theme.of(context).textTheme.displaySmall),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 16),
-                for (var i = 0; i < consentBody.length; i++)
+            child: Listener(
+              behavior: HitTestBehavior.translucent,
+              onPointerDown: _onPointerDown,
+              onPointerUp: _onPointerUp,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                excludeFromSemantics: true,
+                onTap: _handleBlindTap,
+                onLongPress: widget.controller.toggleVoiceCommand,
+                child: ListView(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                children: [
                   Container(
-                    margin: const EdgeInsets.only(bottom: 10),
-                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+                    padding: const EdgeInsets.all(20),
                     decoration: BoxDecoration(
                       color: Tone.surface,
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: Tone.border, width: 1.5),
+                      borderRadius: BorderRadius.circular(22),
+                      border: Border.all(color: Tone.warning.withValues(alpha: 0.6), width: 2),
                     ),
-                    child: Row(
+                    child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Container(
-                          width: 28,
-                          height: 28,
-                          margin: const EdgeInsets.only(top: 2, right: 12),
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: Tone.surfaceRaised,
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: Tone.accent.withValues(alpha: 0.5)),
-                          ),
-                          child: Text(
-                            '${i + 1}',
-                            style: const TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w800,
-                              color: Tone.accent,
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: Tone.warning.withValues(alpha: 0.16),
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              child: const Icon(
+                                Icons.warning_amber_rounded,
+                                color: Tone.warning,
+                                size: 30,
+                              ),
                             ),
-                          ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                'LƯU Ý AN TOÀN BẮT BUỘC',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w800,
+                                  color: Tone.warning,
+                                  letterSpacing: 0.6,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                        Expanded(child: BodyText(consentBody[i])),
+                        const SizedBox(height: 12),
+                        Text(consentTitle, style: Theme.of(context).textTheme.displaySmall),
                       ],
                     ),
                   ),
-              ],
+                  const SizedBox(height: 16),
+                  for (var i = 0; i < consentBody.length; i++)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+                      decoration: BoxDecoration(
+                        color: Tone.surface,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: Tone.border, width: 1.5),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            width: 28,
+                            height: 28,
+                            margin: const EdgeInsets.only(top: 2, right: 12),
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: Tone.surfaceRaised,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: Tone.accent.withValues(alpha: 0.5)),
+                            ),
+                            child: Text(
+                              '${i + 1}',
+                              style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
+                                color: Tone.accent,
+                              ),
+                            ),
+                          ),
+                          Expanded(child: BodyText(consentBody[i])),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
           Container(
@@ -174,13 +239,7 @@ class _ConsentScreenState extends State<ConsentScreen> {
                 BigButton(
                   label: 'Tôi hiểu, cho tôi dùng',
                   icon: Icons.check_circle_rounded,
-                  onTap: () {
-                    widget.controller.store.setConsented(true);
-                    widget.controller.speech.announce(
-                      'Được. Hãy cầm máy ngang tầm ngực, camera hướng về phía trước.',
-                    );
-                    widget.onAccepted();
-                  },
+                  onTap: _accept,
                 ),
               ],
             ),
@@ -202,28 +261,51 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   GuardController get controller => widget.controller;
+  bool _autoStarted = false;
 
   @override
   void initState() {
     super.initState();
     controller.onNavigateToGuard = _openGuard;
+    controller.addListener(_maybeAutoStart);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _maybeAutoStart());
   }
 
   @override
   void didUpdateWidget(covariant HomeScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller != controller) {
+      oldWidget.controller.removeListener(_maybeAutoStart);
       oldWidget.controller.onNavigateToGuard = null;
       controller.onNavigateToGuard = _openGuard;
+      controller.addListener(_maybeAutoStart);
     }
   }
 
   @override
   void dispose() {
+    controller.removeListener(_maybeAutoStart);
     if (controller.onNavigateToGuard == _openGuard) {
       controller.onNavigateToGuard = null;
     }
     super.dispose();
+  }
+
+  /// Tự động vào thẳng màn hình Canh đường (`GuardScreen`) ngay khi mô hình &
+  /// giọng nói đã khởi tạo xong (`phase == stopped` và `detector != null`) nếu
+  /// `store.autoStart == true`. Chỉ tự mở 1 lần lúc khởi động để người dùng vẫn
+  /// có thể bấm "Dừng" quay về Trang chủ khi muốn vào Cài đặt.
+  void _maybeAutoStart() {
+    if (_autoStarted || !mounted || kSelfTest) return;
+    if (!controller.store.autoStart) return;
+    if (controller.phase == GuardPhase.stopped && controller.detector != null) {
+      _autoStarted = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && controller.store.autoStart) {
+          _openGuard();
+        }
+      });
+    }
   }
 
   void _openGuard() {

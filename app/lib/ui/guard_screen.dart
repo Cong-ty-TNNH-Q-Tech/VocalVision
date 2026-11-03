@@ -1,17 +1,20 @@
 /// Màn hình canh đường: khung nhìn + hộp vật thể + bảng cảnh báo + hai nút.
 ///
-/// Màn hình này phục vụ người KHÔNG nhìn được là chính, nên:
-///  * Chạm bất kỳ đâu trong khung = "nói cho tôi biết trước mặt có gì".
-///  * Nhấn giữ khung hình (hoặc bấm đúp Giảm âm lượng) = ra lệnh giọng nói.
+/// Màn hình này phục vụ người KHÔNG nhìn được là chính, nên toàn bộ vùng màn hình
+/// phía trên hoạt động như một **Bàn cảm ứng Mù (Blind Touchpad)**:
+///  * **Chạm 1 lần bất kỳ đâu**: "Nói cho tôi biết trước mặt có gì" (`requestDescribe`).
+///  * **Chạm đúp bất kỳ đâu**: Bật / Tắt tiếng nhanh (`toggleMute`).
+///  * **Nhấn giữ bất kỳ đâu**: Mở Micro ra lệnh bằng giọng nói (`toggleVoiceCommand`).
+///  * **Vuốt lên / Vuốt xuống bất kỳ đâu**: Tăng / Giảm tốc độ đọc (`stepSpeechSpeed`)
+///    kèm đọc thử ngay.
 ///  * Bảng cảnh báo là `liveRegion`: TalkBack đọc lại khi nội dung đổi, không cần
 ///    tìm lại tiêu điểm.
-///  * Phần hình chỉ là trợ giúp cho người còn thị lực một phần - màu hộp lấy theo
-///    mức cảnh báo để trùng với giọng đọc, kết hợp HUD radar trực quan.
 library;
 
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../app/guard_controller.dart';
 import '../engine/alert_engine.dart';
@@ -29,6 +32,10 @@ class GuardScreen extends StatefulWidget {
 }
 
 class _GuardScreenState extends State<GuardScreen> {
+  static const int _doubleTapWindowMs = 320;
+  int _lastTapMs = 0;
+  double _dragDy = 0.0;
+
   @override
   void initState() {
     super.initState();
@@ -51,6 +58,45 @@ class _GuardScreenState extends State<GuardScreen> {
     if (mounted) Navigator.of(context).pop();
   }
 
+  /// Xử lý Chạm 1 lần (Hỏi trước mặt có gì) & Chạm đúp (Bật/Tắt tiếng nhanh)
+  /// mà không gây trễ 300ms cho cú chạm đơn.
+  void _handleBlindTap() {
+    final c = widget.controller;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (now - _lastTapMs <= _doubleTapWindowMs) {
+      _lastTapMs = 0;
+      c.cancelPendingDescribe();
+      HapticFeedback.mediumImpact();
+      unawaited(c.toggleMute());
+      return;
+    }
+    _lastTapMs = now;
+    HapticFeedback.selectionClick();
+    c.requestDescribe();
+  }
+
+  void _onVerticalDragStart(DragStartDetails details) {
+    _dragDy = 0.0;
+  }
+
+  void _onVerticalDragUpdate(DragUpdateDetails details) {
+    _dragDy += details.delta.dy;
+  }
+
+  void _onVerticalDragEnd(DragEndDetails details) {
+    final c = widget.controller;
+    final vy = details.velocity.pixelsPerSecond.dy;
+    if (_dragDy <= -36.0 || vy <= -180.0) {
+      // Vuốt lên -> Tăng tốc độ đọc (+0.15x) kèm đọc thử ngay
+      _dragDy = 0.0;
+      unawaited(c.stepSpeechSpeed(0.15));
+    } else if (_dragDy >= 36.0 || vy >= 180.0) {
+      // Vuốt xuống -> Giảm tốc độ đọc (-0.15x) kèm đọc thử ngay
+      _dragDy = 0.0;
+      unawaited(c.stepSpeechSpeed(-0.15));
+    }
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.controller,
@@ -68,11 +114,29 @@ class _GuardScreenState extends State<GuardScreen> {
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
               child: Column(
                 children: [
-                  _statusRow(c),
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    excludeFromSemantics: true,
+                    onTap: _handleBlindTap,
+                    onLongPress: c.toggleVoiceCommand,
+                    onVerticalDragStart: _onVerticalDragStart,
+                    onVerticalDragUpdate: _onVerticalDragUpdate,
+                    onVerticalDragEnd: _onVerticalDragEnd,
+                    child: _statusRow(c),
+                  ),
                   const SizedBox(height: 8),
                   Expanded(child: _frameView(context, c)),
                   const SizedBox(height: 8),
-                  _alertPanel(context, c),
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    excludeFromSemantics: true,
+                    onTap: _handleBlindTap,
+                    onLongPress: c.toggleVoiceCommand,
+                    onVerticalDragStart: _onVerticalDragStart,
+                    onVerticalDragUpdate: _onVerticalDragUpdate,
+                    onVerticalDragEnd: _onVerticalDragEnd,
+                    child: _alertPanel(context, c),
+                  ),
                   const SizedBox(height: 8),
                   _controls(c),
                 ],
@@ -143,13 +207,17 @@ class _GuardScreenState extends State<GuardScreen> {
 
     return Semantics(
       button: true,
-      label: 'Nghe mô tả phía trước. Chạm vào khung hình, hoặc nhấn giữ để ra lệnh giọng nói.',
-      onTap: c.requestDescribe,
+      label:
+          'Nghe mô tả phía trước. Chạm 1 lần để hỏi có gì, chạm đúp để tắt bật tiếng, nhấn giữ để ra lệnh giọng nói, vuốt lên xuống để chỉnh tốc độ đọc.',
+      onTap: _handleBlindTap,
       onLongPress: c.toggleVoiceCommand,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: c.requestDescribe,
+        onTap: _handleBlindTap,
         onLongPress: c.toggleVoiceCommand,
+        onVerticalDragStart: _onVerticalDragStart,
+        onVerticalDragUpdate: _onVerticalDragUpdate,
+        onVerticalDragEnd: _onVerticalDragEnd,
         // TalkBack mà thấy HAI node cùng hành động chạm (node `Semantics` ở trên +
         // node do `GestureDetector` tự tạo) thì đọc đúp. Chỉ bỏ GestureDetector khỏi
         // cây ngữ nghĩa.

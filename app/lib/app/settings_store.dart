@@ -28,6 +28,7 @@ class SettingsStore {
   static const _kTtsEngine = 'vv.ttsEngine';
   static const _kSpatialAudio = 'vv.spatialAudio';
   static const _kVolumeShortcuts = 'vv.volumeShortcuts';
+  static const _kAutoStart = 'vv.autoStart';
   static const _kConsent = 'vv.consentV1';
   static const _kSource = 'vv.sourceMode';
   static const _kDescribeEvery = 'vv.describeEverySec';
@@ -72,6 +73,10 @@ class SettingsStore {
   bool get volumeShortcuts => _prefs.getBool(_kVolumeShortcuts) ?? true;
   Future<void> setVolumeShortcuts(bool v) => _prefs.setBool(_kVolumeShortcuts, v);
 
+  /// Tự động vào thẳng màn hình Canh đường ngay khi mở app. Mặc định bật cho người khiếm thị.
+  bool get autoStart => _prefs.getBool(_kAutoStart) ?? true;
+  Future<void> setAutoStart(bool v) => _prefs.setBool(_kAutoStart, v);
+
   bool get consented => _prefs.getBool(_kConsent) ?? false;
   Future<void> setConsented(bool v) => _prefs.setBool(_kConsent, v);
 
@@ -103,6 +108,7 @@ class SettingsStore {
       _kTtsEngine,
       _kSpatialAudio,
       _kVolumeShortcuts,
+      _kAutoStart,
       _kSource,
       _kDescribeEvery,
     ]) {

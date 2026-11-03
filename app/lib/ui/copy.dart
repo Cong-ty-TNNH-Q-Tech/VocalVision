@@ -120,5 +120,5 @@ const List<HelpSection> helpSections = <HelpSection>[
 ];
 
 /// Câu ngắn hướng dẫn trên màn hình canh đường.
-const String guardTapHint = 'Chạm vào màn hình để nghe trước mặt có gì';
+const String guardTapHint = 'Chạm: mô tả • Chạm đúp: tắt/bật tiếng • Giữ: giọng nói • Vuốt dọc: tốc độ';
 const String guardStopHint = 'Dừng camera và về trang chủ';

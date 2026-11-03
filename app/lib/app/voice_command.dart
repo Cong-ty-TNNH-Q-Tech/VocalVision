@@ -145,7 +145,7 @@ class VoiceCommandMatcher {
       return VoiceIntent.stopGuard;
     }
 
-    // 6. Bắt đầu canh đường
+    // 6. Bắt đầu canh đường (hoặc đồng ý màn hình Consent lần đầu)
     if (_hasAny(norm, const [
       'bat dau',
       'canh duong',
@@ -153,6 +153,9 @@ class VoiceCommandMatcher {
       'quet duong',
       'bat camera',
       'dan duong',
+      'dong y',
+      'toi hieu',
+      'cho toi dung',
       'start',
     ]) || norm == 'quet') {
       return VoiceIntent.startGuard;
