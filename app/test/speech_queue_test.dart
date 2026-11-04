@@ -18,6 +18,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:vocal_vision/app/guard_controller.dart';
@@ -690,6 +691,24 @@ void main() {
       // Vì đã hoàn tác lastSpokenMs, cảnh báo được tạo lại ngay lập tức
       expect(res2.alerts, isNotEmpty);
       expect(res2.alerts.first.key, equals(alert.key));
+    });
+
+    test('GuardController xử lý vòng đời ứng dụng: vào nền thì tạm dừng và phát thông báo', () async {
+      SharedPreferences.setMockInitialValues({});
+      final pref = await SharedPreferences.getInstance();
+      final store = SettingsStore(pref);
+      final speech = readyService();
+      final controller = GuardController(speech: speech, store: store);
+
+      controller.phase = GuardPhase.running;
+      controller.didChangeAppLifecycleState(AppLifecycleState.paused);
+
+      expect(controller.phase, isNot(GuardPhase.running));
+      expect(controller.statusMessage, contains('Tạm dừng'));
+
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await speech.dispose();
+      controller.dispose();
     });
   });
 }

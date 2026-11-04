@@ -14,6 +14,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../engine/alert_engine.dart';
@@ -57,7 +58,7 @@ class AlertLine {
   final DateTime at;
 }
 
-class GuardController extends ChangeNotifier {
+class GuardController extends ChangeNotifier with WidgetsBindingObserver {
   GuardController({required this.speech, required this.store}) {
     settings = store.loadGuardSettings();
     speech.speed = store.speechSpeed;
@@ -69,6 +70,9 @@ class GuardController extends ChangeNotifier {
       onVoiceResult: _onVoiceResult,
       onVoiceStatus: _onVoiceStatus,
     );
+    try {
+      WidgetsBinding.instance.addObserver(this);
+    } catch (_) {}
   }
 
   final SpeechService speech;
@@ -425,7 +429,7 @@ class GuardController extends ChangeNotifier {
       if (!wasFailed) statusMessage = 'Đã dừng.';
     }
     if (wasRunning) speech.announce('Đã dừng canh đường.');
-    notifyListeners();
+    if (!_disposed) notifyListeners();
   }
 
   Future<void> _shutSource(FrameSource? s) async {
@@ -1304,8 +1308,46 @@ class GuardController extends ChangeNotifier {
 
   Duration get elapsed => _since == null ? Duration.zero : DateTime.now().difference(_since!);
 
+  bool _pausedByLifecycle = false;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (_disposed) return;
+    switch (state) {
+      case AppLifecycleState.paused:
+      case AppLifecycleState.inactive:
+        if (phase == GuardPhase.running) {
+          _pausedByLifecycle = true;
+          speech.announce('Ứng dụng vào nền, tạm dừng canh đường.');
+          try {
+            HapticFeedback.mediumImpact();
+          } catch (_) {}
+          unawaited(stopGuard());
+          statusMessage = 'Tạm dừng do vào nền. Quay lại app để tiếp tục.';
+          notifyListeners();
+        }
+        break;
+      case AppLifecycleState.resumed:
+        if (_pausedByLifecycle) {
+          _pausedByLifecycle = false;
+          speech.announce('Đã quay lại ứng dụng. Đang tiếp tục canh đường.');
+          try {
+            HapticFeedback.mediumImpact();
+          } catch (_) {}
+          unawaited(startGuard());
+        }
+        break;
+      case AppLifecycleState.detached:
+      case AppLifecycleState.hidden:
+        break;
+    }
+  }
+
   @override
   void dispose() {
+    try {
+      WidgetsBinding.instance.removeObserver(this);
+    } catch (_) {}
     _disposed = true;
     _shift++; // mọi await đang dở trong startGuard/_process sẽ tự hủy
     _describeTimer?.cancel();
