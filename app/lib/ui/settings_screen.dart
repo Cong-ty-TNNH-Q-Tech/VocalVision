@@ -234,47 +234,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 _notify(v ? 'Đã bật báo đèn giao thông.' : 'Đã tắt báo đèn giao thông.');
               },
             ),
-            const SectionTitle('Ngưỡng tin cậy dự đoán (Confidence Threshold)', icon: Icons.tune_rounded),
-            ChoiceRow(
-              label: '45% - Độ chính xác cao (Khuyến nghị của thầy)',
-              hint: 'Loại bỏ triệt để báo nhầm, báo ảo (nhầm điện thoại thành tủ lạnh, chuột thành chậu cây)',
-              selected: (c.store.confThreshold - 0.45).abs() < 0.03,
-              onTap: () async {
-                await c.setConfThreshold(0.45);
-                _say('Đã đặt ngưỡng dự đoán bốn mươi lăm phần trăm.');
-                _notify('Đã chọn: Ngưỡng 45% (Độ chính xác cao)');
-              },
-            ),
-            ChoiceRow(
-              label: '55% - Rất chắc chắn (Chống nhầm tuyệt đối)',
-              hint: 'Chỉ cảnh báo khi mô hình cực kỳ chắc chắn, triệt tiêu hoàn toàn nhiễu',
-              selected: (c.store.confThreshold - 0.55).abs() < 0.03,
-              onTap: () async {
-                await c.setConfThreshold(0.55);
-                _say('Đã đặt ngưỡng dự đoán năm mươi lăm phần trăm.');
-                _notify('Đã chọn: Ngưỡng 55% (Rất chắc chắn)');
-              },
-            ),
-            ChoiceRow(
-              label: '35% - Cân bằng tiêu chuẩn',
-              hint: 'Cân bằng giữa phát hiện sớm và độ chính xác',
-              selected: (c.store.confThreshold - 0.35).abs() < 0.03,
-              onTap: () async {
-                await c.setConfThreshold(0.35);
-                _say('Đã đặt ngưỡng dự đoán ba mươi lăm phần trăm.');
-                _notify('Đã chọn: Ngưỡng 35% (Cân bằng tiêu chuẩn)');
-              },
-            ),
-            ChoiceRow(
-              label: '25% - Nhạy tối đa (Dễ báo nhầm)',
-              hint: 'Mức nhạy gốc của YOLO, cảnh báo nhiều vật nhưng dễ nhầm ở góc hẹp',
-              selected: (c.store.confThreshold - 0.25).abs() < 0.03,
-              onTap: () async {
-                await c.setConfThreshold(0.25);
-                _say('Đã đặt ngưỡng dự đoán hai mươi lăm phần trăm.');
-                _notify('Đã chọn: Ngưỡng 25% (Nhạy tối đa)');
-              },
-            ),
             const SectionTitle('Độ chi tiết', icon: Icons.layers_rounded),
             for (final e in verbosityLabel.entries)
               ChoiceRow(
