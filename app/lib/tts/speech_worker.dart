@@ -122,7 +122,7 @@ class SpeechWorker implements SpeechSynthesizer {
     final health = SynthHealth();
 
     late final StreamSubscription<dynamic> sub;
-    late final void Function() markDead;
+    void markDead() => health.dead = true;
     void failAllPending(Object e) {
       if (pending.isEmpty) return;
       for (final completer in pending.values) {
@@ -194,8 +194,6 @@ class SpeechWorker implements SpeechSynthesizer {
       onExit: receivePort.sendPort,
       errorsAreFatal: true,
     );
-
-    markDead = () => health.dead = true;
 
     try {
       final sampleRate = await handshake.future;

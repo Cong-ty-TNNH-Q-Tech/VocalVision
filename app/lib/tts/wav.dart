@@ -105,28 +105,115 @@ Uint8List encodeWav16Stereo(Float32List left, Float32List right, int sampleRate)
   return out;
 }
 
-/// Giải mã WAV 16-bit PCM về mảng mẫu mono `Float32List` và `sampleRate`.
+/// Giải mã WAV (duyệt chunk RIFF fmt/data linh hoạt, hỗ trợ header có chunk phụ
+/// và các định dạng 16-bit, 8-bit hoặc 32-bit float) về mono `Float32List` và `sampleRate`.
 ({Float32List samples, int sampleRate}) decodeWav16Mono(Uint8List wav) {
-  if (wav.length < _headerBytes) {
+  if (wav.length < 12) {
     return (samples: Float32List(0), sampleRate: 16000);
   }
   final d = ByteData.sublistView(wav);
-  final channels = d.getUint16(22, Endian.little).clamp(1, 2);
-  final sampleRate = d.getUint32(24, Endian.little).clamp(8000, 96000);
-  final dataBytes = wav.length - _headerBytes;
-  final frameBytes = 2 * channels;
-  final frames = dataBytes ~/ frameBytes;
-  final out = Float32List(frames);
-  var at = _headerBytes;
-  for (var i = 0; i < frames; i++) {
-    if (channels == 1) {
-      out[i] = d.getInt16(at, Endian.little) / 32768.0;
-    } else {
-      final l = d.getInt16(at, Endian.little) / 32768.0;
-      final r = d.getInt16(at + 2, Endian.little) / 32768.0;
-      out[i] = 0.5 * (l + r);
+  // Kiểm tra FourCC 'RIFF' và 'WAVE'
+  final isRiff = d.getUint32(0, Endian.big) == 0x52494646 &&
+      d.getUint32(8, Endian.big) == 0x57415645;
+
+  int channels = 1;
+  int sampleRate = 16000;
+  int bitsPerSample = 16;
+  int audioFormat = 1; // 1 = PCM, 3 = IEEE float
+  int? dataOffset;
+  int dataLength = 0;
+
+  if (isRiff) {
+    int offset = 12;
+    while (offset + 8 <= wav.length) {
+      final chunkId = d.getUint32(offset, Endian.big);
+      final chunkSize = d.getUint32(offset + 4, Endian.little);
+      final chunkDataOffset = offset + 8;
+
+      if (chunkId == 0x666D7420) {
+        // Chunk 'fmt '
+        if (chunkDataOffset + 16 <= wav.length) {
+          audioFormat = d.getUint16(chunkDataOffset, Endian.little);
+          channels = d.getUint16(chunkDataOffset + 2, Endian.little).clamp(1, 8);
+          sampleRate = d.getUint32(chunkDataOffset + 4, Endian.little).clamp(8000, 96000);
+          bitsPerSample = d.getUint16(chunkDataOffset + 14, Endian.little);
+        }
+      } else if (chunkId == 0x64617461) {
+        // Chunk 'data'
+        dataOffset = chunkDataOffset;
+        dataLength = math.min(chunkSize, wav.length - dataOffset);
+        break;
+      }
+      // Bước nhảy sang chunk kế tiếp (căn biên 2 byte chẵn theo chuẩn RIFF)
+      offset += 8 + chunkSize + (chunkSize % 2);
     }
-    at += frameBytes;
+  }
+
+  // Fallback nếu không tìm thấy chunk 'data' hợp lệ
+  if (dataOffset == null) {
+    if (wav.length >= _headerBytes) {
+      channels = d.getUint16(22, Endian.little).clamp(1, 2);
+      sampleRate = d.getUint32(24, Endian.little).clamp(8000, 96000);
+      dataOffset = _headerBytes;
+      dataLength = wav.length - _headerBytes;
+    } else {
+      return (samples: Float32List(0), sampleRate: sampleRate);
+    }
+  }
+
+  final bytesPerSample = (bitsPerSample ~/ 8).clamp(1, 4);
+  final frameBytes = bytesPerSample * channels;
+  if (frameBytes == 0) return (samples: Float32List(0), sampleRate: sampleRate);
+
+  final frames = dataLength ~/ frameBytes;
+  final out = Float32List(frames);
+
+  var at = dataOffset;
+  if (bitsPerSample == 16 && (audioFormat == 1 || audioFormat == 0xFFFE)) {
+    for (var i = 0; i < frames; i++) {
+      if (channels == 1) {
+        out[i] = d.getInt16(at, Endian.little) / 32768.0;
+      } else {
+        final l = d.getInt16(at, Endian.little) / 32768.0;
+        final r = d.getInt16(at + 2, Endian.little) / 32768.0;
+        out[i] = 0.5 * (l + r);
+      }
+      at += frameBytes;
+    }
+  } else if (bitsPerSample == 32 && audioFormat == 3) {
+    for (var i = 0; i < frames; i++) {
+      if (channels == 1) {
+        out[i] = d.getFloat32(at, Endian.little);
+      } else {
+        final l = d.getFloat32(at, Endian.little);
+        final r = d.getFloat32(at + 4, Endian.little);
+        out[i] = 0.5 * (l + r);
+      }
+      at += frameBytes;
+    }
+  } else if (bitsPerSample == 8) {
+    for (var i = 0; i < frames; i++) {
+      if (channels == 1) {
+        out[i] = (d.getUint8(at) - 128) / 128.0;
+      } else {
+        final l = (d.getUint8(at) - 128) / 128.0;
+        final r = (d.getUint8(at + 1) - 128) / 128.0;
+        out[i] = 0.5 * (l + r);
+      }
+      at += frameBytes;
+    }
+  } else {
+    // Mặc định đọc 16-bit PCM
+    for (var i = 0; i < frames; i++) {
+      if (channels == 1) {
+        out[i] = d.getInt16(at, Endian.little) / 32768.0;
+      } else {
+        final l = d.getInt16(at, Endian.little) / 32768.0;
+        final r = d.getInt16(at + 2, Endian.little) / 32768.0;
+        out[i] = 0.5 * (l + r);
+      }
+      at += frameBytes;
+    }
   }
   return (samples: out, sampleRate: sampleRate);
 }

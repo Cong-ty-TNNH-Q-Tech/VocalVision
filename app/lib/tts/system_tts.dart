@@ -4,7 +4,7 @@
 /// Lợi ích:
 ///  * Không cần thêm thư viện ngoài trong `pubspec.yaml` (tránh mọi xung đột
 ///    Gradle / NDK với `onnxruntime` và `sherpa_onnx`).
-///  * Dùng метод `synthesizeToFile` của Android để trả về mảng byte WAV chuẩn
+///  * Dùng phương thức `synthesizeToFile` của Android để trả về mảng byte WAV chuẩn
 ///    cho `SpeechService`, giúp giữ nguyên 100% cơ chế hàng đợi an toàn:
 ///    chen ngang khi có `CRITICAL`, bấm `Im lặng` cắt lời ngay, đếm lỗi loa,
 ///    và đo thời lượng phát thật.

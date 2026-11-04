@@ -1,6 +1,7 @@
 /// Kiểm tra chuyên sâu tầng Audio DSP, xử lý tín hiệu và triệt tiêu tiếng rè/ngắt quãng.
 library;
 
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -183,6 +184,26 @@ void main() {
       final audio = await composer.synthesize(text, speed: 1.10);
       expect(audio, isNotNull);
       expect(audio!.seconds, greaterThan(0.5));
+    });
+
+    test('decodeWav16Mono: giải mã chính xác WAV có chunk phụ (JUNK/LIST) trước data', () {
+      final samples = Float32List.fromList([0.1, -0.2, 0.3, -0.4, 0.5]);
+      final normalWav = encodeWav16(samples, 16000);
+
+      // Tạo một WAV có chèn chunk JUNK (12 bytes) giữa fmt và data
+      final withJunk = BytesBuilder();
+      withJunk.add(normalWav.sublist(0, 36)); // RIFF, WAVE, fmt (16 bytes)
+      withJunk.add(utf8.encode('JUNK')); // chunk id
+      withJunk.add([4, 0, 0, 0]); // chunk size = 4
+      withJunk.add([1, 2, 3, 4]); // chunk data
+      withJunk.add(normalWav.sublist(36)); // data chunk và payload
+
+      final decoded = decodeWav16Mono(withJunk.toBytes());
+      expect(decoded.sampleRate, 16000);
+      expect(decoded.samples.length, samples.length);
+      for (var i = 0; i < samples.length; i++) {
+        expect(decoded.samples[i], closeTo(samples[i], 0.001));
+      }
     });
   });
 }
