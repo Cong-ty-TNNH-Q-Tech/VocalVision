@@ -427,21 +427,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ],
           ),
           const SizedBox(height: 12),
-          Semantics(
-            label: 'Thanh trượt tốc độ đọc, hiện là $shown lần, mức $tag',
-            child: Slider(
-              value: _speed.clamp(0.5, 1.4),
-              min: 0.5,
-              max: 1.4,
-              divisions: 18,
-              label: '${shown}x',
-              activeColor: Tone.accent,
-              onChanged: (v) {
-                setState(() => _speed = v);
-                unawaited(c.setSpeechSpeed(v));
-              },
-              onChangeEnd: (v) => unawaited(_applySpeed(v)),
-            ),
+          Slider(
+            value: _speed.clamp(0.5, 1.4),
+            min: 0.5,
+            max: 1.4,
+            divisions: 18,
+            label: '${shown}x',
+            semanticFormatterCallback: (double v) => 'Tốc độ đọc ${v.toStringAsFixed(2)} lần, mức $tag',
+            activeColor: Tone.accent,
+            onChanged: (v) {
+              setState(() => _speed = v);
+              unawaited(c.setSpeechSpeed(v));
+            },
+            onChangeEnd: (v) => unawaited(_applySpeed(v)),
           ),
         ],
       ),
@@ -503,7 +501,7 @@ class _SpeedPresetButton extends StatelessWidget {
   Widget build(BuildContext context) => Semantics(
     button: true,
     selected: selected,
-    label: 'Mức tốc độ $label${selected ? ", đang chọn" : ""}',
+    label: 'Mức tốc độ $label',
     child: Material(
       color: selected ? Tone.accent : Tone.surfaceRaised,
       borderRadius: BorderRadius.circular(14),
@@ -513,31 +511,33 @@ class _SpeedPresetButton extends StatelessWidget {
           onTap();
         },
         borderRadius: BorderRadius.circular(14),
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 48),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: selected ? Tone.accent : Tone.border,
-              width: selected ? 2.0 : 1.5,
+        child: ExcludeSemantics(
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 48),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: selected ? Tone.accent : Tone.border,
+                width: selected ? 2.0 : 1.5,
+              ),
+              boxShadow: selected
+                  ? [
+                      BoxShadow(
+                        color: Tone.accent.withValues(alpha: 0.25),
+                        blurRadius: 10,
+                        offset: const Offset(0, 2),
+                      ),
+                    ]
+                  : null,
             ),
-            boxShadow: selected
-                ? [
-                    BoxShadow(
-                      color: Tone.accent.withValues(alpha: 0.25),
-                      blurRadius: 10,
-                      offset: const Offset(0, 2),
-                    ),
-                  ]
-                : null,
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w700,
-              color: selected ? Colors.black : Tone.fg,
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+                color: selected ? Colors.black : Tone.fg,
+              ),
             ),
           ),
         ),

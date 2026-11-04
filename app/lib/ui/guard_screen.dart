@@ -694,7 +694,8 @@ class _GuardScreenState extends State<GuardScreen> {
       label: lines.isEmpty
           ? 'Chưa có cảnh báo nào'
           : [for (final l in lines) l.text].join('. '),
-      child: Container(
+      child: ExcludeSemantics(
+        child: Container(
         constraints: BoxConstraints(
           minHeight: (86 / scale).clamp(44.0, 86.0),
           maxHeight: (142 / scale).clamp(70.0, 142.0),
@@ -775,6 +776,7 @@ class _GuardScreenState extends State<GuardScreen> {
                   ],
                 ),
               ),
+        ),
       ),
     );
   }

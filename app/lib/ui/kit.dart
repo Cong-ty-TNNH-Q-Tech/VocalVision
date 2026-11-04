@@ -196,8 +196,9 @@ class BigButton extends StatelessWidget {
                 }
               : null,
           borderRadius: BorderRadius.circular(22),
-          child: Container(
-            constraints: BoxConstraints(
+          child: ExcludeSemantics(
+            child: Container(
+              constraints: BoxConstraints(
               minHeight: compact ? 82 : (isGlowing ? 98 : 94),
               minWidth: double.infinity,
             ),
@@ -310,6 +311,7 @@ class BigButton extends StatelessWidget {
               ],
             ),
           ),
+          ),
         ),
       ),
     );
@@ -397,9 +399,7 @@ class ChoiceRow extends StatelessWidget {
     child: Semantics(
       button: true,
       selected: selected,
-      label: hint == null
-          ? '$label${selected ? ', đã chọn' : ''}'
-          : '$label. $hint${selected ? ', đã chọn' : ''}',
+      label: hint == null ? label : '$label. $hint',
       child: Material(
         color: selected ? Tone.accent.withValues(alpha: 0.14) : Tone.surface,
         borderRadius: BorderRadius.circular(20),
@@ -409,8 +409,9 @@ class ChoiceRow extends StatelessWidget {
             onTap();
           },
           borderRadius: BorderRadius.circular(20),
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 74),
+          child: ExcludeSemantics(
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 74),
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(20),
@@ -474,6 +475,7 @@ class ChoiceRow extends StatelessWidget {
               ],
             ),
           ),
+          ),
         ),
       ),
     ),
@@ -512,8 +514,9 @@ class BigSwitchRow extends StatelessWidget {
               onChanged(!value);
             },
             borderRadius: BorderRadius.circular(20),
-            child: Container(
-              constraints: const BoxConstraints(minHeight: 76),
+            child: ExcludeSemantics(
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 76),
               padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(20),
@@ -591,6 +594,7 @@ class BigSwitchRow extends StatelessWidget {
                   ),
                 ],
               ),
+            ),
             ),
           ),
         ),
