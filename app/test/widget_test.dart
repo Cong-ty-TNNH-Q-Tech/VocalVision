@@ -354,4 +354,42 @@ void main() {
     expect(cBroken.statusMessage, isNotNull);
   });
 
+
+  testWidgets('Settings: đồng bộ tốc độ đọc từ controller & yêu cầu xác nhận khi đặt lại mọi cài đặt', (tester) async {
+    usePhoneSurface(tester);
+    final controller = await buildController(consented: true);
+    final synth = _TestSynth();
+    final speech = SpeechService(out: _TestAudioOut());
+    speech.attachSynthesizer(synth);
+    await speech.boot();
+    final c = GuardController(speech: speech, store: controller.store);
+
+    await tester.pumpWidget(wrap(c, SettingsScreen(controller: c)));
+    await tester.pumpAndSettle();
+
+    // 1. Tốc độ đổi bên ngoài (ví dụ từ giọng nói) -> UI tự cập nhật theo controller
+    await c.setSpeechSpeed(1.10);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('1.10x'), findsWidgets);
+
+    // 2. Nút "Đặt lại mọi cài đặt": phải hiện hộp thoại xác nhận
+    final resetBtn = find.text('Đặt lại mọi cài đặt');
+    await reveal(tester, resetBtn);
+    await tester.tap(resetBtn);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Đặt lại mọi cài đặt?'), findsOneWidget);
+    // Bấm Hủy bỏ -> không đổi cài đặt
+    await tester.tap(find.text('Hủy bỏ'));
+    await tester.pumpAndSettle();
+    expect(c.speech.speed, closeTo(1.10, 1e-4));
+
+    // Bấm lại và chọn Đặt lại -> khôi phục về mặc định (0.85x)
+    await tester.tap(resetBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Đặt lại'));
+    await tester.pumpAndSettle();
+    expect(c.speech.speed, closeTo(0.85, 1e-4));
+  });
+
 }

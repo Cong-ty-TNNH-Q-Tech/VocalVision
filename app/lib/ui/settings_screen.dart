@@ -30,6 +30,7 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   late double _speed = widget.controller.speech.speed.clamp(0.5, 1.4);
   bool _classesOpen = false;
+  bool _isDraggingSlider = false;
 
   GuardController get c => widget.controller;
 
@@ -77,6 +78,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     String? visual,
   }) async {
     await c.applySettings(f(c.settings));
+    if (!mounted) return;
     _say(spoken);
     _notify(visual ?? spoken);
   }
@@ -84,8 +86,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _applySpeed(double next, {bool speakSample = true}) async {
     final clamped = (next * 20).round() / 20.0; // làm tròn bậc 0.05
     final safe = clamped.clamp(0.5, 1.4);
+    if (!mounted) return;
     setState(() => _speed = safe);
     await c.setSpeechSpeed(safe);
+    if (!mounted) return;
     _notify('Đã đổi tốc độ đọc: ${safe.toStringAsFixed(2)}x (${_speedTag(safe)})');
     if (speakSample) {
       _say('Cẩn thận. Người phía trước, cách hai bước.');
@@ -103,7 +107,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: c,
-    builder: (context, _) => Scaffold(
+    builder: (context, _) {
+      if (!_isDraggingSlider) {
+        _speed = c.speech.speed.clamp(0.5, 1.4);
+      }
+      return Scaffold(
       appBar: const TopBar(title: 'Cài đặt'),
       body: SafeArea(
         child: ListView(
@@ -368,7 +376,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ],
         ),
       ),
-    ),
+    );
+    },
   );
 
   Widget _speedSlider() {
@@ -435,11 +444,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
             label: '${shown}x',
             semanticFormatterCallback: (double v) => 'Tốc độ đọc ${v.toStringAsFixed(2)} lần, mức $tag',
             activeColor: Tone.accent,
+            onChangeStart: (_) {
+              _isDraggingSlider = true;
+            },
             onChanged: (v) {
               setState(() => _speed = v);
-              unawaited(c.setSpeechSpeed(v));
             },
-            onChangeEnd: (v) => unawaited(_applySpeed(v)),
+            onChangeEnd: (v) async {
+              _isDraggingSlider = false;
+              await _applySpeed(v);
+            },
           ),
         ],
       ),
@@ -447,6 +461,38 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _reset() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: true,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Tone.surfaceRaised,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(24),
+          side: const BorderSide(color: Tone.border, width: 2),
+        ),
+        title: const Text(
+          'Đặt lại mọi cài đặt?',
+          style: TextStyle(color: Tone.fg, fontWeight: FontWeight.w800, fontSize: 22),
+        ),
+        content: const Text(
+          'Mọi tùy chọn về giọng nói, âm thanh 3D, độ nhạy và danh sách vật thể sẽ được khôi phục về mặc định.',
+          style: TextStyle(color: Tone.dim, fontSize: 16, height: 1.4),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Hủy bỏ', style: TextStyle(fontSize: 16, color: Tone.dim)),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Tone.critical),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Đặt lại', style: TextStyle(fontSize: 16, color: Colors.black, fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
     await c.store.resetKeepingConsent();
     await c.applySettings(c.store.loadGuardSettings());
     await c.setTtsEngine(c.store.ttsEngine);
@@ -454,11 +500,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
     await c.setVolumeShortcuts(c.store.volumeShortcuts);
     await c.setAutoStart(c.store.autoStart);
     await c.setStreetScene(c.store.streetScene);
-    setState(() => _speed = c.store.speechSpeed);
-    await c.setSpeechSpeed(_speed);
+    final defSpeed = c.store.speechSpeed;
+    await c.setSpeechSpeed(defSpeed);
     c.speech.setMuted(c.store.muted);
-    _say('Đã đặt lại cài đặt mặc định.');
-    _notify('Đã khôi phục toàn bộ cài đặt về mặc định.');
+    if (mounted) {
+      setState(() => _speed = defSpeed);
+      _say('Đã đặt lại cài đặt mặc định.');
+      _notify('Đã khôi phục toàn bộ cài đặt về mặc định.');
+    }
   }
 
   /// Những lớp có thể bật/tắt: bỏ qua nhóm `ignored` (cảnh báo chúng là nhiễu)
