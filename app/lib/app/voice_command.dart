@@ -26,6 +26,7 @@ enum VoiceIntent {
   spatialOff,
   status,
   simulate,
+  switchCamera,
 }
 
 /// Khử dấu tiếng Việt về bảng chữ cái ASCII thường để so khớp bền vững trước
@@ -173,7 +174,27 @@ class VoiceCommandMatcher {
       return VoiceIntent.simulate;
     }
 
-    // 8. Kiểm tra trạng thái máy
+    // 8. Đổi camera trước / sau
+    if (_hasAny(norm, const [
+      'doi camera',
+      'xoay camera',
+      'chuyen camera',
+      'lat camera',
+      'doi cam',
+      'xoay cam',
+      'chuyen cam',
+      'lat cam',
+      'camera truoc',
+      'camera sau',
+      'cam truoc',
+      'cam sau',
+      'switch camera',
+      'flip camera',
+    ])) {
+      return VoiceIntent.switchCamera;
+    }
+
+    // 9. Kiểm tra trạng thái máy
     if (_hasAny(norm, const [
       'trang thai',
       'kiem tra',

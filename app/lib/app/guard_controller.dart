@@ -854,6 +854,38 @@ class GuardController extends ChangeNotifier {
         speech.enqueue(Utterance(healthLine(), tag: 'test'));
       case VoiceIntent.simulate:
         triggerEmulatorSimulation();
+      case VoiceIntent.switchCamera:
+        unawaited(switchCamera());
+    }
+    notifyListeners();
+  }
+
+  /// Đổi qua lại giữa Camera sau và Camera trước trong ca trực thời gian thực.
+  String get sourceLabel => source?.label ?? '';
+
+  Future<void> switchCamera() async {
+    final s = source;
+    if (s == null) return;
+    if (!s.canSwitchCamera) {
+      statusMessage = 'Nguồn hiện tại không hỗ trợ đổi camera';
+      speech.announce('Nguồn hiện tại không hỗ trợ đổi camera');
+      notifyListeners();
+      return;
+    }
+    HapticFeedback.selectionClick();
+    statusMessage = 'Đang chuyển đổi camera...';
+    notifyListeners();
+
+    final ok = await s.switchCamera();
+    if (ok) {
+      HapticFeedback.mediumImpact();
+      final isFront = s.label.contains('trước');
+      statusMessage = 'Đang quét: ';
+      speech.announce(isFront ? 'Đã chuyển sang camera trước' : 'Đã chuyển sang camera sau');
+    } else {
+      HapticFeedback.heavyImpact();
+      statusMessage = 'Thiết bị không có camera khác để chuyển';
+      speech.announce('Thiết bị chỉ có một camera');
     }
     notifyListeners();
   }

@@ -40,6 +40,12 @@ abstract class FrameSource {
 
   /// Controller camera thật nếu nguồn hình ảnh là camera thiết bị.
   CameraController? get cameraController => null;
+
+  /// Thiết bị có thể đổi chiều camera (sau <-> trước) được hay không.
+  bool get canSwitchCamera => false;
+
+  /// Đổi giữa camera sau và camera trước nếu thiết bị có nhiều camera.
+  Future<bool> switchCamera() async => false;
 }
 
 /// Giải mã một ảnh (JPEG/PNG) thành `RawFrame` RGBA.
@@ -68,6 +74,12 @@ Future<RawFrame> decodeImageToFrame(Uint8List bytes, {int? tMs}) async {
 class ReplayFrameSource implements FrameSource {
   @override
   CameraController? get cameraController => null;
+
+  @override
+  bool get canSwitchCamera => false;
+
+  @override
+  Future<bool> switchCamera() async => false;
 
   ReplayFrameSource(this.assetKeys, {this.interval = const Duration(milliseconds: 400)});
 
@@ -158,12 +170,22 @@ class ReplayFrameSource implements FrameSource {
 /// làm Camera2 HAL ném `IllegalArgumentException` trên main thread khiến app bị văng
 /// ngay lập tức khi mở camera. Để null để CameraX tự chọn dải tối ưu của phần cứng.
 class CameraFrameSource implements FrameSource {
-  CameraFrameSource({this.preset = ResolutionPreset.medium, this.targetFps});
+  CameraFrameSource({
+    this.preset = ResolutionPreset.medium,
+    this.targetFps,
+    CameraLensDirection initialLensDirection = CameraLensDirection.back,
+  }) : _currentLens = initialLensDirection;
 
   final ResolutionPreset preset;
   final int? targetFps;
 
   CameraController? _controller;
+  CameraDescription? _currentDesc;
+  CameraLensDirection _currentLens;
+  List<CameraDescription> _cachedCameras = const [];
+  void Function(RawFrame frame)? _onFrameCallback;
+  bool Function()? _isBusyCallback;
+  bool _switching = false;
   bool _running = false;
 
   /// Cờ "người dùng đã bấm Dừng trong lúc start() còn đang await".
@@ -188,6 +210,11 @@ class CameraFrameSource implements FrameSource {
 
   @override
   bool get isLive => true;
+
+  @override
+  bool get canSwitchCamera => _cachedCameras.length > 1 || _cachedCameras.isEmpty;
+
+  CameraLensDirection get currentLens => _currentLens;
 
   /// Dọn sạch rồi báo "lệnh mở đã bị hủy" nếu người dùng bấm Dừng giữa chừng.
   /// Ném lỗi để `startGuard` đi đúng một đường xử lý thất bại duy nhất.
@@ -217,10 +244,13 @@ class CameraFrameSource implements FrameSource {
   Future<void> start(void Function(RawFrame frame) onFrame, {bool Function()? isBusy}) async {
     if (_running) return;
     _stopRequested = false;
+    _onFrameCallback = onFrame;
+    _isBusyCallback = isBusy;
 
     List<CameraDescription> cameras = const [];
     try {
       cameras = await availableCameras();
+      _cachedCameras = cameras;
     } on CameraException catch (e) {
       throw StateError(
         'lỗi tìm camera (${e.code}: ${e.description ?? 'không rõ lý do'})',
@@ -235,15 +265,17 @@ class CameraFrameSource implements FrameSource {
 
     await _abortIfCancelled(null);
     if (cameras.isEmpty) throw StateError('máy không có camera nào');
-    final back = cameras.firstWhere(
-      (c) => c.lensDirection == CameraLensDirection.back,
+    final selected = cameras.firstWhere(
+      (c) => c.lensDirection == _currentLens,
       orElse: () => cameras.first,
     );
+    _currentDesc = selected;
+    _currentLens = selected.lensDirection;
 
     CameraController? controller;
     try {
       controller = CameraController(
-        back,
+        selected,
         preset,
         enableAudio: false,
         imageFormatGroup: ImageFormatGroup.yuv420,
@@ -255,12 +287,12 @@ class CameraFrameSource implements FrameSource {
 
       _controller = controller;
       // App khóa chiều dọc: ảnh phải xoay thêm đúng sensorOrientation để đứng.
-      _rotation = ((back.sensorOrientation / 90).round() * 90) % 360;
+      _rotation = ((selected.sensorOrientation / 90).round() * 90) % 360;
       final ps = controller.value.previewSize;
       final sizeStr = ps != null ? '${ps.width.toInt()}x${ps.height.toInt()}' : '';
-      final dirName = back.lensDirection == CameraLensDirection.back
+      final dirName = selected.lensDirection == CameraLensDirection.back
           ? 'Camera sau'
-          : (back.lensDirection == CameraLensDirection.front ? 'Camera trước' : 'Camera');
+          : (selected.lensDirection == CameraLensDirection.front ? 'Camera trước' : 'Camera');
       _label = '$dirName $sizeStr'.trim();
 
       await controller.startImageStream((CameraImage image) {
@@ -318,6 +350,112 @@ class CameraFrameSource implements FrameSource {
   }
 
   @override
+  Future<bool> switchCamera() async {
+    if (_switching || !_running || _stopRequested) return false;
+    _switching = true;
+    try {
+      var cameras = _cachedCameras;
+      if (cameras.isEmpty) {
+        try {
+          cameras = await availableCameras();
+          _cachedCameras = cameras;
+        } catch (_) {}
+      }
+      if (cameras.length <= 1) return false;
+
+      final targetDirection = _currentLens == CameraLensDirection.back
+          ? CameraLensDirection.front
+          : CameraLensDirection.back;
+
+      final nextDesc = cameras.firstWhere(
+        (c) => c.lensDirection == targetDirection,
+        orElse: () => cameras.firstWhere(
+          (c) => c != _currentDesc,
+          orElse: () => cameras.first,
+        ),
+      );
+
+      if (nextDesc == _currentDesc) {
+        return false;
+      }
+
+      final oldController = _controller;
+      _controller = null;
+      if (oldController != null) {
+        try {
+          if (oldController.value.isStreamingImages) {
+            await oldController.stopImageStream();
+          }
+        } catch (e) {
+          debugPrint('CameraFrameSource switch stopImageStream error: $e');
+        }
+        try {
+          await oldController.dispose();
+        } catch (e) {
+          debugPrint('CameraFrameSource switch dispose error: $e');
+        }
+      }
+
+      if (!_running || _stopRequested) return false;
+
+      final nextController = CameraController(
+        nextDesc,
+        preset,
+        enableAudio: false,
+        imageFormatGroup: ImageFormatGroup.yuv420,
+      );
+
+      await nextController.initialize();
+      if (!_running || _stopRequested) {
+        try {
+          await nextController.dispose();
+        } catch (_) {}
+        return false;
+      }
+
+      _controller = nextController;
+      _currentDesc = nextDesc;
+      _currentLens = nextDesc.lensDirection;
+      _rotation = ((nextDesc.sensorOrientation / 90).round() * 90) % 360;
+
+      final ps = nextController.value.previewSize;
+      final sizeStr = ps != null ? '${ps.width.toInt()}x${ps.height.toInt()}' : '';
+      final dirName = nextDesc.lensDirection == CameraLensDirection.back
+          ? 'Camera sau'
+          : (nextDesc.lensDirection == CameraLensDirection.front ? 'Camera trước' : 'Camera');
+      _label = '$dirName $sizeStr'.trim();
+
+      final onFrame = _onFrameCallback;
+      if (onFrame != null) {
+        await nextController.startImageStream((CameraImage image) {
+          if (!_running) return;
+          if (_isBusyCallback != null && _isBusyCallback!()) return;
+          try {
+            final frame = nv21Frame(
+              image,
+              rotation: _rotation,
+              outBuffer: _cachedNv21Buffer,
+            );
+            if (frame != null) {
+              _cachedNv21Buffer = frame.pixels;
+              onFrame(frame);
+            }
+          } catch (e) {
+            debugPrint('nv21Frame stream error: $e');
+          }
+        });
+      }
+
+      return true;
+    } catch (e) {
+      debugPrint('CameraFrameSource.switchCamera error: $e');
+      return false;
+    } finally {
+      _switching = false;
+    }
+  }
+
+  @override
   Future<void> stop() async {
     _running = false;
     _stopRequested = true;
@@ -338,6 +476,9 @@ class CameraFrameSource implements FrameSource {
     _running = false;
     _stopRequested = true; // chặn start() mở lại sau khi đã dispose
     _cachedNv21Buffer = null;
+    _onFrameCallback = null;
+    _isBusyCallback = null;
+    _cachedCameras = const [];
     final controller = _controller;
     _controller = null;
     if (controller != null) {

@@ -576,6 +576,8 @@ void main() {
       expect(VoiceCommandMatcher.match('Bật âm thanh vòm 3D'), VoiceIntent.spatialOn);
       expect(VoiceCommandMatcher.match('Kiểm tra trạng thái'), VoiceIntent.status);
       expect(VoiceCommandMatcher.match('Giả lập tình huống'), VoiceIntent.simulate);
+      expect(VoiceCommandMatcher.match('Đổi camera trước sau'), VoiceIntent.switchCamera);
+      expect(VoiceCommandMatcher.match('xoay cam'), VoiceIntent.switchCamera);
     });
 
     test('triggerEmulatorSimulation phát tuần tự 5 kịch bản đường phố kèm hộp HUD và 3D Sonar', () async {

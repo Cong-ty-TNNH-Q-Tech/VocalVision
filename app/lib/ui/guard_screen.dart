@@ -174,10 +174,23 @@ class _GuardScreenState extends State<GuardScreen> {
     final scale = MediaQuery.textScalerOf(context).scale(100) / 100;
     return Wrap(
       children: [
-        StatusChip(
-          text: 'Nguồn: $source',
-          color: c.phase == GuardPhase.running ? Tone.info : Tone.warning,
-          icon: Icons.sensors_rounded,
+        Semantics(
+          button: c.source?.canSwitchCamera == true,
+          label: c.source?.canSwitchCamera == true
+              ? 'Nguồn: $source. Bấm để đổi camera trước hoặc sau'
+              : 'Nguồn: $source',
+          onTap: c.source?.canSwitchCamera == true ? c.switchCamera : null,
+          child: GestureDetector(
+            onTap: c.source?.canSwitchCamera == true ? c.switchCamera : null,
+            excludeFromSemantics: true,
+            child: StatusChip(
+              text: 'Nguồn: $source',
+              color: c.phase == GuardPhase.running ? Tone.info : Tone.warning,
+              icon: c.source?.canSwitchCamera == true
+                  ? Icons.cameraswitch_rounded
+                  : Icons.sensors_rounded,
+            ),
+          ),
         ),
         if (scale < 1.3)
           StatusChip(
@@ -376,55 +389,107 @@ class _GuardScreenState extends State<GuardScreen> {
                   ),
                 ),
 
-              // 4. Nút chuyển đổi nhanh Camera thật / Radar tối OLED
+              // 4. Các nút điều khiển camera: Đổi camera trước/sau & Bật/tắt kính ngắm
               if (c.source?.cameraController != null &&
                   c.source!.cameraController!.value.isInitialized)
                 Positioned(
                   bottom: 12,
                   right: 12,
-                  child: Semantics(
-                    button: true,
-                    label: _showCamera ? 'Chuyển sang chế độ Radar nền tối OLED' : 'Bật xem hình ảnh camera',
-                    child: Material(
-                      color: Tone.surfaceRaised.withValues(alpha: 0.88),
-                      borderRadius: BorderRadius.circular(16),
-                      child: InkWell(
-                        onTap: () {
-                          HapticFeedback.selectionClick();
-                          setState(() => _showCamera = !_showCamera);
-                        },
-                        borderRadius: BorderRadius.circular(16),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                          decoration: BoxDecoration(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      // Nút xoay / đổi camera (sau <-> trước)
+                      if (c.source?.canSwitchCamera == true) ...[
+                        Semantics(
+                          button: true,
+                          label: 'Xoay camera. Đang là ${c.sourceLabel}. Bấm để chuyển giữa camera sau và camera trước',
+                          child: Material(
+                            color: Tone.surfaceRaised.withValues(alpha: 0.92),
                             borderRadius: BorderRadius.circular(16),
-                            border: Border.all(
-                              color: _showCamera ? Tone.accent : Tone.border,
-                              width: 1.4,
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                _showCamera ? Icons.videocam_rounded : Icons.radar_rounded,
-                                size: 18,
-                                color: _showCamera ? Tone.accent : Tone.dim,
-                              ),
-                              const SizedBox(width: 6),
-                              Text(
-                                _showCamera ? 'Camera: BẬT' : 'Radar OLED',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w800,
-                                  color: _showCamera ? Tone.accent : Tone.dim,
+                            child: InkWell(
+                              onTap: c.switchCamera,
+                              borderRadius: BorderRadius.circular(16),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(16),
+                                  border: Border.all(
+                                    color: Tone.accent,
+                                    width: 1.4,
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(
+                                      Icons.flip_camera_android_rounded,
+                                      size: 18,
+                                      color: Tone.accent,
+                                    ),
+                                    const SizedBox(width: 5),
+                                    Text(
+                                      c.sourceLabel.contains('trước') ? 'Cam trước' : 'Cam sau',
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w800,
+                                        color: Tone.accent,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
-                            ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                      ],
+
+                      // Nút chuyển đổi nhanh Camera thật / Radar tối OLED
+                      Semantics(
+                        button: true,
+                        label: _showCamera ? 'Chuyển sang chế độ Radar nền tối OLED' : 'Bật xem hình ảnh camera',
+                        child: Material(
+                          color: Tone.surfaceRaised.withValues(alpha: 0.88),
+                          borderRadius: BorderRadius.circular(16),
+                          child: InkWell(
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              setState(() => _showCamera = !_showCamera);
+                            },
+                            borderRadius: BorderRadius.circular(16),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(
+                                  color: _showCamera ? Tone.accent : Tone.border,
+                                  width: 1.4,
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    _showCamera ? Icons.videocam_rounded : Icons.radar_rounded,
+                                    size: 18,
+                                    color: _showCamera ? Tone.accent : Tone.dim,
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    _showCamera ? 'Camera: BẬT' : 'Radar OLED',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800,
+                                      color: _showCamera ? Tone.accent : Tone.dim,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                           ),
                         ),
                       ),
-                    ),
+                    ],
                   ),
                 ),
 
