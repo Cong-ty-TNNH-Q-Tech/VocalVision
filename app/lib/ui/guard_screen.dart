@@ -14,6 +14,7 @@ library;
 import 'dart:async';
 
 import 'package:camera/camera.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -210,18 +211,21 @@ class _GuardScreenState extends State<GuardScreen> {
                 ? Icons.mic_rounded
                 : (c.speech.muted ? Icons.volume_off_rounded : Icons.surround_sound_rounded),
           ),
-        if (scale < 1.3)
+        if ((kDebugMode || c.isReplayMode) && scale < 1.3)
           Semantics(
             button: true,
-            label: c.isSimulating ? 'Thoát chế độ giả lập về camera thật' : 'Giả lập tình huống vật cản đường phố cho máy ảo',
+            label: c.isSimulating ? 'Thoát chế độ giả lập về camera thật' : 'Demo giả lập tình huống vật cản cho máy ảo',
             onTap: c.isSimulating ? c.exitSimulation : c.triggerEmulatorSimulation,
             child: GestureDetector(
               onTap: c.isSimulating ? c.exitSimulation : c.triggerEmulatorSimulation,
               excludeFromSemantics: true,
-              child: StatusChip(
-                text: c.isSimulating ? 'Thoát giả lập' : 'Test giả lập',
-                color: c.isSimulating ? Tone.critical : Tone.warning,
-                icon: c.isSimulating ? Icons.close_rounded : Icons.smart_toy_rounded,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
+                child: StatusChip(
+                  text: c.isSimulating ? 'Thoát giả lập' : 'Demo giả lập',
+                  color: c.isSimulating ? Tone.critical : Tone.warning,
+                  icon: c.isSimulating ? Icons.close_rounded : Icons.smart_toy_rounded,
+                ),
               ),
             ),
           ),

@@ -269,6 +269,8 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
       cooldown: _effectiveCooldown(),
     );
     _street = StreetSceneTracker(language: settings.language);
+    isSimulating = false;
+    _simIndex = 0;
     lastObjects = const [];
     log.clear();
     framesProcessed = 0;
@@ -416,6 +418,8 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
     if (_shift != shift) return;
 
     _liveSource = false;
+    isSimulating = false;
+    _simIndex = 0;
     engine?.reset();
     _clock.stop();
     try {
@@ -538,6 +542,10 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
 
   void triggerEmulatorSimulation() {
     HapticFeedback.mediumImpact();
+    if (_liveSource) {
+      speech.announce('Chế độ giả lập chỉ dùng cho máy ảo.');
+      return;
+    }
     if (isSimulating && _simIndex >= 5) {
       exitSimulation();
       return;
