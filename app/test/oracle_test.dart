@@ -397,4 +397,21 @@ void main() {
     expect(est.band, isIn([Band.near, Band.mid]));
     expect(est.meters, lessThan(3.0));
   });
+
+  test('Vật cản rất gần (người đứng sát trước mặt, hộp cắt đỉnh) không bị dán nhãn trên cao', () {
+    final eng = AlertEngine(GuardSettings(), clock: () => 0);
+    // Người (cocoId 0) ở khoảng 1.4m: đỉnh hộp bị cắt (y1 = 0), đáy hộp chạm sát đất (y2 = 460 / 480)
+    final pClose = RawDetection(
+      trackId: 10,
+      cocoId: 0,
+      conf: 0.95,
+      box: const Box(180, 0, 460, 460),
+    );
+    final res = eng.process([pClose], 640, 480, tMs: 100);
+    expect(res.objects.length, 1);
+    expect(res.objects.first.overhead, isFalse, reason: 'Người đứng trên mặt đất không được dán nhãn trên cao');
+    for (final alert in res.alerts) {
+      expect(alert.text, isNot(contains('trên cao')));
+    }
+  });
 }

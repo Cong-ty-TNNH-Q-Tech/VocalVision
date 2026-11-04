@@ -401,8 +401,13 @@ class AlertEngine {
         tr.band = bandOf(tr.meters);
         tr.closingSpeed = _speed(tr, tr.meters, t);
       }
+      final horizon =
+          cam.cy(imgH) - cam.fy(imgH) * math.tan(radians(cam.pitchDeg));
+      // Vật ở rất gần (hộp bị cắt ở mép trên: top <= 0.04*imgH) nhưng chân chạm đất
+      // (bottom >= horizon) là vật thể đứng dưới đất, KHÔNG được dán nhãn "trên cao".
+      final isGroundClose = det.box.top <= 0.04 * imgH && det.box.bottom >= horizon;
       tr.overhead = spec.overhead ||
-          (isOverhead(det.box, cam, imgH) && spec.heightM >= 1.4);
+          (!isGroundClose && isOverhead(det.box, cam, imgH) && spec.heightM >= 1.4);
 
       final result = evaluate(
         RiskInput(
