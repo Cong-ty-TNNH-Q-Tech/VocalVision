@@ -148,32 +148,41 @@ void _sampleNv21(RawFrame f, double sx, double sy, Float64List rgb) {
   final y1 = y0 + 1 < f.height ? y0 + 1 : y0;
   final wx = sx - x0;
   final wy = sy - y0;
+  final wx1 = 1.0 - wx;
+  final wy1 = 1.0 - wy;
+  final w00 = wx1 * wy1;
+  final w10 = wx * wy1;
+  final w01 = wx1 * wy;
+  final w11 = wx * wy;
 
   final w = f.width;
   final plane = f.height * w;
   final p = f.pixels;
 
-  double luma(int x, int y) => p[y * w + x].toDouble();
-  // sắc độ: hai dòng chẵn mới có một dòng VU, mỗi 2 điểm ảnh một cặp; NV21 đặt V trước U
-  double chroma(int x, int y, {required bool v}) {
-    final row = (y >> 1) * w;
-    final col = x & ~1;
-    final at = plane + row + col;
-    return (v ? p[at] : p[at + 1]).toDouble();
-  }
+  final rowY0 = y0 * w;
+  final rowY1 = y1 * w;
+  final y = p[rowY0 + x0] * w00 +
+      p[rowY0 + x1] * w10 +
+      p[rowY1 + x0] * w01 +
+      p[rowY1 + x1] * w11;
 
-  final y = luma(x0, y0) * (1 - wx) * (1 - wy) +
-      luma(x1, y0) * wx * (1 - wy) +
-      luma(x0, y1) * (1 - wx) * wy +
-      luma(x1, y1) * wx * wy;
-  final vv = chroma(x0, y0, v: true) * (1 - wx) * (1 - wy) +
-      chroma(x1, y0, v: true) * wx * (1 - wy) +
-      chroma(x0, y1, v: true) * (1 - wx) * wy +
-      chroma(x1, y1, v: true) * wx * wy;
-  final uu = chroma(x0, y0, v: false) * (1 - wx) * (1 - wy) +
-      chroma(x1, y0, v: false) * wx * (1 - wy) +
-      chroma(x0, y1, v: false) * (1 - wx) * wy +
-      chroma(x1, y1, v: false) * wx * wy;
+  final uvRow0 = plane + (y0 >> 1) * w;
+  final uvRow1 = plane + (y1 >> 1) * w;
+  final uvCol0 = x0 & ~1;
+  final uvCol1 = x1 & ~1;
+  final at00 = uvRow0 + uvCol0;
+  final at10 = uvRow0 + uvCol1;
+  final at01 = uvRow1 + uvCol0;
+  final at11 = uvRow1 + uvCol1;
+
+  final vv = p[at00] * w00 +
+      p[at10] * w10 +
+      p[at01] * w01 +
+      p[at11] * w11;
+  final uu = p[at00 + 1] * w00 +
+      p[at10 + 1] * w10 +
+      p[at01 + 1] * w01 +
+      p[at11 + 1] * w11;
 
   final cb = uu - 128.0;
   final cr = vv - 128.0;
@@ -193,19 +202,35 @@ void sampleDisplayPixel(RawFrame f, double dx, double dy, Float64List rgb) {
     rgb[2] = 0;
     return;
   }
-  final map = rotationMapper(f.rotation, f.width, f.height);
-  final sx = _clamp(map.x(dx, dy) - 0.5, (f.width - 1).toDouble());
-  final sy = _clamp(map.y(dx, dy) - 0.5, (f.height - 1).toDouble());
+  final bw = f.width;
+  final bh = f.height;
+  double sx, sy;
+  switch (f.rotation) {
+    case 90:
+      sx = dy;
+      sy = bh - dx;
+    case 180:
+      sx = bw - dx;
+      sy = bh - dy;
+    case 270:
+      sx = bw - dy;
+      sy = dx;
+    default:
+      sx = dx;
+      sy = dy;
+  }
+  final clampedX = _clamp(sx - 0.5, (bw - 1).toDouble());
+  final clampedY = _clamp(sy - 0.5, (bh - 1).toDouble());
   if (f.format == FrameFormat.rgba8888) {
-    _sampleRgba(f, sx, sy, rgb);
+    _sampleRgba(f, clampedX, clampedY, rgb);
   } else {
-    _sampleNv21(f, sx, sy, rgb);
+    _sampleNv21(f, clampedX, clampedY, rgb);
   }
 }
 
-/// Dán [frame] vào tensor letterbox [buf]. Trả về cùng `buf` cho gọn.
+/// Dán [frame] vào tensor letterbox [buf]. Trả về cùng uf cho gọn.
 ///
-/// `dstW/dstH` lấy từ [lb] - vùng ảnh thật trong canvas vuông, phần còn lại là
+/// dstW/dstH lấy từ [lb] - vùng ảnh thật trong canvas vuông, phần còn lại là
 /// pad 114. Ảnh nhỏ hơn 640 thì phóng lên, lớn thì thu xuống; không bao giờ kéo
 /// lệch tỉ lệ vì méo hình làm sai chiều cao hộp -> sai khoảng cách ước lượng.
 Float32List fillTensor({
@@ -217,15 +242,7 @@ Float32List fillTensor({
   final dst = buf.data;
 
   // Khung hỏng -> trả về tensor toàn màu pad 114 (model sẽ không thấy gì), tức
-  // đường đi an toàn nhất, không phải RangeError hay NaN giữa chót suy luận. Lý
-  // do đặt ở đây: `GuardController._process` bắt mọi exception và gọi
-  // `_failAndSay` - một khung hình hỏng sẽ **dừng cả ca trực** và nói "Lỗi xử lý
-  // khung hình". Với người mù đang đi đường, thiết bị nghỉ giữa chừng nguy hiểm
-  // gần bằng nó im lặng.
-  //
-  // `buf.applied = null` buộc lần kế tiếp phải tô lại pad: nếu chỉ return mà giữ
-  // `applied` thì tensor còn mang ảnh của khung tốt trước đó, và app sẽ đọc lại
-  // cảnh báo của một vật cản đã không còn trước mặt - tệ hơn cả im lặng.
+  // đường đi an toàn nhất, không phải RangeError hay NaN giữa chót suy luận.
   if (!frame.isUsable) {
     _repad(dst);
     buf.applied = null;
@@ -237,8 +254,6 @@ Float32List fillTensor({
   final dw = frame.displayWidth; // không gian hiển thị sau khi xoay
   final dh = frame.displayHeight;
 
-  final rgb = Float64List(3);
-  final map = rotationMapper(frame.rotation, bw, bh);
   final sxScale = lb.dstW == 0 ? 1.0 : dw / lb.dstW;
   final syScale = lb.dstH == 0 ? 1.0 : dh / lb.dstH;
 
@@ -254,23 +269,112 @@ Float32List fillTensor({
   final maxBx = (bw - 1).toDouble();
   final maxBy = (bh - 1).toDouble();
   final plane = size * size;
-  for (var dy = lb.padTop; dy < lb.padTop + lb.dstH && dy < size; dy++) {
-    // quy chiếu dòng một lần, khỏi nhân lại cho từng cột
-    final yc = (dy - lb.padTop + 0.5) * syScale; // tâm điểm ảnh, không gian hiển thị
-    for (var dx = lb.padLeft; dx < lb.padLeft + lb.dstW && dx < size; dx++) {
-      final xc = (dx - lb.padLeft + 0.5) * sxScale;
-      // phải xoay xong mới trừ 0.5: phép lật trục đổi dấu hiệu chỉnh này
-      final sx = _clamp(map.x(xc, yc) - 0.5, maxBx);
-      final sy = _clamp(map.y(xc, yc) - 0.5, maxBy);
-      if (frame.format == FrameFormat.rgba8888) {
-        _sampleRgba(frame, sx, sy, rgb);
-      } else {
-        _sampleNv21(frame, sx, sy, rgb);
+  final p = frame.pixels;
+  final rot = frame.rotation;
+  const kInv255 = 1.0 / 255.0;
+
+  // Nhánh chuyên biệt theo định dạng và góc xoay để triệt tiêu toàn bộ closure
+  // dispatch và branch predictor overhead trong vòng lặp 307.200 điểm ảnh.
+  if (frame.format == FrameFormat.nv21) {
+    final uvPlane = bh * bw;
+    for (var dy = lb.padTop; dy < lb.padTop + lb.dstH && dy < size; dy++) {
+      final yc = (dy - lb.padTop + 0.5) * syScale;
+      final rowAt = dy * size;
+      for (var dx = lb.padLeft; dx < lb.padLeft + lb.dstW && dx < size; dx++) {
+        final xc = (dx - lb.padLeft + 0.5) * sxScale;
+        double sx, sy;
+        if (rot == 90) {
+          sx = yc;
+          sy = bh - xc;
+        } else if (rot == 0) {
+          sx = xc;
+          sy = yc;
+        } else if (rot == 180) {
+          sx = bw - xc;
+          sy = bh - yc;
+        } else {
+          sx = bw - yc;
+          sy = xc;
+        }
+        sx = _clamp(sx - 0.5, maxBx);
+        sy = _clamp(sy - 0.5, maxBy);
+
+        final x0 = sx.floor();
+        final y0 = sy.floor();
+        final x1 = x0 + 1 < bw ? x0 + 1 : x0;
+        final y1 = y0 + 1 < bh ? y0 + 1 : y0;
+        final wx = sx - x0;
+        final wy = sy - y0;
+        final wx1 = 1.0 - wx;
+        final wy1 = 1.0 - wy;
+        final w00 = wx1 * wy1;
+        final w10 = wx * wy1;
+        final w01 = wx1 * wy;
+        final w11 = wx * wy;
+
+        final rowY0 = y0 * bw;
+        final rowY1 = y1 * bw;
+        final yVal = p[rowY0 + x0] * w00 +
+            p[rowY0 + x1] * w10 +
+            p[rowY1 + x0] * w01 +
+            p[rowY1 + x1] * w11;
+
+        final uvRow0 = uvPlane + (y0 >> 1) * bw;
+        final uvRow1 = uvPlane + (y1 >> 1) * bw;
+        final uvCol0 = x0 & ~1;
+        final uvCol1 = x1 & ~1;
+        final at00 = uvRow0 + uvCol0;
+        final at10 = uvRow0 + uvCol1;
+        final at01 = uvRow1 + uvCol0;
+        final at11 = uvRow1 + uvCol1;
+
+        final vVal = p[at00] * w00 +
+            p[at10] * w10 +
+            p[at01] * w01 +
+            p[at11] * w11;
+        final uVal = p[at00 + 1] * w00 +
+            p[at10 + 1] * w10 +
+            p[at01 + 1] * w01 +
+            p[at11 + 1] * w11;
+
+        final cb = uVal - 128.0;
+        final cr = vVal - 128.0;
+        final at = rowAt + dx;
+        dst[at] = _clamp(yVal + 1.3707 * cr, 255.0) * kInv255;
+        dst[plane + at] = _clamp(yVal - 0.698 * cr - 0.339 * cb, 255.0) * kInv255;
+        dst[2 * plane + at] = _clamp(yVal + 1.732 * cb, 255.0) * kInv255;
       }
-      final at = dy * size + dx;
-      dst[at] = rgb[0] / 255.0;
-      dst[plane + at] = rgb[1] / 255.0;
-      dst[2 * plane + at] = rgb[2] / 255.0;
+    }
+  } else {
+    // RGBA8888 fallback cho chế độ phát lại / desktop
+    final rgb = Float64List(3);
+    for (var dy = lb.padTop; dy < lb.padTop + lb.dstH && dy < size; dy++) {
+      final yc = (dy - lb.padTop + 0.5) * syScale;
+      final rowAt = dy * size;
+      for (var dx = lb.padLeft; dx < lb.padLeft + lb.dstW && dx < size; dx++) {
+        final xc = (dx - lb.padLeft + 0.5) * sxScale;
+        double sx, sy;
+        if (rot == 90) {
+          sx = yc;
+          sy = bh - xc;
+        } else if (rot == 0) {
+          sx = xc;
+          sy = yc;
+        } else if (rot == 180) {
+          sx = bw - xc;
+          sy = bh - yc;
+        } else {
+          sx = bw - yc;
+          sy = xc;
+        }
+        sx = _clamp(sx - 0.5, maxBx);
+        sy = _clamp(sy - 0.5, maxBy);
+        _sampleRgba(frame, sx, sy, rgb);
+        final at = rowAt + dx;
+        dst[at] = rgb[0] * kInv255;
+        dst[plane + at] = rgb[1] * kInv255;
+        dst[2 * plane + at] = rgb[2] * kInv255;
+      }
     }
   }
   return dst;

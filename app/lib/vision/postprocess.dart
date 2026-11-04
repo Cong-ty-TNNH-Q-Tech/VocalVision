@@ -101,12 +101,14 @@ double _clip(double v, double limit) => math.min(math.max(v, 0.0), limit);
 
 /// IoU giữa hai hộp xyxy.
 double iou(Box a, Box b) {
-  final ix1 = math.max(a.x1, b.x1);
-  final iy1 = math.max(a.y1, b.y1);
-  final ix2 = math.min(a.x2, b.x2);
-  final iy2 = math.min(a.y2, b.y2);
-  final iw = math.max(0.0, ix2 - ix1);
-  final ih = math.max(0.0, iy2 - iy1);
+  if (a.x1 >= b.x2 || a.x2 <= b.x1 || a.y1 >= b.y2 || a.y2 <= b.y1) return 0.0;
+  final ix1 = a.x1 > b.x1 ? a.x1 : b.x1;
+  final iy1 = a.y1 > b.y1 ? a.y1 : b.y1;
+  final ix2 = a.x2 < b.x2 ? a.x2 : b.x2;
+  final iy2 = a.y2 < b.y2 ? a.y2 : b.y2;
+  final iw = ix2 - ix1;
+  final ih = iy2 - iy1;
+  if (iw <= 0.0 || ih <= 0.0) return 0.0;
   final inter = iw * ih;
   final ua = a.w * a.h + b.w * b.h - inter;
   return ua > 0 ? inter / ua : 0.0;
@@ -159,12 +161,14 @@ List<RawDetection> decodeYolo(
     // argmax trên 80 lớp; numpy trả chỉ số nhỏ nhất khi hoà điểm -> dùng >
     var bestClass = 0;
     var bestScore = out[4 * anchors + a];
+    var classOffset = 5 * anchors + a;
     for (var c = 1; c < kNumClasses; c++) {
-      final s = out[(4 + c) * anchors + a];
+      final s = out[classOffset];
       if (s > bestScore) {
         bestScore = s;
         bestClass = c;
       }
+      classOffset += anchors;
     }
     if (bestScore < conf) continue;
     final cx = out[a];
