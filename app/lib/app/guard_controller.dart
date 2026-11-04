@@ -289,7 +289,7 @@ class GuardController extends ChangeNotifier {
     // `activeSource` là nguồn đang mở ở ca trực này để dọn sạch nếu hủy ca
     FrameSource? activeSource;
     try {
-      final src = await _pickSource();
+      final src = await _pickSource().timeout(const Duration(seconds: 5));
       if (_shift != shift || _disposed) {
         await _shutSource(src);
         return;
@@ -302,7 +302,7 @@ class GuardController extends ChangeNotifier {
       // - tức vật cản thật bị im lặng. Hướng sai này không được phép tồn tại.
       _liveSource = src.isLive;
       try {
-        await src.start(_onFrame, isBusy: () => _busy || phase != GuardPhase.running);
+        await src.start(_onFrame, isBusy: () => _busy || phase != GuardPhase.running).timeout(const Duration(seconds: 8));
       } catch (e) {
         debugPrint('startGuard src.start error: $e');
         await _releaseSource(src);
@@ -324,7 +324,7 @@ class GuardController extends ChangeNotifier {
         source = demo;
         _liveSource = demo.isLive;
         try {
-          await demo.start(_onFrame, isBusy: () => _busy || phase != GuardPhase.running);
+          await demo.start(_onFrame, isBusy: () => _busy || phase != GuardPhase.running).timeout(const Duration(seconds: 5));
         } catch (e2) {
           debugPrint('startGuard demo.start error: $e2');
           await _releaseSource(demo);
@@ -431,12 +431,12 @@ class GuardController extends ChangeNotifier {
   Future<void> _shutSource(FrameSource? s) async {
     if (s == null) return;
     try {
-      await s.stop();
+      await s.stop().timeout(const Duration(seconds: 4));
     } catch (e) {
       debugPrint('source.stop: $e');
     }
     try {
-      await s.dispose();
+      await s.dispose().timeout(const Duration(seconds: 4));
     } catch (e) {
       debugPrint('source.dispose: $e');
     }
@@ -447,8 +447,11 @@ class GuardController extends ChangeNotifier {
   Future<void> _closeSource() async {
     while (_closingSourceInFlight != null) {
       try {
-        await _closingSourceInFlight;
-      } catch (_) {}
+        await _closingSourceInFlight!.timeout(const Duration(seconds: 5));
+      } catch (_) {
+        _closingSourceInFlight = null;
+        break;
+      }
     }
     final s = source;
     source = null;
@@ -456,7 +459,9 @@ class GuardController extends ChangeNotifier {
       final f = _shutSource(s);
       _closingSourceInFlight = f;
       try {
-        await f;
+        await f.timeout(const Duration(seconds: 5));
+      } catch (e) {
+        debugPrint('closeSource timeout: $e');
       } finally {
         if (identical(_closingSourceInFlight, f)) {
           _closingSourceInFlight = null;
