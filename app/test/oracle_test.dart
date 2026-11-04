@@ -136,6 +136,42 @@ void main() {
             .cast<String>());
   });
 
+  test('ánh xạ chỉ số lớp COCO 80 chuẩn xác với metadata mô hình YOLOv8', () {
+    // Ngăn chặn lỗi tráo nhầm chỉ số YOLO (ví dụ 67 bị đọc thành tủ lạnh, 64 thành chậu cây)
+    expect(getSpec(64).key, 'mouse');
+    expect(getSpec(64).vi, 'con chuột');
+
+    expect(getSpec(67).key, 'cell_phone');
+    expect(getSpec(67).vi, 'điện thoại');
+
+    expect(getSpec(58).key, 'potted_plant');
+    expect(getSpec(58).vi, 'chậu cây');
+
+    expect(getSpec(59).key, 'bed');
+    expect(getSpec(59).vi, 'cái giường');
+
+    expect(getSpec(60).key, 'dining_table');
+    expect(getSpec(60).vi, 'cái bàn');
+
+    expect(getSpec(61).key, 'toilet');
+    expect(getSpec(61).vi, 'bồn cầu');
+
+    expect(getSpec(62).key, 'tv');
+    expect(getSpec(62).vi, 'tivi');
+
+    expect(getSpec(71).key, 'sink');
+    expect(getSpec(71).vi, 'bồn rửa');
+
+    expect(getSpec(72).key, 'refrigerator');
+    expect(getSpec(72).vi, 'tủ lạnh');
+
+    expect(getSpec(73).key, 'book');
+    expect(getSpec(73).vi, 'cuốn sách');
+
+    expect(getSpec(77).key, 'teddy_bear');
+    expect(getSpec(77).vi, 'gấu bông');
+  });
+
   test('geometry Dart khớp oracle Python (1200 hộp random)', () {
     for (final r in loadFixture('geometry.jsonl')) {
       final spec = getSpec(_i(r['spec']['coco_id']));
