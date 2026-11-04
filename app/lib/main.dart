@@ -12,6 +12,7 @@ library;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
@@ -72,6 +73,17 @@ class _VocalVisionAppState extends State<VocalVisionApp> {
     title: 'VocalVision',
     debugShowCheckedModeBanner: false,
     theme: buildTheme(),
+    localizationsDelegates: const [
+      GlobalMaterialLocalizations.delegate,
+      GlobalWidgetsLocalizations.delegate,
+      GlobalCupertinoLocalizations.delegate,
+    ],
+    supportedLocales: const [
+      Locale('vi', 'VN'),
+      Locale('vi'),
+      Locale('en'),
+    ],
+    locale: const Locale('vi', 'VN'),
     builder: (context, child) {
       final controller = _controller;
       if (controller == null || child == null) return child!;
@@ -231,7 +243,7 @@ class _SplashScreen extends StatelessWidget {
                         Text(
                           'Tác giả: Nguyễn Cảnh Thắng • Nguyễn Duy Quang',
                           style: TextStyle(
-                            fontSize: 13,
+                            fontSize: 16,
                             fontWeight: FontWeight.w800,
                             color: Tone.accent,
                           ),
@@ -241,7 +253,7 @@ class _SplashScreen extends StatelessWidget {
                         Text(
                           'Lớp 12A1 • THPT Chu Văn An - Thái Nguyên',
                           style: TextStyle(
-                            fontSize: 12,
+                            fontSize: 16,
                             fontWeight: FontWeight.w600,
                             color: Tone.dim,
                           ),

@@ -127,7 +127,7 @@ class _ConsentScreenState extends State<ConsentScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Trước khi dùng')),
+    appBar: const TopBar(title: 'Trước khi dùng'),
     body: SafeArea(
       child: Column(
         children: [
@@ -173,7 +173,7 @@ class _ConsentScreenState extends State<ConsentScreen> {
                               child: Text(
                                 'LƯU Ý AN TOÀN BẮT BUỘC',
                                 style: TextStyle(
-                                  fontSize: 15,
+                                  fontSize: 16,
                                   fontWeight: FontWeight.w800,
                                   color: Tone.warning,
                                   letterSpacing: 0.6,
@@ -213,7 +213,7 @@ class _ConsentScreenState extends State<ConsentScreen> {
                             child: Text(
                               '${i + 1}',
                               style: const TextStyle(
-                                fontSize: 15,
+                                fontSize: 16,
                                 fontWeight: FontWeight.w800,
                                 color: Tone.accent,
                               ),
@@ -477,7 +477,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         Text(
                           'CHỈ DẪN THAO TÁC NHANH',
                           style: TextStyle(
-                            fontSize: 13,
+                            fontSize: 16,
                             fontWeight: FontWeight.w800,
                             color: Tone.cyan,
                             letterSpacing: 0.5,
@@ -487,7 +487,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         Text(
                           'Chạm đúp Tăng âm lượng để Quét • Chạm đúp Giảm âm lượng để Ra lệnh giọng nói.',
                           style: TextStyle(
-                            fontSize: 14,
+                            fontSize: 16,
                             color: Tone.dim,
                             fontWeight: FontWeight.w600,
                             height: 1.3,
@@ -558,7 +558,7 @@ class HelpScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Hướng dẫn')),
+    appBar: const TopBar(title: 'Hướng dẫn'),
     body: SafeArea(
       child: ListView(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),

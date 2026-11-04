@@ -34,7 +34,7 @@ class Tone {
   static const cyan = Color(0xFF00E5FF); // Electric Cyan hiện đại
   static const info = Color(0xFF32D74B); // Emerald Green
   static const warning = Color(0xFFFF9F0A); // Amber Warning
-  static const critical = Color(0xFFFF453A); // Crimson Critical
+  static const critical = Color(0xFFFF8288); // Crimson Critical (WCAG AAA >= 7.0:1)
 
   /// Tỷ số tương phản WCAG 2.1 giữa hai màu (công thức của W3C).
   ///
@@ -199,7 +199,7 @@ class BigButton extends StatelessWidget {
           child: ExcludeSemantics(
             child: Container(
               constraints: BoxConstraints(
-              minHeight: compact ? 82 : (isGlowing ? 98 : 94),
+              minHeight: compact ? 96 : (isGlowing ? 104 : 98),
               minWidth: double.infinity,
             ),
             padding: EdgeInsets.symmetric(
@@ -290,7 +290,7 @@ class BigButton extends StatelessWidget {
                               ? TextAlign.left
                               : TextAlign.center,
                           style: TextStyle(
-                            fontSize: 15,
+                            fontSize: 16,
                             height: 1.25,
                             color: (enabled ? fg : fg.withValues(alpha: 0.4))
                                 .withValues(alpha: 0.78),
@@ -411,7 +411,7 @@ class ChoiceRow extends StatelessWidget {
           borderRadius: BorderRadius.circular(20),
           child: ExcludeSemantics(
             child: Container(
-              constraints: const BoxConstraints(minHeight: 74),
+              constraints: const BoxConstraints(minHeight: 96),
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(20),
@@ -466,7 +466,7 @@ class ChoiceRow extends StatelessWidget {
                         const SizedBox(height: 3),
                         Text(
                           hint!,
-                          style: const TextStyle(fontSize: 15, color: Tone.dim),
+                          style: const TextStyle(fontSize: 16, color: Tone.dim),
                         ),
                       ],
                     ],
@@ -516,7 +516,7 @@ class BigSwitchRow extends StatelessWidget {
             borderRadius: BorderRadius.circular(20),
             child: ExcludeSemantics(
               child: Container(
-                constraints: const BoxConstraints(minHeight: 76),
+                constraints: const BoxConstraints(minHeight: 96),
               padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(20),
@@ -553,7 +553,7 @@ class BigSwitchRow extends StatelessWidget {
                           const SizedBox(height: 3),
                           Text(
                             hint!,
-                            style: const TextStyle(fontSize: 15, color: Tone.dim),
+                            style: const TextStyle(fontSize: 16, color: Tone.dim),
                           ),
                         ],
                       ],
@@ -574,7 +574,7 @@ class BigSwitchRow extends StatelessWidget {
                     child: Text(
                       value ? 'BẬT' : 'TẮT',
                       style: TextStyle(
-                        fontSize: 13,
+                        fontSize: 16,
                         fontWeight: FontWeight.w800,
                         color: value ? Tone.accent : Tone.dim,
                       ),
@@ -665,7 +665,7 @@ class StatusChip extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: 15,
+                fontSize: 16,
                 color: color,
                 fontWeight: FontWeight.w700,
               ),
@@ -725,7 +725,7 @@ class StatusBadge extends StatelessWidget {
           Text(
             label,
             style: TextStyle(
-              fontSize: 13,
+              fontSize: 16,
               fontWeight: FontWeight.w800,
               color: color,
               letterSpacing: 0.3,
@@ -772,9 +772,11 @@ class TopBar extends StatelessWidget implements PreferredSizeWidget {
               Semantics(
                 button: true,
                 label: 'Quay lại',
-                child: IconButton(
-                  icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Tone.fg, size: 22),
-                  onPressed: () {
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minWidth: 56, minHeight: 56),
+                  child: IconButton(
+                    icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Tone.fg, size: 24),
+                    onPressed: () {
                     HapticFeedback.lightImpact();
                     if (onBack != null) {
                       onBack!();
@@ -782,6 +784,7 @@ class TopBar extends StatelessWidget implements PreferredSizeWidget {
                       Navigator.of(context).maybePop();
                     }
                   },
+                ),
                 ),
               )
             else
@@ -809,7 +812,7 @@ class TopBar extends StatelessWidget implements PreferredSizeWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                        fontSize: 14,
+                        fontSize: 16,
                         fontWeight: FontWeight.w600,
                         color: Tone.dim,
                       ),
@@ -888,7 +891,7 @@ class AuthorsCard extends StatelessWidget {
                     Text(
                       'TÁC GIẢ ĐỀ TÀI',
                       style: TextStyle(
-                        fontSize: 12,
+                        fontSize: 16,
                         fontWeight: FontWeight.w800,
                         color: Tone.cyan,
                         letterSpacing: 0.8,
@@ -898,7 +901,7 @@ class AuthorsCard extends StatelessWidget {
                     Text(
                       'Lớp 12A1 • THPT Chu Văn An - Thái Nguyên',
                       style: TextStyle(
-                        fontSize: 13,
+                        fontSize: 16,
                         fontWeight: FontWeight.w700,
                         color: Tone.fg,
                       ),
@@ -987,7 +990,7 @@ class _AuthorRow extends StatelessWidget {
               Text(
                 'Sinh ngày: $birth',
                 style: const TextStyle(
-                  fontSize: 13,
+                  fontSize: 16,
                   fontWeight: FontWeight.w600,
                   color: Tone.dim,
                 ),
@@ -1005,7 +1008,7 @@ class _AuthorRow extends StatelessWidget {
           child: Text(
             role,
             style: const TextStyle(
-              fontSize: 11,
+              fontSize: 16,
               fontWeight: FontWeight.w700,
               color: Tone.accent,
             ),

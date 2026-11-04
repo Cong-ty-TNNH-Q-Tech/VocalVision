@@ -397,7 +397,7 @@ class _GuardScreenState extends State<GuardScreen> {
                             child: Text(
                               'ĐANG CHẠY KỊCH BẢN GIẢ LẬP MẪU',
                               style: TextStyle(
-                                fontSize: 12,
+                                fontSize: 16,
                                 fontWeight: FontWeight.w900,
                                 color: Colors.white,
                                 letterSpacing: 0.3,
@@ -413,7 +413,7 @@ class _GuardScreenState extends State<GuardScreen> {
                             child: const Text(
                               'THOÁT RA',
                               style: TextStyle(
-                                fontSize: 11,
+                                fontSize: 16,
                                 fontWeight: FontWeight.w800,
                                 color: Colors.white,
                               ),
@@ -466,7 +466,7 @@ class _GuardScreenState extends State<GuardScreen> {
                                     Text(
                                       c.sourceLabel.contains('trước') ? 'Cam trước' : 'Cam sau',
                                       style: const TextStyle(
-                                        fontSize: 12,
+                                        fontSize: 16,
                                         fontWeight: FontWeight.w800,
                                         color: Tone.accent,
                                       ),
@@ -514,7 +514,7 @@ class _GuardScreenState extends State<GuardScreen> {
                                   Text(
                                     _showCamera ? 'Camera: BẬT' : 'Radar OLED',
                                     style: TextStyle(
-                                      fontSize: 12,
+                                      fontSize: 16,
                                       fontWeight: FontWeight.w800,
                                       color: _showCamera ? Tone.accent : Tone.dim,
                                     ),
@@ -558,7 +558,7 @@ class _GuardScreenState extends State<GuardScreen> {
                             Text(
                               hasRedLight ? 'ĐÈN ĐỎ' : (hasYellowLight ? 'ĐÈN VÀNG' : 'ĐÈN XANH'),
                               style: TextStyle(
-                                fontSize: 11,
+                                fontSize: 16,
                                 fontWeight: FontWeight.w800,
                                 color: hasRedLight
                                     ? Tone.critical
@@ -587,7 +587,7 @@ class _GuardScreenState extends State<GuardScreen> {
                             Text(
                               'VẠCH QUA ĐƯỜNG',
                               style: TextStyle(
-                                fontSize: 11,
+                                fontSize: 16,
                                 fontWeight: FontWeight.w800,
                                 color: Tone.cyan,
                               ),
@@ -648,7 +648,7 @@ class _GuardScreenState extends State<GuardScreen> {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 14,
+                      fontSize: 16,
                       fontWeight: FontWeight.w600,
                       color: c.phase == GuardPhase.failed ? Tone.critical : Tone.dim,
                     ),
@@ -941,7 +941,7 @@ class _BoxOverlay extends CustomPainter {
         text: TextSpan(
           text: labelText,
           style: const TextStyle(
-            fontSize: 13,
+            fontSize: 16,
             fontWeight: FontWeight.w800,
             color: Colors.black,
           ),
@@ -970,7 +970,7 @@ class _BoxOverlay extends CustomPainter {
       text: TextSpan(
         text: text,
         style: TextStyle(
-          fontSize: 11,
+          fontSize: 16,
           fontWeight: FontWeight.w800,
           color: color,
           letterSpacing: 0.5,
@@ -986,7 +986,7 @@ class _BoxOverlay extends CustomPainter {
       text: TextSpan(
         text: text,
         style: TextStyle(
-          fontSize: 10,
+          fontSize: 16,
           fontWeight: FontWeight.w700,
           color: Colors.white.withValues(alpha: 0.35),
         ),

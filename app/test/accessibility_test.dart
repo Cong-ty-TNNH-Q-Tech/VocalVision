@@ -106,8 +106,8 @@ void main() {
         final ratio = Tone.contrastRatio(fg, bg);
         expect(
           ratio,
-          greaterThanOrEqualTo(4.5),
-          reason: '$name: $ratio:1 < 4.5:1',
+          greaterThanOrEqualTo(7.0),
+          reason: '$name: $ratio:1 < 7.0:1',
         );
       }
     });
@@ -142,7 +142,7 @@ void main() {
         isNot(equals(Tone.surface)),
         reason: 'chữ == màu nền nút nghĩa là vô hình',
       );
-      expect(Tone.contrastRatio(fg, Tone.surface), greaterThanOrEqualTo(4.5));
+      expect(Tone.contrastRatio(fg, Tone.surface), greaterThanOrEqualTo(7.0));
     });
 
     testWidgets('nút filled vẫn giữ chữ đen trên nền màu như thiết kế', (

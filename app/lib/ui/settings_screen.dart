@@ -104,7 +104,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: c,
     builder: (context, _) => Scaffold(
-      appBar: AppBar(title: const Text('Cài đặt')),
+      appBar: const TopBar(title: 'Cài đặt'),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
@@ -513,7 +513,7 @@ class _SpeedPresetButton extends StatelessWidget {
         borderRadius: BorderRadius.circular(14),
         child: ExcludeSemantics(
           child: Container(
-            constraints: const BoxConstraints(minHeight: 48),
+            constraints: const BoxConstraints(minHeight: 64, minWidth: 64),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(14),
