@@ -752,11 +752,13 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
     isListeningVoice = true;
     statusMessage = 'Đang nghe lệnh giọng nói...';
     notifyListeners();
+    speech.announce('Đang lắng nghe.');
     final started = await _control.startListening(lang: settings.language);
     if (!started) {
       isListeningVoice = false;
       statusMessage = 'Thiết bị không hỗ trợ nhận diện giọng nói.';
       speech.announce('Thiết bị không hỗ trợ nhận diện giọng nói.');
+      HapticFeedback.heavyImpact();
       notifyListeners();
     }
   }
@@ -765,6 +767,9 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
     await _control.stopListening();
     if (isListeningVoice) {
       isListeningVoice = false;
+      statusMessage = 'Đã dừng nghe lệnh.';
+      HapticFeedback.lightImpact();
+      speech.announce('Đã dừng nghe lệnh.');
       notifyListeners();
     }
   }

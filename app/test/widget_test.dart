@@ -10,10 +10,10 @@
 ///  * Mọi nút đều tự mô tả bằng `Semantics` - người dùng TalkBack không cần nhìn.
 ///  * Consent ghi lại được sự đồng ý và chuyển sang trang chủ.
 library;
-import 'dart:typed_data';
 import 'package:vocal_vision/tts/speech_worker.dart';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:vocal_vision/app/guard_controller.dart';
@@ -310,4 +310,48 @@ void main() {
     expect(controller.settings.announceDisclaimer, isTrue);
     expect(synth.spoken.last, 'App sẽ nhắc lại giới hạn an toàn.');
   });
+
+  testWidgets('UX: mở/dừng mic thông báo trạng thái; Kiểm tra máy có fallback khi TTS chưa sẵn sàng', (tester) async {
+    usePhoneSurface(tester);
+    final controller = await buildController(consented: true);
+    final synth = _TestSynth();
+    final speech = SpeechService(out: _TestAudioOut());
+    speech.attachSynthesizer(synth);
+    await speech.boot();
+    final cWithSpeech = GuardController(speech: speech, store: controller.store);
+
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('vocal_vision/control'),
+      (call) async {
+        if (call.method == 'startListening') return true;
+        if (call.method == 'stopListening') return null;
+        return null;
+      },
+    );
+
+    // 1. Mở mic thông báo "Đang lắng nghe.", dừng mic thông báo "Đã dừng nghe lệnh."
+    await cWithSpeech.startVoiceCommand();
+    expect(cWithSpeech.isListeningVoice, isTrue);
+    expect(synth.spoken.last, 'Đang lắng nghe.');
+
+    await cWithSpeech.stopVoiceCommand();
+    expect(cWithSpeech.isListeningVoice, isFalse);
+    expect(synth.spoken.last, 'Đã dừng nghe lệnh.');
+
+    // 2. Màn hình chính: bấm "Kiểm tra máy" khi TTS chưa sẵn sàng/hỏng có fallback SnackBar
+    final cBroken = await buildController(consented: true);
+    await tester.pumpWidget(wrap(cBroken, HomeScreen(controller: cBroken)));
+    await tester.pumpAndSettle();
+
+    final testBtn = find.text('Kiểm tra máy');
+    await reveal(tester, testBtn);
+    await tester.tap(testBtn);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.byType(SnackBar), findsOneWidget);
+    expect(find.textContaining('Giọng nói chưa sẵn sàng'), findsOneWidget);
+    expect(cBroken.statusMessage, isNotNull);
+  });
+
 }

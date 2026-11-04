@@ -8,6 +8,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 
 import '../app/guard_controller.dart';
@@ -326,8 +327,35 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _selfTest() {
     final s = controller.speech;
-    s.announce('Kiểm tra. Đây là giọng nói của ứng dụng.');
-    controller.speech.enqueue(Utterance(controller.healthLine(), tag: 'test'));
+    HapticFeedback.mediumImpact();
+    final health = controller.healthLine();
+    controller.statusMessage = health;
+
+    final spoken = s.announce('Kiểm tra. Đây là giọng nói của ứng dụng.');
+    s.enqueue(Utterance(health, tag: 'test'));
+
+    if (!spoken || s.phase == SpeechPhase.broken || s.muted) {
+      HapticFeedback.heavyImpact();
+      SemanticsService.sendAnnouncement(
+        View.of(context),
+        'Kiểm tra máy: Giọng nói chưa sẵn sàng. $health',
+        TextDirection.ltr,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              s.muted
+                  ? 'Đang tắt tiếng. Hãy bật tiếng trong Cài đặt.'
+                  : 'Giọng nói chưa sẵn sàng (${s.error ?? 'chưa nạp'}).\n$health',
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+            ),
+            backgroundColor: Tone.surfaceRaised,
+            duration: const Duration(seconds: 3),
+          ),
+        );
+      }
+    }
   }
 
   @override
