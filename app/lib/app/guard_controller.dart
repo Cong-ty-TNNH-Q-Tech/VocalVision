@@ -215,11 +215,17 @@ class GuardController extends ChangeNotifier {
       }
       selfTrace('boot: yolo nap xong');
       // TTS cất tiếng được thì mới nói lời từ chối - nên nạp giọng trước khi mở ca trực
-      await speech.boot(
+      final bootFuture = speech.boot(
         onStageProgress: (done, total) {
           if (done == total || done % 5 == 0) selfTrace('boot: stage $done/$total');
         },
-      ).timeout(const Duration(minutes: 3));
+      );
+      try {
+        await bootFuture.timeout(const Duration(minutes: 3));
+      } on TimeoutException {
+        unawaited(bootFuture.catchError((Object _) {}));
+        rethrow;
+      }
       selfTrace('boot: giong xong, phase=${speech.phase.name}');
       statusMessage = 'Sẵn sàng';
       phase = GuardPhase.stopped;

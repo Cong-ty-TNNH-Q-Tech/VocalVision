@@ -82,6 +82,7 @@ class PlayerAudioOut implements AudioOut {
   Completer<void>? _done;
   StreamSubscription<void>? _subComplete;
   StreamSubscription<PlayerState>? _subState;
+  bool _disposed = false;
 
   static final _audioContext = AudioContext(
     android: const AudioContextAndroid(
@@ -120,6 +121,7 @@ class PlayerAudioOut implements AudioOut {
 
   @override
   Future<void> play(Uint8List wav, double seconds) async {
+    if (_disposed) return;
     _ensureConfigured();
     final done = Completer<void>();
     _done = done;
@@ -146,6 +148,8 @@ class PlayerAudioOut implements AudioOut {
 
   @override
   Future<void> dispose() async {
+    if (_disposed) return;
+    _disposed = true;
     await _subComplete?.cancel();
     _subComplete = null;
     await _subState?.cancel();
@@ -297,7 +301,11 @@ class SpeechService {
   ///
   /// Lần gọi thứ hai khi lần thứ nhất còn đang chạy phải CHỜ đúng lần đó, không
   /// được "return ngay" rồi để caller tưởng giọng đã sẵn sàng.
+  bool _disposed = false;
+  bool get isDisposed => _disposed;
+
   Future<void> boot({void Function(int done, int total)? onStageProgress}) {
+    if (_disposed) return Future<void>.error(StateError('SpeechService đã bị dispose'));
     final inflight = _bootInFlight;
     if (inflight != null) return inflight;
     if (_phase == SpeechPhase.ready) return Future<void>.value();
@@ -309,11 +317,13 @@ class SpeechService {
   Future<void>? _bootInFlight;
 
   Future<void> _stageAndLoad(void Function(int done, int total)? onStageProgress) async {
+    if (_disposed) return;
     _phase = SpeechPhase.staging;
     _error = null;
     try {
       // 1. Nạp trước bộ ghép giọng tự nhiên VieNeu-TTS đóng gói sẵn trong asset (~2.5 MB)
       final vieneu = await VieNeuComposer.loadFromAssets();
+      if (_disposed) return;
 
       // 2. Nạp thêm bộ tổng hợp VITS (sherpa-onnx) làm tầng dự phòng ngoại tuyến.
       //    Nếu máy ảo thiếu/lỗi thư viện native C-API của sherpa nhưng đã có
@@ -322,26 +332,46 @@ class SpeechService {
       SpeechSynthesizer fallback;
       try {
         final paths = await stageTtsAssets(onProgress: onStageProgress);
+        if (_disposed) return;
         _phase = SpeechPhase.loading;
         fallback = await SpeechWorker.start(paths, threads: threads);
       } catch (e) {
+        if (_disposed) return;
         if (vieneu == null) rethrow;
         debugPrint('sherpa-onnx fallback không khởi tạo được, dùng thuần VieNeu + System TTS: $e');
         fallback = PureVieNeuFallback(vieneu);
+      }
+
+      if (_disposed) {
+        await fallback.dispose();
+        return;
       }
 
       if (vieneu != null) {
         vieneu.prewarmCoreAlerts(speed: speed);
       }
 
-      _worker = HybridSpeechSynthesizer(
+      final newWorker = HybridSpeechSynthesizer(
         fallback: fallback,
         vieneu: vieneu,
         mode: _engineMode,
         language: _language,
       );
+
+      // Giải phóng worker cũ trước khi gán mới để tránh rò rỉ isolate sherpa 63 MB
+      final oldWorker = _worker;
+      _worker = newWorker;
+      await oldWorker?.dispose();
+
+      if (_disposed) {
+        _worker = null;
+        await newWorker.dispose();
+        return;
+      }
+
       _phase = SpeechPhase.ready;
     } catch (e) {
+      if (_disposed) return;
       _phase = SpeechPhase.broken;
       _error = '$e';
       rethrow;
@@ -350,7 +380,15 @@ class SpeechService {
 
   /// Nạp sẵn bộ tổng hợp (test, và mọi kịch bản chạy không có FFI).
   void attachSynthesizer(SpeechSynthesizer synthesizer) {
+    if (_disposed) {
+      unawaited(synthesizer.dispose());
+      return;
+    }
+    final old = _worker;
     _worker = synthesizer;
+    if (old != null && !identical(old, synthesizer)) {
+      unawaited(old.dispose());
+    }
     _phase = SpeechPhase.ready;
   }
 
@@ -590,10 +628,13 @@ class SpeechService {
   }
 
   Future<void> dispose() async {
+    if (_disposed) return;
+    _disposed = true;
     _queue.clear();
     await _interruptPlayback();
-    await _worker?.dispose();
+    final worker = _worker;
     _worker = null;
+    await worker?.dispose();
     await _out.dispose();
     _phase = SpeechPhase.off;
   }

@@ -333,6 +333,20 @@ void main() {
       await service.dispose();
     });
 
+    test('SpeechService: gán đè synthesizer sẽ tự động dispose worker cũ chống rò rỉ isolate', () async {
+      final synth1 = FakeSynth();
+      final synth2 = FakeSynth();
+      final service = readyService(synth: synth1);
+
+      service.attachSynthesizer(synth2);
+      expect(synth1.disposed, isTrue);
+      expect(synth2.disposed, isFalse);
+
+      await service.dispose();
+      expect(synth2.disposed, isTrue);
+      expect(service.isDisposed, isTrue);
+    });
+
     test('Im lặng: announce/enqueue trả false để caller còn rung thay lời', () async {
       final service = readyService();
       service.setMuted(true);
