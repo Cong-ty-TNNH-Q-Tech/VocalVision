@@ -18,6 +18,7 @@ import 'dart:async';
 
 import 'speech_worker.dart';
 import 'system_tts.dart';
+import 'tts_cache.dart';
 import 'vieneu_composer.dart';
 
 /// Chế độ giọng đọc cho phép người dùng chọn ngay trong màn Cài đặt.
@@ -65,6 +66,19 @@ String normalizeViTextForTts(String text) {
   out = out.replaceAll('%', ' phần trăm ');
   out = out.replaceAll(RegExp(r'\bfps\b', caseSensitive: false), 'khung hình mỗi giây');
   out = out.replaceAll(RegExp(r'\bms\b', caseSensitive: false), 'mi li giây');
+
+  // Chuẩn hóa phát âm tự nhiên các từ mượn và đơn vị đo trong Objects365 cho tiếng Việt
+  out = out.replaceAll(RegExp(r'\blaptop\b', caseSensitive: false), 'láp tóp');
+  out = out.replaceAll(RegExp(r'\bsuv\b', caseSensitive: false), 'ét u vê');
+  out = out.replaceAll(RegExp(r'\brouter\b', caseSensitive: false), 'ru tơ');
+  out = out.replaceAll(RegExp(r'\bmodem\b', caseSensitive: false), 'mô đem');
+  out = out.replaceAll(RegExp(r'\bmicrô\b|\bmicro\b', caseSensitive: false), 'mi crô');
+  out = out.replaceAll(RegExp(r'\bkaraoke\b', caseSensitive: false), 'ka ra ô kê');
+  out = out.replaceAll(RegExp(r'\bf1\b', caseSensitive: false), 'ép một');
+  out = out.replaceAll(RegExp(r'\bcd\b', caseSensitive: false), 'đĩa xê đê');
+  out = out.replaceAll(RegExp(r'\bcm\b', caseSensitive: false), 'xăng ti mét');
+  out = out.replaceAll(RegExp(r'\bmm\b', caseSensitive: false), 'mi li mét');
+
   return out.replaceAll(RegExp(r'\s+'), ' ').trim();
 }
 
@@ -75,7 +89,9 @@ class HybridSpeechSynthesizer implements SpeechSynthesizer {
     SystemTtsClient? systemTts,
     this.mode = TtsEngineMode.auto,
     this.language = 'vi',
-  }) : _systemTts = systemTts ?? SystemTtsClient();
+    TtsAudioCache? cache,
+  }) : _systemTts = systemTts ?? SystemTtsClient(),
+       cache = cache ?? TtsAudioCache();
 
   /// Bộ tổng hợp VITS nội bộ (`SpeechWorker` hoặc fake trong test).
   final SpeechSynthesizer fallback;
@@ -85,11 +101,20 @@ class HybridSpeechSynthesizer implements SpeechSynthesizer {
 
   final SystemTtsClient _systemTts;
 
+  /// Bộ nhớ đệm âm thanh RAM Zero-Latency cho 365 lớp Objects365.
+  final TtsAudioCache cache;
+
   TtsEngineMode mode;
   String language;
 
   /// Tên tầng thực tế vừa phát câu gần nhất (để hiển thị chẩn đoán).
   String lastBackendUsed = 'vieneu';
+
+  /// Cờ báo câu vừa rồi có được lấy tức thì từ Zero-Latency RAM Cache hay không.
+  bool lastFromCache = false;
+
+  /// Số lần trúng cache trong phiên.
+  int get cacheHits => cache.hits;
 
   bool _cancelled = false;
 
@@ -101,6 +126,33 @@ class HybridSpeechSynthesizer implements SpeechSynthesizer {
 
   bool get _isVietnamese => !language.toLowerCase().startsWith('en');
 
+  /// Khởi động nạp trước các câu cảnh báo vật thể thông dụng Objects365 vào RAM Cache.
+  Future<void> prewarmObjects365Async({double speed = 0.85}) async {
+    if (mode == TtsEngineMode.auto && _isVietnamese) {
+      const corePhrases = <String>[
+        'Cẩn thận. Điện thoại phía trước, rất gần.',
+        'Cẩn thận. Con chuột phía trước, rất gần.',
+        'Cẩn thận. Chìa khoá phía trước, rất gần.',
+        'Cẩn thận. Laptop phía trước, rất gần.',
+        'Cẩn thận. Cái cốc phía trước, rất gần.',
+        'Cẩn thận. Bàn phím phía trước, rất gần.',
+        'Cẩn thận. Tủ lạnh phía trước, cách hai bước.',
+        'Cẩn thận. Chậu cây phía trước, rất gần.',
+        'Cẩn thận. Bàn làm việc phía trước, cách hai bước.',
+        'Cẩn thận. Cái chai phía trước, rất gần.',
+        'Cẩn thận. Ví tiền phía trước, rất gần.',
+        'Cẩn thận. Bình chữa cháy phía trước, rất gần.',
+      ];
+      for (final p in corePhrases) {
+        if (!cache.contains(p, speed, language)) {
+          try {
+            await synthesize(p, speed: speed);
+          } catch (_) {}
+        }
+      }
+    }
+  }
+
   @override
   Future<SynthesizedAudio> synthesize(String text, {double speed = 1.0}) async {
     _cancelled = false;
@@ -109,16 +161,29 @@ class HybridSpeechSynthesizer implements SpeechSynthesizer {
       throw StateError('câu đọc rỗng');
     }
 
+    // 0. Kiểm tra Zero-Latency RAM Cache (0ms độ trễ)
+    final cached = cache.get(trimmed, speed, language);
+    if (cached != null) {
+      lastBackendUsed = 'cache-${cached.originBackend}';
+      lastFromCache = true;
+      return cached.audio;
+    }
+    lastFromCache = false;
+
+    SynthesizedAudio audio;
+
     // 1. Chế độ ưu tiên giọng Hệ thống Android (Google TTS)
     if (mode == TtsEngineMode.system) {
+      final normalized = _isVietnamese ? normalizeViTextForTts(trimmed) : trimmed;
       final sysAudio = await _systemTts.trySynthesize(
-        trimmed,
+        normalized,
         speed: speed,
         lang: language,
       );
       if (_cancelled) throw const UtteranceCancelled();
       if (sysAudio != null) {
         lastBackendUsed = 'android-system';
+        cache.put(trimmed, speed, language, sysAudio, lastBackendUsed);
         return sysAudio;
       }
       // Máy ảo chưa cài gói giọng tiếng Việt -> tự động lùi về VieNeu Neural
@@ -126,6 +191,7 @@ class HybridSpeechSynthesizer implements SpeechSynthesizer {
         final vnAudio = await vieneu!.synthesize(trimmed, speed: speed);
         if (vnAudio != null) {
           lastBackendUsed = 'vieneu';
+          cache.put(trimmed, speed, language, vnAudio, lastBackendUsed);
           return vnAudio;
         }
       }
@@ -137,17 +203,20 @@ class HybridSpeechSynthesizer implements SpeechSynthesizer {
       if (_cancelled) throw const UtteranceCancelled();
       if (vnAudio != null) {
         lastBackendUsed = 'vieneu';
+        cache.put(trimmed, speed, language, vnAudio, lastBackendUsed);
         return vnAudio;
       }
       // Câu động ngoài kho từ vựng cố định -> thử giọng Hệ thống Android trước
+      final normalized = normalizeViTextForTts(trimmed);
       final sysAudio = await _systemTts.trySynthesize(
-        trimmed,
+        normalized,
         speed: speed,
         lang: language,
       );
       if (_cancelled) throw const UtteranceCancelled();
       if (sysAudio != null) {
         lastBackendUsed = 'android-system';
+        cache.put(trimmed, speed, language, sysAudio, lastBackendUsed);
         return sysAudio;
       }
     }
@@ -162,6 +231,7 @@ class HybridSpeechSynthesizer implements SpeechSynthesizer {
       if (_cancelled) throw const UtteranceCancelled();
       if (sysAudio != null) {
         lastBackendUsed = 'android-system';
+        cache.put(trimmed, speed, language, sysAudio, lastBackendUsed);
         return sysAudio;
       }
     }
@@ -170,17 +240,21 @@ class HybridSpeechSynthesizer implements SpeechSynthesizer {
     if (fallback.healthy) {
       lastBackendUsed = 'piper-vits';
       final normalizedText = _isVietnamese ? normalizeViTextForTts(trimmed) : trimmed;
-      return fallback.synthesize(normalizedText, speed: speed);
+      audio = await fallback.synthesize(normalizedText, speed: speed);
+      cache.put(trimmed, speed, language, audio, lastBackendUsed);
+      return audio;
     }
 
+    final normalized = _isVietnamese ? normalizeViTextForTts(trimmed) : trimmed;
     final sysAudio = await _systemTts.trySynthesize(
-      trimmed,
+      normalized,
       speed: speed,
       lang: language,
     );
     if (_cancelled) throw const UtteranceCancelled();
     if (sysAudio != null) {
       lastBackendUsed = 'android-system';
+      cache.put(trimmed, speed, language, sysAudio, lastBackendUsed);
       return sysAudio;
     }
 

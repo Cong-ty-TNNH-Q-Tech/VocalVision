@@ -279,6 +279,12 @@ class SpeechService {
   bool get speaking => _pumping;
   int get backlog => _queue.length;
 
+  int get cacheHits =>
+      _worker is HybridSpeechSynthesizer ? (_worker as HybridSpeechSynthesizer).cacheHits : 0;
+
+  String get lastBackendUsed =>
+      _worker is HybridSpeechSynthesizer ? (_worker as HybridSpeechSynthesizer).lastBackendUsed : 'vits';
+
   /// Đo hiệu năng thật, hiển thị ở màn hình kiểm tra.
   int lastSynthMs = 0;
   double lastSeconds = 0;
@@ -371,6 +377,7 @@ class SpeechService {
         mode: _engineMode,
         language: _language,
       );
+      unawaited(newWorker.prewarmObjects365Async(speed: speed));
 
       // Giải phóng worker cũ trước khi gán mới để tránh rò rỉ isolate sherpa 63 MB
       final oldWorker = _worker;
