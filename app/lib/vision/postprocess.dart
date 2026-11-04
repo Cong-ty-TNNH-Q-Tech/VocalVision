@@ -125,6 +125,7 @@ List<RawDetection> nms(
   List<RawDetection> input, {
   double thr = kIouThr,
   int keep = kMaxDet,
+  double? crossClassThr,
 }) {
   final order = [for (var i = 0; i < input.length; i++) i];
   order.sort((a, b) {
@@ -140,8 +141,14 @@ List<RawDetection> nms(
     for (var j = 0; j < input.length; j++) {
       if (j == i || suppressed[j]) continue;
       final o = input[j];
-      if (o.cocoId != c.cocoId) continue;
-      if (iou(c.box, o.box) > thr) suppressed[j] = true;
+      final overlap = iou(c.box, o.box);
+      if (o.cocoId == c.cocoId) {
+        if (overlap > thr) suppressed[j] = true;
+      } else if (crossClassThr != null && overlap > crossClassThr) {
+        // Khử trùng lặp liên lớp (Cross-Class NMS): cùng một vị trí vật thể,
+        // hộp có điểm số cao hơn sẽ triệt tiêu hộp điểm thấp hơn để chống nhầm nhãn.
+        suppressed[j] = true;
+      }
     }
   }
   return out;
@@ -156,6 +163,7 @@ List<RawDetection> decodeYolo(
   required int imgH,
   double conf = kConfThr,
   double iouThr = kIouThr,
+  double? crossClassIouThr,
   int maxDet = kMaxDet,
   int anchors = kAnchors,
   int numClasses = kNumClasses,
@@ -194,5 +202,5 @@ List<RawDetection> decodeYolo(
       ),
     );
   }
-  return nms(candidates, thr: iouThr, keep: maxDet);
+  return nms(candidates, thr: iouThr, keep: maxDet, crossClassThr: crossClassIouThr);
 }

@@ -28,6 +28,7 @@ import '../tts/speech_service.dart';
 import '../vision/detector.dart';
 import '../vision/frame_source.dart';
 import '../vision/preprocess.dart';
+import '../vision/detection_stabilizer.dart';
 import '../vision/street_scene.dart';
 import 'self_trace.dart';
 import 'settings_store.dart';
@@ -99,6 +100,7 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
 
   YoloDetector? detector;
   AlertEngine? engine;
+  final DetectionStabilizer _stabilizer = DetectionStabilizer();
   StreetSceneTracker? _street;
   FrameSource? source;
 
@@ -398,6 +400,7 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> stopGuard() async {
     if (_disposed) return;
+    _stabilizer.reset();
     final shift = ++_shift; // hủy mọi `startGuard` đang dở, nó sẽ tự dọn phần nó đã mở
     if (phase == GuardPhase.idle || phase == GuardPhase.stopped) return;
     final wasRunning = phase == GuardPhase.running;
@@ -1121,7 +1124,11 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
     }
     final shift = _shift;
     try {
-      final result = await det.detect(frame, conf: store.confThreshold);
+      final result = await det.detect(
+        frame,
+        conf: store.confThreshold,
+        crossClassIouThr: 0.60,
+      );
       if (result.numClasses == 365 && activeDataset != DetectionDataset.objects365) {
         setActiveDataset(DetectionDataset.objects365);
       } else if (result.numClasses == 80 && activeDataset != DetectionDataset.coco) {
@@ -1142,8 +1149,15 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
       final describe = _describePending;
       _describePending = false;
       final cameraHealthy = _consecutiveRejects == 0 && framesProcessed >= 2;
-      final frameResult = eng.process(
+      final stabilizedDets = _stabilizer.filter(
         result.detections,
+        result.frameWidth,
+        result.frameHeight,
+        tMs,
+        result.numClasses,
+      );
+      final frameResult = eng.process(
+        stabilizedDets,
         result.frameWidth,
         result.frameHeight,
         tMs: tMs,

@@ -89,7 +89,7 @@ class YoloDetector {
   ///
   /// Hộp trả về tính theo **không gian hiển thị** (đã xoay), tức đúng cái
   /// `AlertEngine.process(..., imgW, imgH)` cần để ước lượng khoảng cách và hướng.
-  Future<DetectionResult> detect(RawFrame frame, {double conf = kConfThr}) async {
+  Future<DetectionResult> detect(RawFrame frame, {double conf = kConfThr, double? crossClassIouThr}) async {
     if (_disposed) throw StateError('detector đã đóng');
     final imgW = frame.displayWidth;
     final imgH = frame.displayHeight;
@@ -167,6 +167,7 @@ class YoloDetector {
       imgW: imgW,
       imgH: imgH,
       conf: conf,
+      crossClassIouThr: crossClassIouThr,
       anchors: anchors,
       numClasses: detectedClasses,
     );
