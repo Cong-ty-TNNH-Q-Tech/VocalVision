@@ -303,7 +303,8 @@ class AlertEngine {
       if (spec.group == MotionGroup.ignored || !enabled.contains(spec.key)) {
         continue;
       }
-      if (det.conf < spec.minConf) continue;
+      final minRequiredConf = math.max(spec.minConf, s.confThreshold);
+      if (det.conf < minRequiredConf) continue;
       if (det.box.h < minBoxHRatio * imgH) {
         _dropped += 1;
         continue;

@@ -21,6 +21,9 @@ const int kImgSz = 640;
 /// Ngưỡng điểm giữ lại một ứng viên.
 const double kConfThr = 0.25;
 
+/// Ngưỡng điểm khuyến nghị cho độ chính xác cao (tránh báo nhầm trên mobile).
+const double kHighAccuracyConfThr = 0.45;
+
 /// Ngưỡng IoU triệt tiêu trong NMS (class-wise).
 const double kIouThr = 0.7;
 

@@ -962,6 +962,15 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
   }
 
+  double get confThreshold => store.confThreshold;
+
+  Future<void> setConfThreshold(double v) async {
+    await store.setConfThreshold(v);
+    settings = store.loadGuardSettings();
+    _syncEnginePace();
+    notifyListeners();
+  }
+
   Future<void> setVisionModel(String model) async {
     await store.setVisionModel(model);
     setActiveDataset(model == 'coco' ? DetectionDataset.coco : DetectionDataset.objects365);
@@ -1112,7 +1121,7 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
     }
     final shift = _shift;
     try {
-      final result = await det.detect(frame);
+      final result = await det.detect(frame, conf: store.confThreshold);
       if (result.numClasses == 365 && activeDataset != DetectionDataset.objects365) {
         setActiveDataset(DetectionDataset.objects365);
       } else if (result.numClasses == 80 && activeDataset != DetectionDataset.coco) {

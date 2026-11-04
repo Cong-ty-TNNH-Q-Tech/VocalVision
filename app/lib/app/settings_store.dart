@@ -35,6 +35,7 @@ class SettingsStore {
   static const _kDescribeEvery = 'vv.describeEverySec';
   static const _kVisionModel = 'vv.visionModel';
   static const _kEnabledO365 = 'vv.enabledKeys.o365';
+  static const _kConfThreshold = 'vv.confThreshold';
 
   /// Bản 1 của lời từ chối: đổi nội dung là đổi key, người dùng phải nghe lại.
   static const consentVersion = 1;
@@ -48,6 +49,7 @@ class SettingsStore {
       language: _prefs.getString(_kLanguage) ?? 'vi',
       verbosity: _prefs.getString(_kVerbosity) ?? 'standard',
       sensitivity: _prefs.getString(_kSensitivity) ?? 'medium',
+      confThreshold: confThreshold,
       enabledKeys: _prefs.getStringList(key) ?? defaultEnabledKeysSnapshot(),
       announceDisclaimer: _prefs.getBool(_kDisclaimer) ?? true,
     );
@@ -59,9 +61,14 @@ class SettingsStore {
     await _prefs.setString(_kLanguage, s.language);
     await _prefs.setString(_kVerbosity, s.verbosity);
     await _prefs.setString(_kSensitivity, s.sensitivity);
+    await setConfThreshold(s.confThreshold);
     await _prefs.setStringList(key, s.enabledKeys);
     await _prefs.setBool(_kDisclaimer, s.announceDisclaimer);
   }
+
+  /// Ngưỡng xác suất tin cậy nhận diện YOLO (0.25 = nhạy tối đa, 0.45 = độ chính xác cao). Mặc định 0.45.
+  double get confThreshold => (_prefs.getDouble(_kConfThreshold) ?? 0.45).clamp(0.15, 0.90);
+  Future<void> setConfThreshold(double v) => _prefs.setDouble(_kConfThreshold, v.clamp(0.15, 0.90));
 
   /// Mô hình thị giác: 'o365' (Objects365 v2 - 365 lớp) hoặc 'coco' (COCO 80 lớp).
   String get visionModel => _prefs.getString(_kVisionModel) ?? 'o365';
@@ -131,6 +138,7 @@ class SettingsStore {
       _kDescribeEvery,
       _kVisionModel,
       _kEnabledO365,
+      _kConfThreshold,
     ]) {
       await _prefs.remove(k);
     }

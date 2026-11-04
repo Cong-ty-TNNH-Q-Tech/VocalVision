@@ -29,6 +29,7 @@ class GuardSettings {
     this.language = 'vi',
     this.verbosity = 'standard',
     this.sensitivity = 'medium',
+    this.confThreshold = 0.45,
     List<String>? enabledKeys,
     this.minIntervalMs = defaultMinIntervalMs,
     this.maxAlertsPerFrame = 2,
@@ -41,6 +42,9 @@ class GuardSettings {
   final String language;
   final String verbosity;
   final String sensitivity;
+
+  /// Ngưỡng xác suất tin cậy tối thiểu của YOLO (0.25 = nhạy tối đa, 0.45 = độ chính xác cao).
+  final double confThreshold;
 
   /// Danh sách key lớp người dùng bật (mặc định = mọi lớp đang cảnh báo).
   final List<String> enabledKeys;
@@ -58,6 +62,7 @@ class GuardSettings {
     String? language,
     String? verbosity,
     String? sensitivity,
+    double? confThreshold,
     List<String>? enabledKeys,
     Set<String>? enabledSet,
     int? minIntervalMs,
@@ -68,6 +73,7 @@ class GuardSettings {
     language: language ?? this.language,
     verbosity: verbosity ?? this.verbosity,
     sensitivity: sensitivity ?? this.sensitivity,
+    confThreshold: confThreshold ?? this.confThreshold,
     enabledKeys: enabledKeys ?? this.enabledKeys,
     enabledSet: enabledSet ?? (enabledKeys != null ? enabledKeys.toSet() : this.enabledSet),
     minIntervalMs: minIntervalMs ?? this.minIntervalMs,
