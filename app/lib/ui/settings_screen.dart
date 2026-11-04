@@ -149,7 +149,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 if (v) {
                   c.speech.announceSpatialPreview();
                 } else {
-                  _say('Đã bật tiếng.');
+                  _say('Đã tắt Radar Sonar 3D.');
                 }
               },
             ),
@@ -202,7 +202,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               value: c.store.streetScene,
               onChanged: (v) async {
                 await c.setStreetScene(v);
-                _say(v ? 'Đã bật báo đèn giao thông.' : 'Không thấy vật cản.');
+                _say(v ? 'Đã bật báo đèn giao thông.' : 'Đã tắt báo đèn giao thông.');
                 _notify(v ? 'Đã bật báo đèn giao thông.' : 'Đã tắt báo đèn giao thông.');
               },
             ),
@@ -255,7 +255,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       }
                       return s.copyWith(enabledKeys: keys.toList()..sort());
                     },
-                    v ? 'Cẩn thận. ${spec.vi} phía trước.' : 'Không thấy vật cản.',
+                    v ? 'Đã bật cảnh báo ${spec.vi}.' : 'Đã tắt cảnh báo ${spec.vi}.',
                     visual: v ? 'Đã bật cảnh báo ${spec.vi}.' : 'Đã tắt cảnh báo ${spec.vi}.',
                   ),
                 ),
@@ -297,7 +297,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               value: c.store.autoStart,
               onChanged: (v) async {
                 await c.setAutoStart(v);
-                _say('Đã bật tiếng.');
+                _say(v ? 'Đã bật tự động vào canh đường.' : 'Đã tắt tự động vào canh đường.');
                 _notify(v ? 'Đã bật tự động vào canh đường.' : 'Đã tắt tự động vào canh đường.');
               },
             ),
@@ -307,7 +307,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               value: c.store.volumeShortcuts,
               onChanged: (v) async {
                 await c.setVolumeShortcuts(v);
-                _say('Đã bật tiếng.');
+                _say(v ? 'Đã bật phím tắt âm lượng.' : 'Đã tắt phím tắt âm lượng.');
                 _notify(v ? 'Đã bật phím tắt âm lượng.' : 'Đã tắt phím tắt âm lượng.');
               },
             ),
@@ -343,7 +343,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               value: c.settings.announceDisclaimer,
               onChanged: (v) => _update(
                 (s) => s.copyWith(announceDisclaimer: v),
-                'Đã đặt lại cài đặt mặc định.',
+                v ? 'App sẽ nhắc lại giới hạn an toàn.' : 'App sẽ không nhắc lại giới hạn.',
                 visual: v ? 'App sẽ nhắc lại giới hạn an toàn.' : 'App sẽ không nhắc lại giới hạn.',
               ),
             ),

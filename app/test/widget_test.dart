@@ -10,6 +10,8 @@
 ///  * Mọi nút đều tự mô tả bằng `Semantics` - người dùng TalkBack không cần nhìn.
 ///  * Consent ghi lại được sự đồng ý và chuyển sang trang chủ.
 library;
+import 'dart:typed_data';
+import 'package:vocal_vision/tts/speech_worker.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -51,6 +53,46 @@ Future<void> reveal(WidgetTester tester, Finder target) async {
   await tester.scrollUntilVisible(target, 240, scrollable: find.byType(Scrollable).first);
   await tester.ensureVisible(target.first);
   await tester.pumpAndSettle();
+}
+
+
+class _TestSynth implements SpeechSynthesizer {
+  final List<String> spoken = [];
+  bool disposed = false;
+
+  @override
+  int get sampleRate => 22050;
+
+  @override
+  bool get healthy => !disposed;
+
+  @override
+  Future<SynthesizedAudio> synthesize(String text, {double speed = 1.0}) async {
+    spoken.add(text);
+    return SynthesizedAudio(
+      wav: Uint8List(8),
+      sampleRate: 22050,
+      seconds: 0.1,
+      synthMs: 1,
+    );
+  }
+
+  @override
+  void cancelPending() {}
+
+  @override
+  Future<void> dispose() async {
+    disposed = true;
+  }
+}
+
+class _TestAudioOut implements AudioOut {
+  @override
+  Future<void> play(Uint8List wav, double seconds) async {}
+  @override
+  Future<void> stop() async {}
+  @override
+  Future<void> dispose() async {}
 }
 
 void main() {
@@ -195,5 +237,77 @@ void main() {
     expect(controller.store.loadGuardSettings().verbosity, 'minimal');
     // chưa mở ca trực thì chưa có engine - đừng giả vờ là đã đồng bộ
     expect(controller.engine, isNull);
+  });
+
+  testWidgets('cài đặt: phản hồi bằng giọng nói chính xác khi bật/tắt các công tắc', (tester) async {
+    usePhoneSurface(tester);
+    SharedPreferences.setMockInitialValues({'vv.consentV1': true});
+    final store = await SettingsStore.open();
+    final synth = _TestSynth();
+    final speech = SpeechService(out: _TestAudioOut());
+    speech.attachSynthesizer(synth);
+    await speech.boot();
+    final controller = GuardController(speech: speech, store: store);
+
+    await tester.pumpWidget(wrap(controller, SettingsScreen(controller: controller)));
+    await tester.pumpAndSettle();
+
+    // 1. Tắt Radar Sonar 3D (mặc định đang bật true)
+    final sonarSwitch = find.text('Radar Sonar 3D trước lời nói');
+    await reveal(tester, sonarSwitch);
+    await tester.tap(sonarSwitch);
+    await tester.pumpAndSettle();
+    expect(controller.speech.spatialAudio, isFalse);
+    expect(synth.spoken.last, 'Đã tắt Radar Sonar 3D.');
+
+    // 2. Tắt báo đèn giao thông (mặc định đang bật true)
+    final streetSwitch = find.text('Báo đèn giao thông và vạch qua đường');
+    await reveal(tester, streetSwitch);
+    await tester.tap(streetSwitch);
+    await tester.pumpAndSettle();
+    expect(controller.store.streetScene, isFalse);
+    expect(synth.spoken.last, 'Đã tắt báo đèn giao thông.');
+
+    // 3. Tắt tự động vào canh đường (mặc định true)
+    final autoStartSwitch = find.text('Tự động vào thẳng Canh đường khi mở app');
+    await reveal(tester, autoStartSwitch);
+    await tester.tap(autoStartSwitch);
+    await tester.pumpAndSettle();
+    expect(controller.store.autoStart, isFalse);
+    expect(synth.spoken.last, 'Đã tắt tự động vào canh đường.');
+
+    // Bật lại tự động vào canh đường -> nói "Đã bật..."
+    await tester.tap(autoStartSwitch);
+    await tester.pumpAndSettle();
+    expect(controller.store.autoStart, isTrue);
+    expect(synth.spoken.last, 'Đã bật tự động vào canh đường.');
+
+    // 4. Tắt phím cứng âm lượng (mặc định true)
+    final volumeSwitch = find.text('Bấm đúp phím cứng Âm lượng');
+    await reveal(tester, volumeSwitch);
+    await tester.tap(volumeSwitch);
+    await tester.pumpAndSettle();
+    expect(controller.store.volumeShortcuts, isFalse);
+    expect(synth.spoken.last, 'Đã tắt phím tắt âm lượng.');
+
+    // Bật lại phím cứng âm lượng -> nói "Đã bật..."
+    await tester.tap(volumeSwitch);
+    await tester.pumpAndSettle();
+    expect(controller.store.volumeShortcuts, isTrue);
+    expect(synth.spoken.last, 'Đã bật phím tắt âm lượng.');
+
+    // 5. Tắt nhắc lại giới hạn an toàn (mặc định true)
+    final disclaimerSwitch = find.text('Đọc lại điều app không nhìn thấy được');
+    await reveal(tester, disclaimerSwitch);
+    await tester.tap(disclaimerSwitch);
+    await tester.pumpAndSettle();
+    expect(controller.settings.announceDisclaimer, isFalse);
+    expect(synth.spoken.last, 'App sẽ không nhắc lại giới hạn.');
+
+    // Bật lại nhắc lại giới hạn an toàn -> nói "App sẽ nhắc lại..."
+    await tester.tap(disclaimerSwitch);
+    await tester.pumpAndSettle();
+    expect(controller.settings.announceDisclaimer, isTrue);
+    expect(synth.spoken.last, 'App sẽ nhắc lại giới hạn an toàn.');
   });
 }
