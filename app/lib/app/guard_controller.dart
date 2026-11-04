@@ -1181,6 +1181,7 @@ class GuardController extends ChangeNotifier {
   /// của app: tắt tiếng không được phép tắt luôn cả rung.
   @visibleForTesting
   void emitAlerts(List<Alert> alerts) {
+    var anyAccepted = false;
     for (final a in alerts) {
       // Rung là KÊNH ĐỘC LẬP với tiếng, không phải phần thưởng khi nói thành
       // công. Để `_hapticFor` bên trong `if (accepted)` nghĩa là bật Im lặng sẽ
@@ -1198,11 +1199,13 @@ class GuardController extends ChangeNotifier {
         ),
       );
       if (accepted) {
+        anyAccepted = true;
         alertsSpoken++;
         log.insert(0, AlertLine(text: a.text, tier: a.tier, kind: a.kind, at: DateTime.now()));
         if (log.length > 8) log.removeLast();
       } else {
         alertsDropped++;
+        engine?.onAlertRejected(a, wasAnySpoken: anyAccepted);
       }
     }
   }

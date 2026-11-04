@@ -631,6 +631,19 @@ class AlertEngine {
     }
   }
 
+  /// Hoàn tác mốc đã nói khi hàng đợi từ chối câu (queue đầy, lỗi TTS...).
+  /// Tránh tình trạng câu chưa được nói mà đã dính cooldown 2-5 giây.
+  void onAlertRejected(Alert a, {bool wasAnySpoken = false}) {
+    final tr = tracks[a.key];
+    if (tr != null) {
+      tr.lastSpokenMs = _farPast;
+      tr.emittedTier = Tier.none;
+    }
+    if (!wasAnySpoken) {
+      lastAnySpokenMs = _farPast;
+    }
+  }
+
   void reset() {
     tracks.clear();
     lastAnySpokenMs = _farPast;

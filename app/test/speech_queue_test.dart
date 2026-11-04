@@ -25,7 +25,9 @@ import 'package:vocal_vision/app/settings_store.dart';
 import 'package:vocal_vision/app/voice_command.dart';
 import 'package:vocal_vision/engine/alert_engine.dart';
 import 'package:vocal_vision/engine/class_spec.dart';
+import 'package:vocal_vision/engine/detection.dart';
 import 'package:vocal_vision/engine/geometry.dart';
+import 'package:vocal_vision/engine/settings.dart';
 import 'package:vocal_vision/engine/phrasing.dart';
 import 'package:vocal_vision/engine/risk.dart';
 import 'package:vocal_vision/tts/hybrid_synthesizer.dart';
@@ -642,6 +644,30 @@ void main() {
 
       await waitUntil(() => speech.spokenCount >= 1);
       await speech.dispose();
+    });
+
+    test('AlertEngine: khi enqueue từ chối câu nói, onAlertRejected hoàn tác mốc thời gian không bị dính cooldown', () {
+      final eng = AlertEngine(GuardSettings(announceDisclaimer: false), clock: () => 0);
+      final det = RawDetection(
+        trackId: 1,
+        cocoId: 0,
+        conf: 0.9,
+        box: const Box(200, 200, 400, 450),
+      );
+
+      // Khung 1: phát sinh cảnh báo
+      final res1 = eng.process([det], 640, 480, tMs: 100);
+      expect(res1.alerts, isNotEmpty);
+      final alert = res1.alerts.first;
+
+      // Giả lập hàng đợi từ chối câu nói (muted hoặc queue đầy)
+      eng.onAlertRejected(alert, wasAnySpoken: false);
+
+      // Khung 2: chỉ 50ms sau (chưa tới cooldown 5000ms)
+      final res2 = eng.process([det], 640, 480, tMs: 150);
+      // Vì đã hoàn tác lastSpokenMs, cảnh báo được tạo lại ngay lập tức
+      expect(res2.alerts, isNotEmpty);
+      expect(res2.alerts.first.key, equals(alert.key));
     });
   });
 }
