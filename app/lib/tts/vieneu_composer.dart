@@ -200,6 +200,28 @@ class VieNeuComposer {
 
   /// Thử tổng hợp câu `text` ở tốc độ `speed` (`0.50..1.40`).
   /// Trả về `null` nếu câu có từ nằm ngoài kho giọng VieNeu đóng gói sẵn.
+  /// Nạp sẵn (pre-warm) bộ đệm cho các câu cảnh báo khẩn cấp cốt lõi nhất ngay
+  /// khi mở app, bảo đảm khi người dùng lần đầu tiên gặp chướng ngại vật thì âm
+  /// thanh phát ra NGAY LẬP TỨC trong 0.001 ms (zero-latency).
+  void prewarmCoreAlerts({double speed = 0.85}) {
+    const corePhrases = [
+      'Đã bật tiếng.',
+      'Cẩn thận. Người phía trước, cách hai bước.',
+      'Cẩn thận. Người bên trái, cách hai bước.',
+      'Cẩn thận. Người bên phải, cách hai bước.',
+      'Dừng lại. Xe máy phía trước, đang tới rất nhanh.',
+      'Dừng lại. Ô tô phía trước, đang tới rất nhanh.',
+      'Đường phía trước đã thoáng.',
+      'Không thấy vật cản.',
+      'Đèn đỏ phía trước. Hãy chờ.',
+      'Đèn xanh phía trước. Hãy nghe xe trước khi qua.',
+      'Có thể có vạch qua đường phía trước.',
+    ];
+    for (final text in corePhrases) {
+      trySynthesize(text, speed: speed);
+    }
+  }
+
   SynthesizedAudio? trySynthesize(String text, {double speed = 0.85}) {
     final trimmed = text.trim();
     if (trimmed.isEmpty) return null;

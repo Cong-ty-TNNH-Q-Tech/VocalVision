@@ -45,28 +45,38 @@ List<Alert> directionalizeAlerts(
 ]) {
   if (alerts.isEmpty || objects.isEmpty) return alerts;
   final byKey = {for (final o in objects) o.key: o};
-  return [
-    for (final a in alerts)
-      () {
-        if (a.kind != kindAlert || a.tier != Tier.warning) return a;
-        final o = byKey[a.key];
-        if (o == null) return a;
-        final text = approachText(o.toSubject(), lang);
-        if (text == null || text == a.text) return a;
-        return Alert(
-          key: a.key,
-          kind: a.kind,
-          text: text,
-          tier: a.tier,
-          zone: a.zone,
-          band: a.band,
-          meters: a.meters,
-          risk: a.risk,
-          preempt: a.preempt,
-          tMs: a.tMs,
-        );
-      }(),
-  ];
+  final out = <Alert>[];
+  for (final a in alerts) {
+    if (a.kind != kindAlert || a.tier != Tier.warning) {
+      out.add(a);
+      continue;
+    }
+    final o = byKey[a.key];
+    if (o == null) {
+      out.add(a);
+      continue;
+    }
+    final text = approachText(o.toSubject(), lang);
+    if (text == null || text == a.text) {
+      out.add(a);
+      continue;
+    }
+    out.add(
+      Alert(
+        key: a.key,
+        kind: a.kind,
+        text: text,
+        tier: a.tier,
+        zone: a.zone,
+        band: a.band,
+        meters: a.meters,
+        risk: a.risk,
+        preempt: a.preempt,
+        tMs: a.tMs,
+      ),
+    );
+  }
+  return out;
 }
 
 const int _farPast = -1000000000;
@@ -289,7 +299,7 @@ class AlertEngine {
   }) {
     final t = tMs ?? _clock();
     final cam = s.camera;
-    final enabled = s.enabledKeys.toSet();
+    final enabled = s.enabledSet;
     final minTier = s.minTier();
     final objects = <TrackedObject>[];
 

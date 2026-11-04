@@ -34,7 +34,9 @@ class GuardSettings {
     this.maxAlertsPerFrame = 2,
     this.announceDisclaimer = true,
     this.camera = const CameraModel(),
-  }) : enabledKeys = enabledKeys ?? defaultEnabledKeysSnapshot();
+    Set<String>? enabledSet,
+  }) : enabledKeys = enabledKeys ?? defaultEnabledKeysSnapshot(),
+       enabledSet = enabledSet ?? (enabledKeys ?? defaultEnabledKeysSnapshot()).toSet();
 
   final String language;
   final String verbosity;
@@ -42,6 +44,9 @@ class GuardSettings {
 
   /// Danh sách key lớp người dùng bật (mặc định = mọi lớp đang cảnh báo).
   final List<String> enabledKeys;
+
+  /// Bộ Set băm sẵn để tra cứu O(1) không tốn chi phí cấp phát mỗi khung hình.
+  final Set<String> enabledSet;
   final int minIntervalMs;
   final int maxAlertsPerFrame;
   final bool announceDisclaimer;
@@ -54,6 +59,7 @@ class GuardSettings {
     String? verbosity,
     String? sensitivity,
     List<String>? enabledKeys,
+    Set<String>? enabledSet,
     int? minIntervalMs,
     int? maxAlertsPerFrame,
     bool? announceDisclaimer,
@@ -63,6 +69,7 @@ class GuardSettings {
     verbosity: verbosity ?? this.verbosity,
     sensitivity: sensitivity ?? this.sensitivity,
     enabledKeys: enabledKeys ?? this.enabledKeys,
+    enabledSet: enabledSet ?? (enabledKeys != null ? enabledKeys.toSet() : this.enabledSet),
     minIntervalMs: minIntervalMs ?? this.minIntervalMs,
     maxAlertsPerFrame: maxAlertsPerFrame ?? this.maxAlertsPerFrame,
     announceDisclaimer: announceDisclaimer ?? this.announceDisclaimer,

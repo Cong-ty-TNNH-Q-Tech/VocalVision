@@ -79,6 +79,9 @@ abstract interface class AudioOut {
 class PlayerAudioOut implements AudioOut {
   final AudioPlayer _player = AudioPlayer();
   bool _configured = false;
+  Completer<void>? _done;
+  StreamSubscription<void>? _subComplete;
+  StreamSubscription<PlayerState>? _subState;
 
   static final _audioContext = AudioContext(
     android: const AudioContextAndroid(
@@ -97,30 +100,36 @@ class PlayerAudioOut implements AudioOut {
     ),
   );
 
+  void _ensureConfigured() {
+    if (_configured) return;
+    _configured = true;
+    _player.setReleaseMode(ReleaseMode.stop);
+    try {
+      _player.setVolume(1.0);
+      AudioPlayer.global.setAudioContext(_audioContext);
+      _player.setAudioContext(_audioContext);
+    } catch (_) {
+      // Bỏ qua trên các nền tảng không hỗ trợ AudioContext (Windows/Linux/Web)
+    }
+    // Đăng ký stream sự kiện một lần duy nhất, tránh huỷ và đăng ký lại
+    // qua MethodChannel JNI liên tục ở mỗi câu cảnh báo.
+    _subComplete = _player.onPlayerComplete.listen((_) {
+      final d = _done;
+      if (d != null && !d.isCompleted) d.complete();
+    });
+    _subState = _player.onPlayerStateChanged.listen((state) {
+      if (state == PlayerState.completed || state == PlayerState.stopped) {
+        final d = _done;
+        if (d != null && !d.isCompleted) d.complete();
+      }
+    });
+  }
+
   @override
   Future<void> play(Uint8List wav, double seconds) async {
-    if (!_configured) {
-      _configured = true;
-      // `stop` để lần phát sau không xếp hàng sau lần trước trên một số driver.
-      await _player.setReleaseMode(ReleaseMode.stop);
-      try {
-        await _player.setVolume(1.0);
-        await AudioPlayer.global.setAudioContext(_audioContext);
-        await _player.setAudioContext(_audioContext);
-      } catch (_) {
-        // Bỏ qua trên các nền tảng không hỗ trợ AudioContext (Windows/Linux/Web)
-      }
-    }
+    _ensureConfigured();
     final done = Completer<void>();
-    final sub1 = _player.onPlayerComplete.listen((_) {
-      if (!done.isCompleted) done.complete();
-    });
-    final sub2 = _player.onPlayerStateChanged.listen((state) {
-      if ((state == PlayerState.completed || state == PlayerState.stopped) &&
-          !done.isCompleted) {
-        done.complete();
-      }
-    });
+    _done = done;
     try {
       await _player.play(BytesSource(wav));
       // Tối ưu hóa độ trễ: dùng completer khi phát xong; nếu driver trễ khởi động
@@ -131,8 +140,7 @@ class PlayerAudioOut implements AudioOut {
         Future<void>.delayed(Duration(milliseconds: maxWaitMs)),
       ]);
     } finally {
-      await sub1.cancel();
-      await sub2.cancel();
+      if (identical(_done, done)) _done = null;
     }
   }
 
@@ -140,7 +148,13 @@ class PlayerAudioOut implements AudioOut {
   Future<void> stop() => _player.stop();
 
   @override
-  Future<void> dispose() => _player.dispose();
+  Future<void> dispose() async {
+    await _subComplete?.cancel();
+    _subComplete = null;
+    await _subState?.cancel();
+    _subState = null;
+    await _player.dispose();
+  }
 }
 
 /// Bộ tổng hợp dự phòng thuần Dart (dùng kho giọng VieNeu) trong trường hợp hiếm
@@ -317,6 +331,10 @@ class SpeechService {
         if (vieneu == null) rethrow;
         debugPrint('sherpa-onnx fallback không khởi tạo được, dùng thuần VieNeu + System TTS: $e');
         fallback = _PureVieNeuFallback(vieneu);
+      }
+
+      if (vieneu != null) {
+        vieneu.prewarmCoreAlerts(speed: speed);
       }
 
       _worker = HybridSpeechSynthesizer(
