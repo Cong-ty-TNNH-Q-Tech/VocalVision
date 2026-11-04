@@ -69,6 +69,10 @@ jobs:
 
       - name: Build APK release, tách theo ABI
         working-directory: app
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
           flutter build apk --release --split-per-abi
           echo "--- APK đã build ---"

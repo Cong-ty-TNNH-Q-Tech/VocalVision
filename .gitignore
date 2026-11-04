@@ -56,3 +56,9 @@ Thumbs.db
 # Log + cấu hình local
 *.log
 .env
+
+# Keystores and signing secrets
+*.p12
+*.jks
+*.keystore
+key.properties

@@ -52,24 +52,34 @@ android {
 
     signingConfigs {
         create("vocalvision") {
-            // Dùng keystore cố định trong repo thay vì `debug.keystore` ngẫu nhiên của
-            // từng máy ảo CI trên GitHub Actions (mỗi lần CI tạo VM mới lại sinh chứng
-            // chỉ debug khác nhau -> cài đè bản mới lên bản cũ bị lỗi "App not installed"
-            // do lệch chữ ký INSTALL_FAILED_UPDATE_INCOMPATIBLE).
-            storeFile = file("vocalvision-release.p12")
-            storePassword = "vocalvision123"
-            keyAlias = "vocalvision"
-            keyPassword = "vocalvision123"
-            storeType = "PKCS12"
+            val envPath = System.getenv("KEYSTORE_PATH")
+            val propPath = project.findProperty("KEYSTORE_PATH") as? String
+            val storeFilePath = envPath ?: propPath ?: "vocalvision-release.p12"
+            val kFile = file(storeFilePath)
+            if (kFile.exists()) {
+                storeFile = kFile
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                    ?: (project.findProperty("KEYSTORE_PASSWORD") as? String)
+                    ?: ""
+                keyAlias = System.getenv("KEY_ALIAS")
+                    ?: (project.findProperty("KEY_ALIAS") as? String)
+                    ?: "vocalvision"
+                keyPassword = System.getenv("KEY_PASSWORD")
+                    ?: (project.findProperty("KEY_PASSWORD") as? String)
+                    ?: storePassword
+                storeType = "PKCS12"
+            }
         }
     }
 
     buildTypes {
         debug {
-            signingConfig = signingConfigs.getByName("vocalvision")
+            val sc = signingConfigs.getByName("vocalvision")
+            signingConfig = if (sc.storeFile?.exists() == true) sc else signingConfigs.getByName("debug")
         }
         release {
-            signingConfig = signingConfigs.getByName("vocalvision")
+            val sc = signingConfigs.getByName("vocalvision")
+            signingConfig = if (sc.storeFile?.exists() == true) sc else signingConfigs.getByName("debug")
             isMinifyEnabled = false
             isShrinkResources = false
             proguardFiles(
