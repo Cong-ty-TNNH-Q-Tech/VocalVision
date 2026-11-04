@@ -33,27 +33,39 @@ class SettingsStore {
   static const _kConsent = 'vv.consentV1';
   static const _kSource = 'vv.sourceMode';
   static const _kDescribeEvery = 'vv.describeEverySec';
+  static const _kVisionModel = 'vv.visionModel';
+  static const _kEnabledO365 = 'vv.enabledKeys.o365';
 
   /// Bản 1 của lời từ chối: đổi nội dung là đổi key, người dùng phải nghe lại.
   static const consentVersion = 1;
 
   static Future<SettingsStore> open() async => SettingsStore(await SharedPreferences.getInstance());
 
-  GuardSettings loadGuardSettings() => GuardSettings(
-    language: _prefs.getString(_kLanguage) ?? 'vi',
-    verbosity: _prefs.getString(_kVerbosity) ?? 'standard',
-    sensitivity: _prefs.getString(_kSensitivity) ?? 'medium',
-    enabledKeys: _prefs.getStringList(_kEnabled) ?? defaultEnabledKeysSnapshot(),
-    announceDisclaimer: _prefs.getBool(_kDisclaimer) ?? true,
-  );
+  GuardSettings loadGuardSettings() {
+    final isO365 = visionModel == 'o365';
+    final key = isO365 ? _kEnabledO365 : _kEnabled;
+    return GuardSettings(
+      language: _prefs.getString(_kLanguage) ?? 'vi',
+      verbosity: _prefs.getString(_kVerbosity) ?? 'standard',
+      sensitivity: _prefs.getString(_kSensitivity) ?? 'medium',
+      enabledKeys: _prefs.getStringList(key) ?? defaultEnabledKeysSnapshot(),
+      announceDisclaimer: _prefs.getBool(_kDisclaimer) ?? true,
+    );
+  }
 
   Future<void> saveGuardSettings(GuardSettings s) async {
+    final isO365 = visionModel == 'o365';
+    final key = isO365 ? _kEnabledO365 : _kEnabled;
     await _prefs.setString(_kLanguage, s.language);
     await _prefs.setString(_kVerbosity, s.verbosity);
     await _prefs.setString(_kSensitivity, s.sensitivity);
-    await _prefs.setStringList(_kEnabled, s.enabledKeys);
+    await _prefs.setStringList(key, s.enabledKeys);
     await _prefs.setBool(_kDisclaimer, s.announceDisclaimer);
   }
+
+  /// Mô hình thị giác: 'o365' (Objects365 v2 - 365 lớp) hoặc 'coco' (COCO 80 lớp).
+  String get visionModel => _prefs.getString(_kVisionModel) ?? 'o365';
+  Future<void> setVisionModel(String m) => _prefs.setString(_kVisionModel, m);
 
   bool get muted => _prefs.getBool(_kMuted) ?? false;
   Future<void> setMuted(bool v) => _prefs.setBool(_kMuted, v);
@@ -117,6 +129,8 @@ class SettingsStore {
       _kStreetScene,
       _kSource,
       _kDescribeEvery,
+      _kVisionModel,
+      _kEnabledO365,
     ]) {
       await _prefs.remove(k);
     }

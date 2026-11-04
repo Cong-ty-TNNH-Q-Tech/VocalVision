@@ -204,6 +204,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
             // NHÓM 2: THỊ GIÁC & CẢNH PHỐ
             // ==========================================
             const SectionTitle('Thị giác & Cảnh phố', icon: Icons.traffic_rounded),
+            ChoiceRow(
+              label: 'Objects365 v2 (365 lớp - Khuyến nghị)',
+              hint: 'Nhận diện đầy đủ vật dụng hằng ngày: điện thoại, con chuột, bàn phím, laptop, cốc chén, chìa khoá...',
+              selected: c.store.visionModel == 'o365',
+              onTap: () async {
+                await c.setVisionModel('o365');
+                _say('Đã chọn mô hình ba trăm sáu mươi lăm lớp.');
+                _notify('Đã chọn: Objects365 v2 (365 lớp)');
+              },
+            ),
+            ChoiceRow(
+              label: 'COCO (80 lớp)',
+              hint: 'Mô hình 80 lớp cơ bản, nhẹ và nhanh cho máy cấu hình rất yếu',
+              selected: c.store.visionModel == 'coco',
+              onTap: () async {
+                await c.setVisionModel('coco');
+                _say('Đã chọn mô hình COCO tám mươi lớp.');
+                _notify('Đã chọn: COCO (80 lớp)');
+              },
+            ),
             BigSwitchRow(
               label: 'Báo đèn giao thông và vạch qua đường',
               hint: 'Chỉ là gợi ý, có thể nhầm. Luôn nghe xe trước khi qua đường',

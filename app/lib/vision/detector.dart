@@ -14,8 +14,9 @@ import '../engine/detection.dart';
 import 'postprocess.dart';
 import 'preprocess.dart';
 
-/// Asset model YOLO trong app.
-const String kYoloAssetKey = 'assets/models/yolov8n.onnx';
+/// Asset model YOLO mặc định (Objects365 365 lớp) và bản COCO (80 lớp).
+const String kYoloAssetKey = 'assets/models/yolov8_o365.onnx';
+const String kYoloCocoAssetKey = 'assets/models/yolov8n.onnx';
 
 class DetectionResult {
   const DetectionResult({
@@ -26,6 +27,7 @@ class DetectionResult {
     required this.preprocessMs,
     required this.inferenceMs,
     required this.decodeMs,
+    this.numClasses = 80,
   });
 
   /// Hộp đã quy về pixel của ảnh gốc (`frameWidth x frameHeight`).
@@ -36,6 +38,7 @@ class DetectionResult {
   final int preprocessMs;
   final int inferenceMs;
   final int decodeMs;
+  final int numClasses;
 
   int get totalMs => preprocessMs + inferenceMs + decodeMs;
 }
@@ -105,6 +108,7 @@ class YoloDetector {
     Map<String, OrtValue>? outputs;
     final Float32List data;
     final int anchors;
+    final int detectedClasses;
     final Stopwatch tInf = Stopwatch();
     final Stopwatch tDec = Stopwatch();
     try {
@@ -118,19 +122,25 @@ class YoloDetector {
       // Bắt đầu đo tDec TRƯỚC asFlattenedList để tính cả thời gian truyền IPC 2.8 MB từ native sang Dart
       tDec.start();
       final flat = await out.asFlattenedList();
-      // số anchor suy từ độ dài tensor thay vì đọc metadata: xuất model có động
-      // kích thước thì vẫn đúng, và sai ở đây là hỏng cả pipeline nên phải báo rõ
-      if (flat.length % kRows != 0) {
+      // số anchor suy từ độ dài tensor thay vì đọc metadata: hỗ trợ linh hoạt
+      // cả COCO (84x8400) lẫn Objects365 (369x8400)
+      final totalElements = flat.length;
+      if (totalElements % kAnchors != 0) {
         throw StateError(
-          'tensor output ${flat.length} phần tử không chia hết cho $kRows dòng '
-          '(4 tọa độ + 80 lớp) - model không phải YOLOv8 84x8400',
+          'tensor output $totalElements phần tử không chia hết cho $kAnchors anchor '
+          '- model không tương thích cấu trúc anchor YOLO',
         );
       }
+      final rows = totalElements ~/ kAnchors;
+      if (rows < 5) {
+        throw StateError('tensor output có $rows dòng (< 5) - không hợp lệ');
+      }
+      detectedClasses = rows - 4;
+      anchors = kAnchors;
       // Plugin gửi FloatArray nên Dart nhận được Float32List sẵn (StandardMessageCodec);
       // vòng lặp copy từng phần tử 700k lần mỗi khung là mất phí thật, chỉ giữ
       // đường copy làm fallback cho nền tảng trả List<dynamic>.
       data = flat is Float32List ? flat : Float32List.fromList(flat.cast<num>().map((num v) => v.toDouble()).toList());
-      anchors = flat.length ~/ kRows;
     } finally {
       // Hai bước dispose ĐỘC LẬP với nhau. Để `await value.dispose()` trần trụi ở
       // dòng đầu nghĩa là nếu nó ném lỗi thì vòng for bên dưới KHÔNG chạy - mất
@@ -158,6 +168,7 @@ class YoloDetector {
       imgH: imgH,
       conf: conf,
       anchors: anchors,
+      numClasses: detectedClasses,
     );
     // Đồng hồ giải mã dừng ở ĐÂY chứ không sau `asFlattenedList`: decodeYolo + NMS
     // là vòng lặp 8400 anchor trên luồng giao diện, thường tốn hơn cả suy luận.
@@ -173,6 +184,7 @@ class YoloDetector {
       preprocessMs: tPre.elapsedMilliseconds,
       inferenceMs: tInf.elapsedMilliseconds,
       decodeMs: tDec.elapsedMilliseconds,
+      numClasses: detectedClasses,
     );
   }
 

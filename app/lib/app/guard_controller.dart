@@ -18,6 +18,7 @@ import 'package:flutter/widgets.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../engine/alert_engine.dart';
+import '../engine/class_spec.dart';
 import '../engine/detection.dart';
 import '../engine/geometry.dart';
 import '../engine/risk.dart';
@@ -195,6 +196,8 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
     statusMessage = 'Đang chuẩn bị...';
     notifyListeners();
     try {
+      final model = store.visionModel;
+      setActiveDataset(model == 'coco' ? DetectionDataset.coco : DetectionDataset.objects365);
       settings = store.loadGuardSettings();
       speech.speed = store.speechSpeed;
       speech.engineMode = store.ttsEngine;
@@ -209,7 +212,8 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
         // vào `detector` -> không ai close(). Bắt lại để đóng cái đến muộn, nếu
         // không mỗi lần bấm thử là thêm một session (model 6 MB + plugin giải nén
         // asset ra tmp) cho tới khi Android giết app giữa đường.
-        final loadFuture = YoloDetector.load(threads: 4);
+        final assetKey = model == 'coco' ? kYoloCocoAssetKey : kYoloAssetKey;
+        final loadFuture = YoloDetector.load(assetKey: assetKey, threads: 4);
         try {
           detector = await loadFuture.timeout(const Duration(seconds: 60));
         } on TimeoutException {
@@ -958,6 +962,23 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
   }
 
+  Future<void> setVisionModel(String model) async {
+    await store.setVisionModel(model);
+    setActiveDataset(model == 'coco' ? DetectionDataset.coco : DetectionDataset.objects365);
+    settings = store.loadGuardSettings();
+    if (detector != null) {
+      final old = detector;
+      detector = null;
+      try {
+        await old?.dispose();
+      } catch (_) {}
+      final assetKey = model == 'coco' ? kYoloCocoAssetKey : kYoloAssetKey;
+      detector = await YoloDetector.load(assetKey: assetKey, threads: 4);
+      _syncEnginePace();
+    }
+    notifyListeners();
+  }
+
   Future<void> setTtsEngine(TtsEngineMode mode) async {
     speech.engineMode = mode;
     await store.setTtsEngine(mode);
@@ -1092,6 +1113,11 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
     final shift = _shift;
     try {
       final result = await det.detect(frame);
+      if (result.numClasses == 365 && activeDataset != DetectionDataset.objects365) {
+        setActiveDataset(DetectionDataset.objects365);
+      } else if (result.numClasses == 80 && activeDataset != DetectionDataset.coco) {
+        setActiveDataset(DetectionDataset.coco);
+      }
       if (_shift != shift || _disposed || phase != GuardPhase.running) {
         return;
       }

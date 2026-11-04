@@ -9,6 +9,7 @@
 library;
 
 import 'classes_generated.dart';
+import 'classes_o365.dart';
 
 /// Nhóm hành vi của vật - quyết định có tính TTC và có bật mặc định hay không.
 /// `moving` là tên khác của "dynamic" vì `dynamic` là từ khoá của Dart.
@@ -81,33 +82,54 @@ const double maxRangeM = 6.0;
 /// Bỏ detection nhỏ hơn ngưỡng này (tỉ lệ chiều cao khung hình) - lọc nhiễu xa vô ích.
 const double minBoxHRatio = 0.02;
 
-Map<int, ClassSpec>? _byId;
+/// Bộ dữ liệu nhận diện: COCO 80 lớp hoặc Objects365 365 lớp.
+enum DetectionDataset {
+  coco,
+  objects365,
+}
 
-Map<int, ClassSpec> get _registry => _byId ??= {
-  for (final s in kClassRegistry)
+DetectionDataset _activeDataset = DetectionDataset.coco;
+
+DetectionDataset get activeDataset => _activeDataset;
+
+void setActiveDataset(DetectionDataset dataset) {
+  if (_activeDataset == dataset) return;
+  _activeDataset = dataset;
+  _cachedActiveRegistry = null;
+  _cachedActiveMap = null;
+}
+
+List<ClassSpec>? _cachedActiveRegistry;
+Map<int, ClassSpec>? _cachedActiveMap;
+
+List<ClassSpec> get activeRegistry {
+  return _cachedActiveRegistry ??= switch (_activeDataset) {
+    DetectionDataset.coco => kClassRegistry,
+    DetectionDataset.objects365 => kObjects365Registry,
+  };
+}
+
+Map<int, ClassSpec> get _registry => _cachedActiveMap ??= {
+  for (final s in activeRegistry)
     if (s.cocoId >= 0) s.cocoId: s,
 };
 
-/// Spec của một id COCO; dùng spec chung cho id không biết.
+/// Spec của một id; dùng spec chung cho id không biết.
 ClassSpec getSpec(int cocoId) => _registry[cocoId] ?? unknownSpec;
 
 ClassSpec? getSpecByKey(String key) {
-  for (final s in kClassRegistry) {
+  for (final s in activeRegistry) {
     if (s.key == key) return s;
   }
   return null;
 }
 
-/// Toàn bộ registry theo thứ tự cocoId (kèm spec dự phòng ở cuối).
-List<ClassSpec> allSpecs() => kClassRegistry;
+/// Toàn bộ registry hiện tại theo thứ tự cocoId (kèm spec dự phòng ở cuối).
+List<ClassSpec> allSpecs() => activeRegistry;
 
 /// Các lớp thực sự được cảnh báo - nguồn duy nhất cho mặc định bật/tắt.
-///
-/// Lọc theo chính đối tượng, không lọc qua key: id 26 ("handbag" -> "túi xách")
-/// và id 62 (lớp ignored, tên tiếng Anh) trùng key, lọc theo key sẽ nhặt cả lớp
-/// không cảnh báo vào câu nói.
 List<ClassSpec> enabledSpecs() => [
-  for (final s in kClassRegistry)
+  for (final s in activeRegistry)
     if (s.cocoId >= 0 && s.enabled && s.group != MotionGroup.ignored) s,
 ];
 

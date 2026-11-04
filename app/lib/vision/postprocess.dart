@@ -155,14 +155,15 @@ List<RawDetection> decodeYolo(
   double iouThr = kIouThr,
   int maxDet = kMaxDet,
   int anchors = kAnchors,
+  int numClasses = kNumClasses,
 }) {
   final candidates = <RawDetection>[];
   for (var a = 0; a < anchors; a++) {
-    // argmax trên 80 lớp; numpy trả chỉ số nhỏ nhất khi hoà điểm -> dùng >
+    // argmax trên numClasses lớp; numpy trả chỉ số nhỏ nhất khi hoà điểm -> dùng >
     var bestClass = 0;
     var bestScore = out[4 * anchors + a];
     var classOffset = 5 * anchors + a;
-    for (var c = 1; c < kNumClasses; c++) {
+    for (var c = 1; c < numClasses; c++) {
       final s = out[classOffset];
       if (s > bestScore) {
         bestScore = s;
