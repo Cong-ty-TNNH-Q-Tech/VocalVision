@@ -313,4 +313,47 @@ void main() {
     }
     expect(n, greaterThan(800));
   });
+
+  test('AlertEngine không có trackId: 2 vật cùng lớp cùng cột không bị gộp thành một track', () {
+    final eng = AlertEngine(GuardSettings(), clock: () => 0);
+    // 2 ô tô (cocoId 2) cùng ở giữa khung hình (cx ~320, w=640, h=480), nhưng 1 xe gần 1 xe xa
+    final carNear = RawDetection(
+      trackId: null,
+      cocoId: 2,
+      conf: 0.9,
+      box: const Box(220, 260, 420, 460),
+    );
+    final carFar = RawDetection(
+      trackId: null,
+      cocoId: 2,
+      conf: 0.85,
+      box: const Box(280, 180, 360, 240),
+    );
+
+    final res = eng.process([carNear, carFar], 640, 480, tMs: 100);
+    expect(res.objects.length, 2);
+    expect(res.objects[0].key, isNot(equals(res.objects[1].key)));
+    // Khoảng cách của 2 xe không bị trộn thành một giá trị trung bình
+    expect(res.objects[0].meters, isNot(equals(res.objects[1].meters)));
+    final keys = {res.objects[0].key, res.objects[1].key};
+    expect(keys.length, 2);
+
+    // Khung thứ hai: xe dịch chuyển nhẹ, tracker duy trì đúng 2 track qua IoU
+    final carNear2 = RawDetection(
+      trackId: null,
+      cocoId: 2,
+      conf: 0.9,
+      box: const Box(222, 262, 422, 462),
+    );
+    final carFar2 = RawDetection(
+      trackId: null,
+      cocoId: 2,
+      conf: 0.85,
+      box: const Box(281, 181, 361, 241),
+    );
+    final res2 = eng.process([carNear2, carFar2], 640, 480, tMs: 200);
+    expect(res2.objects.length, 2);
+    final keys2 = {res2.objects[0].key, res2.objects[1].key};
+    expect(keys2, equals(keys));
+  });
 }

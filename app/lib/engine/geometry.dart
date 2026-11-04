@@ -70,6 +70,21 @@ class Box {
     if (imgW <= 0 || imgH <= 0) return const [0, 0, 0, 0];
     return [x1 / imgW, y1 / imgH, w / imgW, h / imgH];
   }
+
+  /// Tính chỉ số Intersection over Union (IoU) giữa 2 bounding box.
+  double iou(Box other) {
+    final ix1 = math.max(x1, other.x1);
+    final iy1 = math.max(y1, other.y1);
+    final ix2 = math.min(x2, other.x2);
+    final iy2 = math.min(y2, other.y2);
+    final iw = math.max(0.0, ix2 - ix1);
+    final ih = math.max(0.0, iy2 - iy1);
+    final inter = iw * ih;
+    if (inter <= 0.0) return 0.0;
+    final union = w * h + other.w * other.h - inter;
+    if (union <= 0.0) return 0.0;
+    return inter / union;
+  }
 }
 
 /// Thông số máy ảnh đơn giản hoá, hiệu chỉnh được từ phía người dùng.

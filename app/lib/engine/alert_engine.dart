@@ -266,15 +266,7 @@ class AlertEngine {
   int lastHeartbeatMs = _farPast;
   bool disclaimerPending;
   int _dropped = 0;
-
-  // ---------------------------------------------------------------- helpers
-  String _keyFor(RawDetection det, int imgW) {
-    final id = det.trackId;
-    if (id != null) return 't$id';
-    // không có tracker: gom theo lớp + 4 cột ngang - đủ để chống spam
-    final col = math.min(3, (4.0 * det.box.cx / math.max(1, imgW)).floor());
-    return 'c${det.cocoId}_$col';
-  }
+  int _nextTrackId = 1;
 
   double? _speed(Track tr, double meters, int tMs) {
     tr.history.add([tMs.toDouble(), meters]);
@@ -303,6 +295,7 @@ class AlertEngine {
     final minTier = s.minTier();
     final objects = <TrackedObject>[];
 
+    final validDets = <RawDetection>[];
     for (final det in dets) {
       final spec = getSpec(det.cocoId);
       if (spec.group == MotionGroup.ignored || !enabled.contains(spec.key)) {
@@ -313,8 +306,67 @@ class AlertEngine {
         _dropped += 1;
         continue;
       }
+      validDets.add(det);
+    }
 
-      final key = _keyFor(det, imgW);
+    final detKeys = List<String?>.filled(validDets.length, null);
+    final assignedKeys = <String>{};
+
+    // 1. Detection đã có trackId từ detector
+    for (int i = 0; i < validDets.length; i++) {
+      final id = validDets[i].trackId;
+      if (id != null) {
+        final key = 't$id';
+        detKeys[i] = key;
+        assignedKeys.add(key);
+      }
+    }
+
+    // 2. Greedy IoU matching cho detection không có trackId
+    final untrackedIndices = [
+      for (int i = 0; i < validDets.length; i++)
+        if (detKeys[i] == null) i,
+    ];
+
+    if (untrackedIndices.isNotEmpty) {
+      final candidateTracks = tracks.values
+          .where((tr) => !assignedKeys.contains(tr.key))
+          .toList();
+
+      final matches = <({int detIdx, Track track, double iou})>[];
+      for (final i in untrackedIndices) {
+        final det = validDets[i];
+        for (final tr in candidateTracks) {
+          if (tr.cocoId == det.cocoId) {
+            final score = tr.box.iou(det.box);
+            if (score >= 0.1) {
+              matches.add((detIdx: i, track: tr, iou: score));
+            }
+          }
+        }
+      }
+      matches.sort((a, b) => b.iou.compareTo(a.iou));
+
+      for (final m in matches) {
+        if (detKeys[m.detIdx] == null && !assignedKeys.contains(m.track.key)) {
+          detKeys[m.detIdx] = m.track.key;
+          assignedKeys.add(m.track.key);
+        }
+      }
+
+      for (final i in untrackedIndices) {
+        if (detKeys[i] == null) {
+          final key = 'u_${_nextTrackId++}';
+          detKeys[i] = key;
+          assignedKeys.add(key);
+        }
+      }
+    }
+
+    for (int i = 0; i < validDets.length; i++) {
+      final det = validDets[i];
+      final key = detKeys[i]!;
+      final spec = getSpec(det.cocoId);
       final est = estimateDistance(det.box, spec, cam, imgW, imgH);
       var tr = tracks[key];
       if (tr == null) {
@@ -575,6 +627,7 @@ class AlertEngine {
     lastAnySpokenMs = _farPast;
     lastHeartbeatMs = _farPast;
     _dropped = 0;
+    _nextTrackId = 1;
     disclaimerPending = s.announceDisclaimer;
   }
 }
