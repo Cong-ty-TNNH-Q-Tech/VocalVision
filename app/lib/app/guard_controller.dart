@@ -800,7 +800,7 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
       isListeningVoice = false;
       HapticFeedback.lightImpact();
       statusMessage = detail ?? 'Chưa nghe rõ câu lệnh.';
-      speech.announce('Chưa nghe rõ câu lệnh.');
+      speech.enqueue(const Utterance('Chưa nghe rõ câu lệnh.', tag: 'voice_feedback', tier: Tier.info));
       notifyListeners();
     }
   }
@@ -814,7 +814,7 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
       statusMessage = heard.isEmpty
           ? 'Chưa nghe rõ câu lệnh.'
           : 'Chưa hiểu lệnh: "$heard"';
-      speech.announce('Chưa nghe rõ câu lệnh.');
+      speech.enqueue(const Utterance('Chưa nghe rõ câu lệnh.', tag: 'voice_feedback', tier: Tier.info));
       notifyListeners();
       return;
     }
@@ -852,11 +852,11 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
       case VoiceIntent.slower:
         final next = (speech.speed - 0.15).clamp(0.5, 1.4);
         unawaited(setSpeechSpeed(next));
-        speech.announce('Cẩn thận. Người phía trước, cách hai bước.');
+        speech.enqueue(Utterance('Tốc độ đọc chậm hơn, ${next.toStringAsFixed(2)} lần.', tag: 'speed', tier: Tier.info));
       case VoiceIntent.faster:
         final next = (speech.speed + 0.15).clamp(0.5, 1.4);
         unawaited(setSpeechSpeed(next));
-        speech.announce('Cẩn thận. Người phía trước, cách hai bước.');
+        speech.enqueue(Utterance('Tốc độ đọc nhanh hơn, ${next.toStringAsFixed(2)} lần.', tag: 'speed', tier: Tier.info));
       case VoiceIntent.mute:
         speech.setMuted(true);
         unawaited(store.setMuted(true));
@@ -1001,7 +1001,7 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
     await setSpeechSpeed(rounded);
     statusMessage = 'Tốc độ đọc: ${rounded.toStringAsFixed(2)}x';
     if (speakSample) {
-      speech.announce('Cẩn thận. Người phía trước, cách hai bước.');
+      speech.enqueue(Utterance('Tốc độ đọc: ${rounded.toStringAsFixed(2)} lần.', tag: 'speed', tier: Tier.info));
     }
     notifyListeners();
   }

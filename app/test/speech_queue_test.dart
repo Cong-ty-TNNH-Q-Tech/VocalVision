@@ -710,5 +710,23 @@ void main() {
       await speech.dispose();
       controller.dispose();
     });
+
+    test('phản hồi đổi tốc độ không dùng preempt cắt cảnh báo CRITICAL đang đọc', () async {
+      final out = FakeOut()..slow = true;
+      final speech = readyService(out: out);
+      speech.enqueue(const Utterance('Dừng lại. Xe máy phía trước.', tier: Tier.critical, preempt: true));
+      await waitUntil(() => speech.speaking);
+
+      // Đổi tốc độ phát câu info (không preempt)
+      speech.enqueue(const Utterance('Tốc độ đọc: 1.00 lần.', tag: 'speed', tier: Tier.info));
+
+      // Thông báo announce không được cắt ngang cảnh báo CRITICAL đang phát
+      speech.announce('Đã nhận diện lệnh.');
+
+      expect(out.stops, 1, reason: 'CRITICAL đang đọc không bị cắt ngang bởi thông báo điều khiển');
+      out.slow = false;
+      await out.stop();
+      await speech.dispose();
+    });
   });
 }

@@ -262,6 +262,7 @@ class SpeechService {
   /// Câu cảnh báo đang được tổng hợp hoặc đang phát ra loa. Dùng để chặn một
   /// câu CRITICAL trùng hệt nội dung tự cắt ngang chính nó giữa chừng.
   String? _activeText;
+  Tier? _activeTier;
 
   SpeechPhase get phase => _phase;
   String? get error => _error;
@@ -407,7 +408,8 @@ class SpeechService {
       droppedCount++;
       return false;
     }
-    if (u.preempt) {
+    final activeCritical = _pumping && _activeTier == Tier.critical;
+    if (u.preempt && (!activeCritical || u.tier == Tier.critical)) {
       // Nếu đây là cảnh báo vật cản (`tag == 'alert'`) trùng hệt câu đang đọc
       // hoặc đã đầu hàng đợi, KHÔNG được tự cắt ngang chính mình giữa chừng (ví dụ
       // cooldown 2 s nổ khi câu đọc chậm dài 2,5 s chưa kịp dứt lời -> lặp lắp bắp
@@ -497,6 +499,7 @@ class SpeechService {
         final generation = _generation;
         final u = _queue.first;
         _activeText = u.text;
+        _activeTier = u.tier;
         final worker = _worker;
         if (worker == null) break;
         if (!worker.healthy) {
@@ -573,6 +576,7 @@ class SpeechService {
       }
     } finally {
       _activeText = null;
+      _activeTier = null;
       _pumping = false;
     }
   }
