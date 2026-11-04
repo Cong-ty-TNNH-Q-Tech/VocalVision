@@ -1095,30 +1095,21 @@ class GuardController extends ChangeNotifier {
       _consecutiveProcessErrors = 0;
 
       if (!_liveSource) {
-        if (kSelfTest) {
-          // Chế độ tự kiểm CLI (`SELFTEST=true`): giữ nguyên bất biến B2 của
-          // `self_check.dart` (tăng `alertsSuppressed` và không đưa vào hàng đợi).
-          alertsSuppressed += frameResult.alerts.length;
-          for (final a in frameResult.alerts) {
-            log.insert(
-              0,
-              AlertLine(text: a.text, tier: a.tier, kind: 'demo', at: DateTime.now()),
-            );
-            if (log.length > 8) log.removeLast();
-          }
-          if (describe && !speech.announce(kDemoNotice)) {
-            try {
-              HapticFeedback.heavyImpact();
-            } catch (_) {}
-          }
-          _maybeNotify();
-          return;
+        // Nguồn không phải live (ảnh mẫu, ReplayFrameSource): chỉ hiển thị HUD
+        // và lưu nhật ký, TUYỆT ĐỐI không phát lời cảnh báo vật cản vào hàng đợi
+        // để tránh cảnh báo giả nguy hiểm cho người khiếm thị.
+        alertsSuppressed += frameResult.alerts.length;
+        for (final a in frameResult.alerts) {
+          log.insert(
+            0,
+            AlertLine(text: a.text, tier: a.tier, kind: 'demo', at: DateTime.now()),
+          );
+          if (log.length > 8) log.removeLast();
         }
-        // Chạy trên Máy ảo Android (không có camera thật, dùng ReplayFrameSource):
-        // Cho phép phát đầy đủ cảnh báo vật cản + 3D Sonar + rung để người dùng
-        // kiểm chứng toàn bộ thuật toán YOLO + AlertEngine + VieNeu trên máy ảo!
-        if (!isSimulating) {
-          emitAlerts(_withStreet(frame, result.detections, frameResult, tMs));
+        if (describe && !speech.announce(kDemoNotice)) {
+          try {
+            HapticFeedback.heavyImpact();
+          } catch (_) {}
         }
         _maybeNotify();
         return;
