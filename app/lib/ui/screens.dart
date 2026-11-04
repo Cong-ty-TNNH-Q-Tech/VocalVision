@@ -35,9 +35,7 @@ class ConsentScreen extends StatefulWidget {
 }
 
 class _ConsentScreenState extends State<ConsentScreen> {
-  static const int _doubleTapWindowMs = 320;
   bool _autoSpoke = false;
-  int _lastTapMs = 0;
   Offset _pointerStart = Offset.zero;
 
   @override
@@ -59,7 +57,6 @@ class _ConsentScreenState extends State<ConsentScreen> {
 
   @override
   void dispose() {
-    _singleTapTimer?.cancel();
     widget.controller.removeListener(_maybeAutoRead);
     if (widget.controller.onNavigateToGuard == _accept) {
       widget.controller.onNavigateToGuard = null;
@@ -85,29 +82,18 @@ class _ConsentScreenState extends State<ConsentScreen> {
   }
 
   /// Bàn cảm ứng Mù (Blind Touchpad) trên ConsentScreen:
-  ///  * Chạm đúp (2 lần bất kỳ đâu): Xác nhận "Tôi đã hiểu" và vào thẳng ứng dụng!
-  ///  * Chạm 1 lần (sau 320 ms): Đọc lại lưu ý an toàn.
-  ///  * Nhấn giữ: Mở Micro ra lệnh giọng nói ("Tôi hiểu", "Đồng ý", "Bắt đầu"...).
-  ///  * Vuốt lên / xuống: Tăng / Giảm tốc độ đọc kèm đọc thử ngay.
+  ///  * Nhấn giữ màn hình: Xác nhận "Tôi đã hiểu" và vào thẳng ứng dụng (hoặc bấm nút "Tôi hiểu, cho tôi dùng").
+  ///  * Chạm 1 lần: Đọc lại lưu ý an toàn.
+  ///  * Vuốt ngang (trái/phải): Giảm / Tăng tốc độ đọc (tách biệt hoàn toàn với cuộn danh sách dọc).
   ///  * Phím Tăng âm lượng x2: Xác nhận "Tôi đã hiểu" và vào thẳng ứng dụng.
-  Timer? _singleTapTimer;
-
   void _handleBlindTap() {
-    final now = DateTime.now().millisecondsSinceEpoch;
-    if (now - _lastTapMs <= _doubleTapWindowMs) {
-      _lastTapMs = 0;
-      _singleTapTimer?.cancel();
-      _singleTapTimer = null;
-      HapticFeedback.heavyImpact();
-      _accept();
-      return;
-    }
-    _lastTapMs = now;
     HapticFeedback.selectionClick();
-    _singleTapTimer?.cancel();
-    _singleTapTimer = Timer(const Duration(milliseconds: _doubleTapWindowMs + 20), () {
-      if (mounted) _read();
-    });
+    _read();
+  }
+
+  void _handleLongPress() {
+    HapticFeedback.heavyImpact();
+    _accept();
   }
 
   void _onPointerDown(PointerDownEvent event) {
@@ -117,8 +103,9 @@ class _ConsentScreenState extends State<ConsentScreen> {
   void _onPointerUp(PointerUpEvent event) {
     final dy = event.position.dy - _pointerStart.dy;
     final dx = event.position.dx - _pointerStart.dx;
-    if (dy.abs() >= 40.0 && dy.abs() > dx.abs() * 1.2) {
-      if (dy < 0) {
+    // Tách biệt cuộn danh sách (vuốt dọc) khỏi đổi tốc độ đọc (vuốt ngang)
+    if (dx.abs() >= 40.0 && dx.abs() > dy.abs() * 1.2) {
+      if (dx > 0) {
         unawaited(widget.controller.stepSpeechSpeed(0.15));
       } else {
         unawaited(widget.controller.stepSpeechSpeed(-0.15));
@@ -141,7 +128,7 @@ class _ConsentScreenState extends State<ConsentScreen> {
                 behavior: HitTestBehavior.opaque,
                 excludeFromSemantics: true,
                 onTap: _handleBlindTap,
-                onLongPress: widget.controller.toggleVoiceCommand,
+                onLongPress: _handleLongPress,
                 child: ListView(
                 padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
                 children: [
@@ -247,7 +234,7 @@ class _ConsentScreenState extends State<ConsentScreen> {
                 const SizedBox(height: 10),
                 BigButton(
                   label: 'Tôi hiểu, cho tôi dùng',
-                  hint: 'Hoặc chạm đúp 2 lần bất kỳ đâu trên màn hình',
+                  hint: 'Hoặc nhấn giữ màn hình để xác nhận',
                   icon: Icons.check_circle_rounded,
                   isGlowing: true,
                   onTap: _accept,

@@ -117,7 +117,7 @@ void main() {
     expect(controller.store.consented, isTrue);
   });
 
-  testWidgets('Blind Touchpad trên ConsentScreen: vuốt dọc đổi tốc độ, chạm đúp đồng ý vào thẳng app', (tester) async {
+  testWidgets('Blind Touchpad trên ConsentScreen: vuốt ngang đổi tốc độ, chạm đúp không đồng ý, nhấn giữ đồng ý vào thẳng app', (tester) async {
     usePhoneSurface(tester);
     final controller = await buildController();
     var accepted = 0;
@@ -131,20 +131,31 @@ void main() {
     final startSpeed = controller.speech.speed;
     final titleFinder = find.text(consentTitle);
 
-    // Vuốt xuống -> giảm tốc độ đọc (-0.15x)
+    // Vuốt dọc cuộn danh sách -> không được làm đổi tốc độ đọc
     await tester.drag(titleFinder, const Offset(0, 120));
-    await tester.pumpAndSettle();
-    expect(controller.speech.speed, closeTo(startSpeed - 0.15, 1e-6));
-
-    // Vuốt lên -> tăng tốc độ đọc (+0.15x)
-    await tester.drag(titleFinder, const Offset(0, -120));
     await tester.pumpAndSettle();
     expect(controller.speech.speed, closeTo(startSpeed, 1e-6));
 
-    // Chạm đúp bất kỳ đâu trên màn hình -> xác nhận "Tôi hiểu" ngay cho người khiếm thị
+    // Vuốt ngang sang phải -> tăng tốc độ đọc (+0.15x)
+    await tester.drag(titleFinder, const Offset(120, 0));
+    await tester.pumpAndSettle();
+    expect(controller.speech.speed, closeTo(startSpeed + 0.15, 1e-6));
+
+    // Vuốt ngang sang trái -> giảm tốc độ đọc (-0.15x)
+    await tester.drag(titleFinder, const Offset(-120, 0));
+    await tester.pumpAndSettle();
+    expect(controller.speech.speed, closeTo(startSpeed, 1e-6));
+
+    // Chạm đúp bất kỳ đâu trên màn hình -> KHÔNG vô tình đồng ý disclaimer
     await tester.tap(titleFinder);
     await tester.pump(const Duration(milliseconds: 50));
     await tester.tap(titleFinder);
+    await tester.pumpAndSettle();
+    expect(accepted, 0);
+    expect(controller.store.consented, isFalse);
+
+    // Nhấn giữ màn hình -> xác nhận "Tôi hiểu" an toàn
+    await tester.longPress(titleFinder);
     await tester.pumpAndSettle();
     expect(accepted, 1);
     expect(controller.store.consented, isTrue);
