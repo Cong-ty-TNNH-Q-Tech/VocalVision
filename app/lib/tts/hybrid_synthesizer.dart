@@ -97,7 +97,7 @@ class HybridSpeechSynthesizer implements SpeechSynthesizer {
   int get sampleRate => vieneu?.sampleRate ?? fallback.sampleRate;
 
   @override
-  bool get healthy => fallback.healthy;
+  bool get healthy => (vieneu != null) || fallback.healthy;
 
   bool get _isVietnamese => !language.toLowerCase().startsWith('en');
 
@@ -167,9 +167,24 @@ class HybridSpeechSynthesizer implements SpeechSynthesizer {
     }
 
     // 4. Tầng dự phòng cuối cùng: Offline VITS nội bộ (sherpa-onnx)
-    lastBackendUsed = 'piper-vits';
-    final normalizedText = _isVietnamese ? normalizeViTextForTts(trimmed) : trimmed;
-    return fallback.synthesize(normalizedText, speed: speed);
+    if (fallback.healthy) {
+      lastBackendUsed = 'piper-vits';
+      final normalizedText = _isVietnamese ? normalizeViTextForTts(trimmed) : trimmed;
+      return fallback.synthesize(normalizedText, speed: speed);
+    }
+
+    final sysAudio = await _systemTts.trySynthesize(
+      trimmed,
+      speed: speed,
+      lang: language,
+    );
+    if (_cancelled) throw const UtteranceCancelled();
+    if (sysAudio != null) {
+      lastBackendUsed = 'android-system';
+      return sysAudio;
+    }
+
+    throw StateError('Tầng VITS đã dừng và không còn tầng nào khác tổng hợp được câu này');
   }
 
   @override

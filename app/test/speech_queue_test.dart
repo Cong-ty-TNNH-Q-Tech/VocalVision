@@ -520,6 +520,41 @@ void main() {
       );
     });
 
+    test('HybridSpeechSynthesizer: fallback VITS chết nhưng VieNeu còn sống thì healthy vẫn true và tiếp tục đọc cảnh báo', () async {
+      final fallback = FakeSynth();
+      final hybrid = HybridSpeechSynthesizer(
+        fallback: fallback,
+        vieneu: composer,
+        mode: TtsEngineMode.auto,
+        language: 'vi',
+      );
+
+      expect(hybrid.healthy, isTrue);
+
+      // Cho tầng VITS chết hẳn
+      fallback.dead = true;
+      expect(fallback.healthy, isFalse);
+
+      // Hybrid vẫn healthy vì còn tầng VieNeu
+      expect(hybrid.healthy, isTrue);
+
+      // Câu cảnh báo đường phố vẫn được VieNeu phát bình thường
+      final alertAudio = await hybrid.synthesize(
+        'Cẩn thận. Người phía trước, cách hai bước.',
+        speed: 0.85,
+      );
+      expect(hybrid.lastBackendUsed, 'vieneu');
+      expect(alertAudio.wav.length, greaterThan(1000));
+      expect(fallback.requests, isEmpty);
+
+      // Nếu cả VieNeu cũng null thì hybrid mới unhealthy
+      final noVieneuHybrid = HybridSpeechSynthesizer(
+        fallback: fallback,
+        vieneu: null,
+      );
+      expect(noVieneuHybrid.healthy, isFalse);
+    });
+
     test('Âm thanh không gian 3D (Binaural Radar Sonar) tạo WAV Stereo 2 kênh chuẩn hướng Trái/Giữa/Phải', () {
       final mono = composer.trySynthesize('Cẩn thận. Người bên trái, cách hai bước.', speed: 0.85)!;
       final leftSpatial = applySpatialRadarCue(
