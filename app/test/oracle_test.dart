@@ -356,4 +356,33 @@ void main() {
     final keys2 = {res2.objects[0].key, res2.objects[1].key};
     expect(keys2, equals(keys));
   });
+
+  test('AlertEngine: sentinel 0.0m (vượt tầm đo) không bị trộn làm hỏng meters của track đang theo dõi', () {
+    final eng = AlertEngine(GuardSettings(), clock: () => 0);
+    // Khung 1: người ở khoảng 2 mét
+    final p1 = RawDetection(
+      trackId: 10,
+      cocoId: 0,
+      conf: 0.9,
+      box: const Box(250, 150, 390, 430),
+    );
+    final res1 = eng.process([p1], 640, 480, tMs: 100);
+    expect(res1.objects.length, 1);
+    final initialMeters = res1.objects.first.meters;
+    expect(initialMeters, greaterThan(1.0));
+
+    // Khung 2: người đi xa quá hoặc nằm trên đường chân trời (hộp rất nhỏ hoặc vượt tầm đo)
+    // khiến estimateDistance trả 0.0m / Method.none
+    final pOutOfRange = RawDetection(
+      trackId: 10,
+      cocoId: 0,
+      conf: 0.8,
+      box: const Box(315, 120, 325, 130), // rất nhỏ, vượt tầm
+    );
+    final res2 = eng.process([pOutOfRange], 640, 480, tMs: 300);
+    expect(res2.objects.length, 1);
+    // meters không bị kéo sập về 0.0m hay bị tính closingSpeed giả tạo
+    expect(res2.objects.first.meters, equals(initialMeters));
+    expect(res2.objects.first.closingSpeed, isNull);
+  });
 }

@@ -368,6 +368,7 @@ class AlertEngine {
       final key = detKeys[i]!;
       final spec = getSpec(det.cocoId);
       final est = estimateDistance(det.box, spec, cam, imgW, imgH);
+      final hasValidDist = est.method != Method.none && est.meters > 0.0;
       var tr = tracks[key];
       if (tr == null) {
         tr = Track(
@@ -386,16 +387,21 @@ class AlertEngine {
         tracks[key] = tr;
       } else {
         // làm trơn khoảng cách để tránh nhảy dải liên tục
-        tr.meters = 0.55 * est.meters + 0.45 * tr.meters;
+        // Bỏ qua cập nhật meters/history khi est là sentinel 0.0m (vượt tầm đo)
+        if (hasValidDist) {
+          tr.meters = 0.55 * est.meters + 0.45 * tr.meters;
+        }
         tr.box = det.box;
         tr.conf = math.max(det.conf, tr.conf * 0.9);
         tr.lastSeenMs = t;
       }
       tr.zone = zoneOf(det.box, imgW, spec.danger);
-      tr.band = bandOf(tr.meters);
+      if (hasValidDist) {
+        tr.band = bandOf(tr.meters);
+        tr.closingSpeed = _speed(tr, tr.meters, t);
+      }
       tr.overhead = spec.overhead ||
           (isOverhead(det.box, cam, imgH) && spec.heightM >= 1.4);
-      tr.closingSpeed = _speed(tr, tr.meters, t);
 
       final result = evaluate(
         RiskInput(
