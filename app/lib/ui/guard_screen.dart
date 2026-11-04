@@ -50,17 +50,49 @@ class _GuardScreenState extends State<GuardScreen> {
     });
   }
 
+  bool _stopping = false;
+
   @override
   void dispose() {
-    // rời màn hình là hết ca. Không await vì dispose không được trả về Future.
-    unawaited(widget.controller.stopGuard());
+    // rời màn hình là hết ca. Chỉ gọi nếu chưa stopping và đang chạy
+    if (!_stopping && widget.controller.phase == GuardPhase.running) {
+      unawaited(widget.controller.stopGuard());
+    }
     super.dispose();
   }
 
   Future<void> _stop() async {
+    if (_stopping) return;
+    _stopping = true;
     HapticFeedback.heavyImpact();
     await widget.controller.stopGuard();
     if (mounted) Navigator.of(context).pop();
+  }
+
+  Future<void> _showStopConfirmation() async {
+    if (_stopping) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Tone.surface,
+        title: const Text('Dừng canh đường?'),
+        content: const Text('Ứng dụng sẽ ngừng phát hiện vật cản và tắt camera.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Tiếp tục canh'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Tone.critical),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Dừng ngay'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted) {
+      await _stop();
+    }
   }
 
   /// Xử lý Chạm 1 lần (Hỏi trước mặt có gì) & Chạm đúp (Bật/Tắt tiếng nhanh)
@@ -757,11 +789,12 @@ class _GuardScreenState extends State<GuardScreen> {
     );
     final stop = BigButton(
       label: 'Dừng',
-      hint: guardStopHint,
+      hint: 'Nhấn giữ để dừng ngay hoặc chạm để xác nhận',
       icon: Icons.stop_rounded,
       color: Tone.critical,
       isGlowing: true,
-      onTap: _stop,
+      onTap: _showStopConfirmation,
+      onLongPress: _stop,
     );
     return Column(children: [mute, const SizedBox(height: 10), stop]);
   }

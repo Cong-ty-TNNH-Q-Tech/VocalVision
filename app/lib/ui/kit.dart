@@ -137,6 +137,7 @@ class BigButton extends StatelessWidget {
     super.key,
     required this.label,
     required this.onTap,
+    this.onLongPress,
     this.icon,
     this.hint,
     this.color = Tone.accent,
@@ -147,6 +148,7 @@ class BigButton extends StatelessWidget {
 
   final String label;
   final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
   final IconData? icon;
   final String? hint;
   final Color color;
@@ -185,6 +187,12 @@ class BigButton extends StatelessWidget {
               ? () {
                   HapticFeedback.lightImpact();
                   onTap!();
+                }
+              : null,
+          onLongPress: enabled && onLongPress != null
+              ? () {
+                  HapticFeedback.heavyImpact();
+                  onLongPress!();
                 }
               : null,
           borderRadius: BorderRadius.circular(22),

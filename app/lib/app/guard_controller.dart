@@ -394,7 +394,7 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> stopGuard() async {
     final shift = ++_shift; // hủy mọi `startGuard` đang dở, nó sẽ tự dọn phần nó đã mở
-    if (phase == GuardPhase.idle) return;
+    if (phase == GuardPhase.idle || phase == GuardPhase.stopped) return;
     final wasRunning = phase == GuardPhase.running;
     // `booting`: một `_bootImpl` còn đang chạy nền dưới một future đang chờ. Đặt
     // phase = stopped giữa lúc đó là nói dối - model/giọng chưa xong, và lần Bắt
