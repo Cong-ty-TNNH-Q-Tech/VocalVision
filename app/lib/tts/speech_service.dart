@@ -85,7 +85,6 @@ class PlayerAudioOut implements AudioOut {
 
   static final _audioContext = AudioContext(
     android: const AudioContextAndroid(
-      isSpeakerphoneOn: true,
       stayAwake: true,
       contentType: AndroidContentType.speech,
       usageType: AndroidUsageType.media,
@@ -117,12 +116,6 @@ class PlayerAudioOut implements AudioOut {
       final d = _done;
       if (d != null && !d.isCompleted) d.complete();
     });
-    _subState = _player.onPlayerStateChanged.listen((state) {
-      if (state == PlayerState.completed || state == PlayerState.stopped) {
-        final d = _done;
-        if (d != null && !d.isCompleted) d.complete();
-      }
-    });
   }
 
   @override
@@ -145,7 +138,11 @@ class PlayerAudioOut implements AudioOut {
   }
 
   @override
-  Future<void> stop() => _player.stop();
+  Future<void> stop() async {
+    final d = _done;
+    if (d != null && !d.isCompleted) d.complete();
+    await _player.stop();
+  }
 
   @override
   Future<void> dispose() async {
@@ -177,7 +174,9 @@ class _PureVieNeuFallback implements SpeechSynthesizer {
     final direct = _vieneu.trySynthesize(text, speed: speed);
     if (direct != null) return direct;
     // Câu động có số liệu: đọc câu báo trạng thái sẵn sàng trong kho VieNeu
-    final fallback = _vieneu.trySynthesize('Đã bật tiếng.', speed: speed);
+    final fallback = _vieneu.trySynthesize('Đã đặt lại cài đặt mặc định.', speed: speed) ??
+        _vieneu.trySynthesize('Đã bật tiếng.', speed: speed) ??
+        _vieneu.trySynthesize('Không thấy vật cản.', speed: speed);
     if (fallback != null) return fallback;
     throw StateError('không tổng hợp được câu ngoài từ điển: $text');
   }

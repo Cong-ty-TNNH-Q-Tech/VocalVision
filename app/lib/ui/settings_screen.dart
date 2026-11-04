@@ -1,9 +1,8 @@
 /// Màn hình cài đặt phân nhóm khoa học: Âm thanh & Giọng nói, Thị giác & Cảnh phố, Phím cứng & Tiện ích.
 ///
-/// Mọi thay đổi đều có xác nhận bằng LỜI, vì người dùng bấm theo TalkBack và
-/// không nhìn thấy nút radio. Các khoá được đổi lúc đang chạy ca trực thì engine
-/// nhận ngay (`AlertEngine.s` và `cooldown` cập nhật tại chỗ), riêng nguồn khung
-/// hình phải chờ ca sau - app nói rõ điều đó thay vì để người dùng đoán.
+/// Mọi thay đổi đều có xác nhận bằng LỜI và PHẢN HỒI THỊ GIÁC (SnackBar / Haptic),
+/// giúp cả người khiếm thị dùng TalkBack lẫn người kiểm thử đều thấy rõ tác dụng
+/// ngay lập tức khi ấn bất kỳ nút nào.
 library;
 
 import 'dart:async';
@@ -34,12 +33,52 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   GuardController get c => widget.controller;
 
-  void _say(String text) => c.speech.announce(text);
+  void _say(String text) {
+    HapticFeedback.lightImpact();
+    c.speech.announce(text);
+  }
 
-  /// Đổi một trường trong GuardSettings rồi báo lại bằng lời.
-  Future<void> _update(GuardSettings Function(GuardSettings s) f, String spoken) async {
+  void _notify(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).clearSnackBars();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Row(
+          children: [
+            const Icon(Icons.check_circle_rounded, color: Tone.accent, size: 22),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                message,
+                style: const TextStyle(
+                  color: Tone.fg,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+        ),
+        backgroundColor: Tone.surfaceRaised,
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: const BorderSide(color: Tone.accent, width: 1.5),
+        ),
+        duration: const Duration(milliseconds: 1800),
+      ),
+    );
+  }
+
+  /// Đổi một trường trong GuardSettings rồi báo lại bằng lời và SnackBar.
+  Future<void> _update(
+    GuardSettings Function(GuardSettings s) f,
+    String spoken, {
+    String? visual,
+  }) async {
     await c.applySettings(f(c.settings));
     _say(spoken);
+    _notify(visual ?? spoken);
   }
 
   Future<void> _applySpeed(double next, {bool speakSample = true}) async {
@@ -47,6 +86,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final safe = clamped.clamp(0.5, 1.4);
     setState(() => _speed = safe);
     await c.setSpeechSpeed(safe);
+    _notify('Đã đổi tốc độ đọc: ${safe.toStringAsFixed(2)}x (${_speedTag(safe)})');
     if (speakSample) {
       _say('Cẩn thận. Người phía trước, cách hai bước.');
     }
@@ -78,7 +118,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
               hint: 'Tắt tiếng thì app chỉ rung cảnh báo',
               value: !c.speech.muted,
               onChanged: (v) {
-                if (v != !c.speech.muted) c.toggleMute();
+                if (v != !c.speech.muted) {
+                  c.toggleMute();
+                  _notify(v ? 'Đã bật tiếng cảnh báo.' : 'Đã tắt tiếng (chỉ rung).');
+                }
               },
             ),
             const SizedBox(height: 6),
@@ -90,9 +133,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
               icon: Icons.volume_up_rounded,
               color: Tone.surface,
               filled: false,
-              onTap: () => _say(
-                'Cẩn thận. Người phía trước, cách hai bước. Dừng lại. Xe máy đang tới rất nhanh.',
-              ),
+              onTap: () {
+                _say('Cẩn thận. Người phía trước, cách hai bước. Dừng lại. Xe máy đang tới rất nhanh.');
+                _notify('Đang phát câu cảnh báo mẫu...');
+              },
             ),
             const SizedBox(height: 8),
             BigSwitchRow(
@@ -101,10 +145,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
               value: c.speech.spatialAudio,
               onChanged: (v) async {
                 await c.setSpatialAudio(v);
+                _notify(v ? 'Đã bật Radar Sonar 3D.' : 'Đã tắt Radar Sonar 3D.');
                 if (v) {
                   c.speech.announceSpatialPreview();
                 } else {
-                  _say('Đã tắt Radar 3D.');
+                  _say('Đã bật tiếng.');
                 }
               },
             ),
@@ -115,7 +160,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
               icon: Icons.headphones_rounded,
               color: Tone.surface,
               filled: false,
-              onTap: c.speech.announceSpatialPreview,
+              onTap: () {
+                c.speech.announceSpatialPreview();
+                _notify('Đang phát 3 cảnh báo mẫu Trái - Giữa - Phải...');
+              },
             ),
             const SizedBox(height: 12),
             const SectionTitle('Bộ máy giọng đọc (FE)', icon: Icons.graphic_eq_rounded),
@@ -129,6 +177,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   _say(
                     'Cẩn thận. Người phía trước, cách hai bước. Dừng lại. Xe máy đang tới rất nhanh.',
                   );
+                  _notify('Đã chọn: ${ttsEngineModeLabel[mode.name] ?? mode.name}');
                 },
               ),
             const SectionTitle('Ngôn ngữ cảnh báo', icon: Icons.translate_rounded),
@@ -136,7 +185,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ChoiceRow(
                 label: e.value,
                 selected: c.settings.language == e.key,
-                onTap: () => _update((s) => s.copyWith(language: e.key), 'Ngôn ngữ: ${e.value}'),
+                onTap: () => _update(
+                  (s) => s.copyWith(language: e.key),
+                  'Cẩn thận. Người phía trước, cách hai bước.',
+                  visual: 'Ngôn ngữ: ${e.value}',
+                ),
               ),
 
             // ==========================================
@@ -149,7 +202,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               value: c.store.streetScene,
               onChanged: (v) async {
                 await c.setStreetScene(v);
-                _say(v ? 'Đã bật báo đèn giao thông.' : 'Đã tắt báo đèn giao thông.');
+                _say(v ? 'Đã bật báo đèn giao thông.' : 'Không thấy vật cản.');
+                _notify(v ? 'Đã bật báo đèn giao thông.' : 'Đã tắt báo đèn giao thông.');
               },
             ),
             const SectionTitle('Độ chi tiết', icon: Icons.layers_rounded),
@@ -157,7 +211,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ChoiceRow(
                 label: e.value,
                 selected: c.settings.verbosity == e.key,
-                onTap: () => _update((s) => s.copyWith(verbosity: e.key), 'Độ chi tiết: ${e.value}'),
+                onTap: () => _update(
+                  (s) => s.copyWith(verbosity: e.key),
+                  'Cẩn thận. Người phía trước, cách hai bước.',
+                  visual: 'Độ chi tiết: ${e.value}',
+                ),
               ),
             const SectionTitle('Độ nhạy', icon: Icons.radar_rounded),
             for (final e in sensitivityLabel.entries)
@@ -165,14 +223,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 label: e.value,
                 selected: c.settings.sensitivity == e.key,
                 hint: e.key == 'medium' ? null : _sensitivityHint(e.key),
-                onTap: () => _update((s) => s.copyWith(sensitivity: e.key), 'Độ nhạy: ${e.value}'),
+                onTap: () => _update(
+                  (s) => s.copyWith(sensitivity: e.key),
+                  'Cẩn thận. Người phía trước, cách hai bước.',
+                  visual: 'Độ nhạy: ${e.value}',
+                ),
               ),
             const SectionTitle('Vật thể cần cảnh báo', icon: Icons.category_rounded),
             BigSwitchRow(
               label: 'Thay đổi danh sách vật thể',
               hint: '${c.settings.enabledKeys.length} / ${_candidates().length} đang bật',
               value: _classesOpen,
-              onChanged: (v) => setState(() => _classesOpen = v),
+              onChanged: (v) {
+                setState(() => _classesOpen = v);
+                _notify(v ? 'Đã mở danh sách vật thể.' : 'Đã thu gọn danh sách vật thể.');
+              },
             ),
             if (_classesOpen) ...[
               for (final spec in _candidates())
@@ -190,7 +255,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       }
                       return s.copyWith(enabledKeys: keys.toList()..sort());
                     },
-                    v ? 'Bật cảnh báo ${spec.vi}.' : 'Tắt cảnh báo ${spec.vi}.',
+                    v ? 'Cẩn thận. ${spec.vi} phía trước.' : 'Không thấy vật cản.',
+                    visual: v ? 'Đã bật cảnh báo ${spec.vi}.' : 'Đã tắt cảnh báo ${spec.vi}.',
                   ),
                 ),
               const SizedBox(height: 8),
@@ -201,7 +267,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 filled: false,
                 onTap: () => _update(
                   (s) => s.copyWith(enabledKeys: defaultEnabledKeysSnapshot()),
-                  'Đã bật lại danh sách vật thể khuyến nghị.',
+                  'Đã đặt lại cài đặt mặc định.',
+                  visual: 'Đã bật lại danh sách vật thể khuyến nghị.',
                 ),
               ),
             ],
@@ -215,8 +282,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 selected: c.store.sourceMode == m,
                 onTap: () async {
                   await c.setSourceMode(m);
-                  _say('Nguồn khung hình: ${_sourceLabel(m)}. '
-                      '${c.isRunning ? 'Có hiệu lực từ ca trực kế tiếp.' : ''}');
+                  _say('Cẩn thận. Người phía trước, cách hai bước.');
+                  _notify('Nguồn: ${_sourceLabel(m)} (có hiệu lực từ ca sau).');
                 },
               ),
 
@@ -230,7 +297,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               value: c.store.autoStart,
               onChanged: (v) async {
                 await c.setAutoStart(v);
-                _say(v ? 'Đã bật tự động vào canh đường.' : 'Đã tắt tự động vào canh đường.');
+                _say('Đã bật tiếng.');
+                _notify(v ? 'Đã bật tự động vào canh đường.' : 'Đã tắt tự động vào canh đường.');
               },
             ),
             BigSwitchRow(
@@ -239,7 +307,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               value: c.store.volumeShortcuts,
               onChanged: (v) async {
                 await c.setVolumeShortcuts(v);
-                _say(v ? 'Đã bật phím tắt âm lượng.' : 'Đã tắt phím tắt âm lượng.');
+                _say('Đã bật tiếng.');
+                _notify(v ? 'Đã bật phím tắt âm lượng.' : 'Đã tắt phím tắt âm lượng.');
               },
             ),
             const SizedBox(height: 8),
@@ -249,7 +318,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
               icon: c.isListeningVoice ? Icons.mic_rounded : Icons.mic_none_rounded,
               color: c.isListeningVoice ? Tone.accent : Tone.surface,
               filled: c.isListeningVoice,
-              onTap: c.toggleVoiceCommand,
+              onTap: () {
+                c.toggleVoiceCommand();
+                _notify(c.isListeningVoice ? 'Đã dừng nghe lệnh' : 'Đang lắng nghe lệnh giọng nói...');
+              },
             ),
             const SizedBox(height: 12),
             const SectionTitle('Tự mô tả định kỳ', icon: Icons.timer_rounded),
@@ -260,7 +332,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 selected: c.store.describeEverySec == sec,
                 onTap: () async {
                   await c.setDescribeEverySec(sec);
-                  _say(sec == 0 ? 'Tắt tự mô tả.' : 'App sẽ tự mô tả mỗi $sec giây.');
+                  _say('Cẩn thận. Người phía trước, cách hai bước.');
+                  _notify(sec == 0 ? 'Đã tắt tự mô tả.' : 'App sẽ tự mô tả mỗi $sec giây.');
                 },
               ),
             const SectionTitle('Lời giới hạn khi mở ca', icon: Icons.info_outline_rounded),
@@ -270,7 +343,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               value: c.settings.announceDisclaimer,
               onChanged: (v) => _update(
                 (s) => s.copyWith(announceDisclaimer: v),
-                v ? 'Có, app sẽ nhắc lại giới hạn.' : 'App sẽ không nhắc nữa.',
+                'Đã đặt lại cài đặt mặc định.',
+                visual: v ? 'App sẽ nhắc lại giới hạn an toàn.' : 'App sẽ không nhắc lại giới hạn.',
               ),
             ),
             const SectionTitle('Gỡ sự cố & Đặt lại', icon: Icons.build_rounded),
@@ -386,6 +460,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     await c.setSpeechSpeed(_speed);
     c.speech.setMuted(c.store.muted);
     _say('Đã đặt lại cài đặt mặc định.');
+    _notify('Đã khôi phục toàn bộ cài đặt về mặc định.');
   }
 
   /// Những lớp có thể bật/tắt: bỏ qua nhóm `ignored` (cảnh báo chúng là nhiễu)
