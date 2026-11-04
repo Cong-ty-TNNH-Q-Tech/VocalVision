@@ -12,6 +12,7 @@ library;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import 'app/guard_controller.dart';
@@ -180,72 +181,78 @@ class _SplashScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    body: Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 28),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 34),
-          decoration: BoxDecoration(
-            color: Tone.surface,
-            borderRadius: BorderRadius.circular(26),
-            border: Border.all(color: Tone.border, width: 1.8),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 76,
-                height: 76,
-                decoration: BoxDecoration(
-                  color: Tone.accent.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(22),
-                  border: Border.all(color: Tone.accent.withValues(alpha: 0.5), width: 1.5),
-                ),
-                child: const Icon(Icons.radar_rounded, size: 44, color: Tone.accent),
+    body: SafeArea(
+      child: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 20),
+          child: Semantics(
+            liveRegion: true,
+            label: 'Đang tải: $text',
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 34),
+              decoration: BoxDecoration(
+                color: Tone.surface,
+                borderRadius: BorderRadius.circular(26),
+                border: Border.all(color: Tone.border, width: 1.8),
               ),
-              const SizedBox(height: 18),
-              Text('VocalVision', style: Theme.of(context).textTheme.displaySmall),
-              const SizedBox(height: 22),
-              const SizedBox(
-                width: 32,
-                height: 32,
-                child: CircularProgressIndicator(strokeWidth: 4, color: Tone.accent),
-              ),
-              const SizedBox(height: 16),
-              BodyText(text, color: Tone.dim),
-              const SizedBox(height: 16),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                decoration: BoxDecoration(
-                  color: Tone.surfaceRaised,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: Tone.cyan.withValues(alpha: 0.35)),
-                ),
-                child: const Column(
-                  children: [
-                    Text(
-                      'Tác giả: Nguyễn Cảnh Thắng • Nguyễn Duy Quang',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w800,
-                        color: Tone.accent,
-                      ),
-                      textAlign: TextAlign.center,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 76,
+                    height: 76,
+                    decoration: BoxDecoration(
+                      color: Tone.accent.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(22),
+                      border: Border.all(color: Tone.accent.withValues(alpha: 0.5), width: 1.5),
                     ),
-                    SizedBox(height: 4),
-                    Text(
-                      'Lớp 12A1 • THPT Chu Văn An - Thái Nguyên',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: Tone.dim,
-                      ),
-                      textAlign: TextAlign.center,
+                    child: const Icon(Icons.radar_rounded, size: 44, color: Tone.accent),
+                  ),
+                  const SizedBox(height: 18),
+                  Text('VocalVision', style: Theme.of(context).textTheme.displaySmall),
+                  const SizedBox(height: 22),
+                  const SizedBox(
+                    width: 32,
+                    height: 32,
+                    child: CircularProgressIndicator(strokeWidth: 4, color: Tone.accent),
+                  ),
+                  const SizedBox(height: 16),
+                  BodyText(text, color: Tone.dim),
+                  const SizedBox(height: 16),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: Tone.surfaceRaised,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: Tone.cyan.withValues(alpha: 0.35)),
                     ),
-                  ],
-                ),
+                    child: const Column(
+                      children: [
+                        Text(
+                          'Tác giả: Nguyễn Cảnh Thắng • Nguyễn Duy Quang',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                            color: Tone.accent,
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                        SizedBox(height: 4),
+                        Text(
+                          'Lớp 12A1 • THPT Chu Văn An - Thái Nguyên',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: Tone.dim,
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),
@@ -255,19 +262,42 @@ class _SplashScreen extends StatelessWidget {
 
 /// Màn hình lỗi khởi động. Im lặng ở đây là nguy hiểm nhất: người dùng không nhìn
 /// thấy lỗi, chỉ thấy app không nói gì, rồi hiểu nhầm là "đường thoáng".
-class _FatalScreen extends StatelessWidget {
+class _FatalScreen extends StatefulWidget {
   const _FatalScreen(this.message, {required this.onRetry});
 
   final String message;
   final VoidCallback onRetry;
 
   @override
+  State<_FatalScreen> createState() => _FatalScreenState();
+}
+
+class _FatalScreenState extends State<_FatalScreen> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      try {
+        HapticFeedback.heavyImpact();
+      } catch (_) {}
+      try {
+        if (!mounted) return;
+        SemanticsService.sendAnnouncement(
+          View.of(context),
+          'Lỗi khởi động: Ứng dụng chưa chạy được. ${widget.message}. Vui lòng bấm Thử lại hoặc Đọc hướng dẫn.',
+          TextDirection.ltr,
+        );
+      } catch (_) {}
+    });
+  }
+
+  @override
   Widget build(BuildContext context) => Scaffold(
     body: SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 40, 24, 24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: Semantics(
+        liveRegion: true,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(24, 40, 24, 24),
           children: [
             Text('Ứng dụng chưa chạy được', style: Theme.of(context).textTheme.displaySmall),
             const SizedBox(height: 16),
@@ -277,9 +307,9 @@ class _FatalScreen extends StatelessWidget {
               color: Tone.dim,
             ),
             const SizedBox(height: 12),
-            BodyText(message, color: Tone.critical),
-            const Spacer(),
-            BigButton(label: 'Thử lại', icon: Icons.refresh_rounded, onTap: onRetry),
+            BodyText(widget.message, color: Tone.critical),
+            const SizedBox(height: 32),
+            BigButton(label: 'Thử lại', icon: Icons.refresh_rounded, onTap: widget.onRetry),
             const SizedBox(height: 12),
             BigButton(
               label: 'Đọc hướng dẫn',
