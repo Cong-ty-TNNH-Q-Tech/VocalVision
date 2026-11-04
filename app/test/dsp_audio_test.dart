@@ -65,6 +65,17 @@ void main() {
       expect(fast.first.abs(), lessThan(0.05));
       expect(fast.last.abs(), lessThan(0.05));
     });
+
+    test('WSOLA: stretchAudioAsync chạy time-stretch bất đồng bộ trên background isolate', () async {
+      const sr = 24000;
+      final input = Float32List(sr);
+      for (var i = 0; i < input.length; i++) {
+        input[i] = 0.85 * math.sin(2.0 * math.pi * 800.0 * i / sr);
+      }
+      final asyncStretched = await stretchAudioAsync(input, sr, 1.25);
+      expect(asyncStretched.length, lessThan(input.length));
+      expect(asyncStretched.first.abs(), lessThan(0.05));
+    });
   });
 
   group('Audio DSP: Âm thanh 3D Sonar & Chống Clipping Stereo', () {
@@ -164,6 +175,14 @@ void main() {
       final second = composer.trySynthesize(text, speed: 0.85);
       expect(second, isNotNull);
       expect(identical(first, second), isTrue);
+    });
+
+    test('VieNeu: synthesize và prewarmCoreAlertsAsync chạy time-stretch bất đồng bộ trên background isolate', () async {
+      await composer.prewarmCoreAlertsAsync(speed: 1.10);
+      const text = 'Cẩn thận. Người bên trái, cách hai bước.';
+      final audio = await composer.synthesize(text, speed: 1.10);
+      expect(audio, isNotNull);
+      expect(audio!.seconds, greaterThan(0.5));
     });
   });
 }

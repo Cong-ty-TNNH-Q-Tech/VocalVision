@@ -123,7 +123,7 @@ class HybridSpeechSynthesizer implements SpeechSynthesizer {
       }
       // Máy ảo chưa cài gói giọng tiếng Việt -> tự động lùi về VieNeu Neural
       if (_isVietnamese && vieneu != null) {
-        final vnAudio = vieneu!.trySynthesize(trimmed, speed: speed);
+        final vnAudio = await vieneu!.synthesize(trimmed, speed: speed);
         if (vnAudio != null) {
           lastBackendUsed = 'vieneu';
           return vnAudio;
@@ -133,7 +133,7 @@ class HybridSpeechSynthesizer implements SpeechSynthesizer {
 
     // 2. Chế độ mặc định (Auto): ưu tiên VieNeu Neural (0ms trễ, giọng người thật)
     if (mode == TtsEngineMode.auto && _isVietnamese && vieneu != null) {
-      final vnAudio = vieneu!.trySynthesize(trimmed, speed: speed);
+      final vnAudio = await vieneu!.synthesize(trimmed, speed: speed);
       if (_cancelled) throw const UtteranceCancelled();
       if (vnAudio != null) {
         lastBackendUsed = 'vieneu';

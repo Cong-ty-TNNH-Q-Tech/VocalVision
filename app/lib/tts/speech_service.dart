@@ -176,7 +176,7 @@ class PureVieNeuFallback implements SpeechSynthesizer {
 
   @override
   Future<SynthesizedAudio> synthesize(String text, {double speed = 1.0}) async {
-    final direct = _vieneu.trySynthesize(text, speed: speed);
+    final direct = await _vieneu.synthesize(text, speed: speed);
     if (direct != null) return direct;
     // Ném lỗi khi câu ngoài từ điển để tầng gọi biết câu không nói được,
     // ghi nhận dropped và rung cảnh báo thay vì đọc sai câu mặc định nguy hiểm.
@@ -195,14 +195,24 @@ class PureVieNeuFallback implements SpeechSynthesizer {
 class SpeechService {
   SpeechService({
     AudioOut? out,
-    this.speed = 1.0,
+    double speed = 1.0,
     this.spatialAudio = true,
     this.threads = 2,
     this.synthTimeout = const Duration(seconds: 8),
-  }) : _out = out ?? PlayerAudioOut();
+  })  : _speed = speed,
+        _out = out ?? PlayerAudioOut();
+
+  double _speed;
 
   /// Tốc độ đọc (0.85 = điềm tĩnh rõ chữ, 0.55 = rất chậm, 1.10 = nhanh).
-  double speed;
+  double get speed => _speed;
+  set speed(double value) {
+    _speed = value;
+    final w = _worker;
+    if (w is HybridSpeechSynthesizer) {
+      unawaited(w.vieneu?.prewarmCoreAlertsAsync(speed: value));
+    }
+  }
 
   /// Bật/tắt Âm thanh không gian 3D (Binaural Radar Sonar + định vị hướng Trái/Giữa/Phải).
   bool spatialAudio;
@@ -325,6 +335,9 @@ class SpeechService {
       // 1. Nạp trước bộ ghép giọng tự nhiên VieNeu-TTS đóng gói sẵn trong asset (~2.5 MB)
       final vieneu = await VieNeuComposer.loadFromAssets();
       if (_disposed) return;
+      if (vieneu != null) {
+        unawaited(vieneu.prewarmCoreAlertsAsync(speed: speed));
+      }
 
       // 2. Nạp thêm bộ tổng hợp VITS (sherpa-onnx) làm tầng dự phòng ngoại tuyến.
       //    Nếu máy ảo thiếu/lỗi thư viện native C-API của sherpa nhưng đã có

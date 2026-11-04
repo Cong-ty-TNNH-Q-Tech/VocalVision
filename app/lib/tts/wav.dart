@@ -7,6 +7,7 @@
 /// khỏi ghi đĩa cho mỗi câu cảnh báo - CRITICAL cần lên tiếng càng sớm càng tốt.
 library;
 
+import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -386,8 +387,9 @@ Float32List stretchAudio(Float32List input, int sampleRate, double speed) {
       }
       if (refEnergy > 1e-7) {
         var bestNcc = -2.0;
-        // Quét liên tục từng mẫu (step 1) để đảm bảo độ chính xác pha tuyệt đối, tránh rè âm ở tần số cao
-        for (var cand = minCand; cand <= maxCand; cand++) {
+        var coarseBest = minCand;
+        // Quét bước 2 trước để tìm vùng tương quan cực đại
+        for (var cand = minCand; cand <= maxCand; cand += 2) {
           var dot = 0.0;
           var candEnergy = 0.0;
           for (var k = 0; k < overlapCheck; k++) {
@@ -401,6 +403,26 @@ Float32List stretchAudio(Float32List input, int sampleRate, double speed) {
           if (ncc > bestNcc) {
             bestNcc = ncc;
             bestIn = cand;
+            coarseBest = cand;
+          }
+        }
+        // Tinh chỉnh bước 1 xung quanh đỉnh tương quan tốt nhất
+        for (final cand in [coarseBest - 1, coarseBest + 1]) {
+          if (cand >= minCand && cand <= maxCand) {
+            var dot = 0.0;
+            var candEnergy = 0.0;
+            for (var k = 0; k < overlapCheck; k++) {
+              final r = input[naturalNext + k];
+              final c = input[cand + k];
+              dot += r * c;
+              candEnergy += c * c;
+            }
+            final denom = math.sqrt(refEnergy * candEnergy) + 1e-9;
+            final ncc = dot / denom;
+            if (ncc > bestNcc) {
+              bestNcc = ncc;
+              bestIn = cand;
+            }
           }
         }
       }
@@ -434,4 +456,14 @@ Float32List stretchAudio(Float32List input, int sampleRate, double speed) {
     out[i] = v < -1.0 ? -1.0 : (v > 1.0 ? 1.0 : v);
   }
   return out;
+}
+
+/// Kéo giãn thời lượng âm thanh bất đồng bộ trên background isolate.
+/// Nếu tốc độ gần 1.0 (|rate - 1.0| < 0.05) hoặc âm thanh ngắn, trả về ngay.
+Future<Float32List> stretchAudioAsync(Float32List input, int sampleRate, double speed) async {
+  final rate = speed.clamp(0.45, 1.60);
+  if ((rate - 1.0).abs() < 0.05 || input.length < 512) {
+    return input;
+  }
+  return Isolate.run(() => stretchAudio(input, sampleRate, speed));
 }

@@ -17,6 +17,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -203,6 +204,77 @@ class VieNeuComposer {
   /// Nạp sẵn (pre-warm) bộ đệm cho các câu cảnh báo khẩn cấp cốt lõi nhất ngay
   /// khi mở app, bảo đảm khi người dùng lần đầu tiên gặp chướng ngại vật thì âm
   /// thanh phát ra NGAY LẬP TỨC trong 0.001 ms (zero-latency).
+  /// Nạp sẵn trước toàn bộ các câu cảnh báo khẩn cấp cốt lõi nhất ở tốc độ đã chọn.
+  /// Nếu ở tốc độ khác mặc định, chạy trên background isolate để UI mượt mà.
+  Future<void> prewarmCoreAlertsAsync({double speed = 0.85}) async {
+    const corePhrases = [
+      'Đã bật tiếng.',
+      'Cẩn thận. Người phía trước, cách hai bước.',
+      'Cẩn thận. Người bên trái, cách hai bước.',
+      'Cẩn thận. Người bên phải, cách hai bước.',
+      'Dừng lại. Xe máy phía trước, đang tới rất nhanh.',
+      'Dừng lại. Xe máy bên trái, đang tới rất nhanh.',
+      'Dừng lại. Xe máy bên phải, đang tới rất nhanh.',
+      'Dừng lại. Ô tô phía trước, đang tới rất nhanh.',
+      'Đường phía trước đã thoáng.',
+      'Chưa thấy vật cản.',
+      'Không thấy vật cản.',
+      'Đèn đỏ phía trước. Hãy chờ.',
+      'Đèn xanh phía trước. Hãy nghe xe trước khi qua.',
+      'Có thể có vạch qua đường phía trước.',
+    ];
+
+    final effectiveRate = (speed / 0.85).clamp(0.50, 1.55);
+    if ((effectiveRate - 1.0).abs() < 0.05) {
+      prewarmCoreAlerts(speed: speed);
+      return;
+    }
+
+    final results = await Isolate.run(() {
+      final map = <String, SynthesizedAudio>{};
+      for (final text in corePhrases) {
+        final a = trySynthesize(text, speed: speed);
+        if (a != null) {
+          final cacheKey = '$text@${speed.toStringAsFixed(2)}';
+          map[cacheKey] = a;
+        }
+      }
+      return map;
+    });
+
+    for (final entry in results.entries) {
+      _remember(entry.key, entry.value);
+    }
+  }
+
+  /// Tổng hợp câu `text` ở tốc độ `speed` (`0.50..1.40`).
+  /// Chạy bất đồng bộ: nếu câu đã trong bộ đệm hoặc ở tốc độ mặc định (0.85x),
+  /// trả kết quả ngay (zero latency). Nếu cần chạy giải thuật WSOLA time-stretch,
+  /// toàn bộ quá trình tính toán nặng được đẩy sang background isolate (Isolate.run)
+  /// để không bao giờ chiếm dụng UI isolate làm giật khung hình camera.
+  Future<SynthesizedAudio?> synthesize(String text, {double speed = 0.85}) async {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return null;
+    final cacheKey = '$trimmed@${speed.toStringAsFixed(2)}';
+    final cached = _cache[cacheKey];
+    if (cached != null) {
+      _cache.remove(cacheKey);
+      _cache[cacheKey] = cached;
+      return cached;
+    }
+
+    final effectiveRate = (speed / 0.85).clamp(0.50, 1.55);
+    if ((effectiveRate - 1.0).abs() < 0.05) {
+      return trySynthesize(trimmed, speed: speed);
+    }
+
+    final audio = await Isolate.run(() => trySynthesize(trimmed, speed: speed));
+    if (audio != null) {
+      _remember(cacheKey, audio);
+    }
+    return audio;
+  }
+
   void prewarmCoreAlerts({double speed = 0.85}) {
     const corePhrases = [
       'Đã bật tiếng.',
