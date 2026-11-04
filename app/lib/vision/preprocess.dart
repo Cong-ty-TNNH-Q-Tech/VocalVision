@@ -91,29 +91,6 @@ class TensorBuffer {
 
 double _clamp(double v, double max) => v < 0 ? 0 : (v > max ? max : v);
 
-/// Bộ hai hàm biến đổi tọa độ hiển thị (liên tục, gốc trên-trái) -> tọa độ đệm.
-///
-/// Quy ước: xoay ảnh `rotation` độ theo chiều kim đồng hồ để có hướng hiển thị.
-/// Với đệm WxH, điểm hiển thị (X, Y) tương ứng:
-///   0   -> (X, Y)
-///   90  -> (Y, H - X)      (góc trên-trái cảm biến rơi vào cạnh trên-bên phải)
-///   180 -> (W - X, H - Y)
-///   270 -> (W - Y, X)
-/// Trả về hàm thay vì tính trong vòng lặp: khỏi cấp phát một object cho mỗi
-/// điểm ảnh (409k điểm mỗi khung) và khỏi nhánh hóa ở mỗi vòng.
-({double Function(double x, double y) x, double Function(double x, double y) y})
-    rotationMapper(int rotation, int w, int h) {
-  switch (rotation) {
-    case 90:
-      return (x: (X, Y) => Y, y: (X, Y) => h - X);
-    case 180:
-      return (x: (X, Y) => w - X, y: (X, Y) => h - Y);
-    case 270:
-      return (x: (X, Y) => w - Y, y: (X, Y) => X);
-    default:
-      return (x: (X, Y) => X, y: (X, Y) => Y);
-  }
-}
 
 /// Tô pad 114/255 toàn bộ tensor trước khi dán ảnh vào.
 void _repad(Float32List dst) => dst.fillRange(0, dst.length, kPadValue / 255.0);

@@ -79,7 +79,7 @@ const double bandFarM = 6.0;
 const double maxRangeM = 6.0;
 
 /// Bỏ detection nhỏ hơn ngưỡng này (tỉ lệ chiều cao khung hình) - lọc nhiễu xa vô ích.
-const double minBoxHRatio = 0.035;
+const double minBoxHRatio = 0.02;
 
 Map<int, ClassSpec>? _byId;
 

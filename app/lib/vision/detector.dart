@@ -115,6 +115,7 @@ class YoloDetector {
       if (out == null) {
         throw StateError('model không trả về output "$_outputName"');
       }
+      // Bắt đầu đo tDec TRƯỚC asFlattenedList để tính cả thời gian truyền IPC 2.8 MB từ native sang Dart
       tDec.start();
       final flat = await out.asFlattenedList();
       // số anchor suy từ độ dài tensor thay vì đọc metadata: xuất model có động

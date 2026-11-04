@@ -304,7 +304,7 @@ class AlertEngine {
         continue;
       }
       if (det.conf < spec.minConf) continue;
-      if (det.box.h < 0.02 * imgH) {
+      if (det.box.h < minBoxHRatio * imgH) {
         _dropped += 1;
         continue;
       }

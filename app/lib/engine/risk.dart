@@ -23,7 +23,6 @@ const double tierWarningThreshold = 0.45;
 const double tierInfoThreshold = 0.25;
 
 const double ttcCriticalS = 2.0;
-const double ttcStopS = 1.5;
 
 /// Tốc độ lại gần tối đa quy chuẩn để chuẩn hoá thành phần approach (m/s).
 const double approachNorm = 1.5;
