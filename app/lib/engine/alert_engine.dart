@@ -15,11 +15,12 @@ import 'risk.dart';
 import 'round.dart';
 import 'settings.dart';
 
-/// Mất track bao lâu thì coi là đã ra khỏi vùng (ms).
-const int missToleranceMs = 700;
+/// Mất track bao lâu thì coi là đã ra khỏi vùng (ms). Tăng lên >= 2000ms để tránh
+/// nói "Đã qua" khi detector chỉ tạm thời mất dấu (che khuất, nhoè, áo tối).
+const int missToleranceMs = 2000;
 
 /// Bao lâu thì xoá hẳn state (ms).
-const int pruneMs = 2500;
+const int pruneMs = 3500;
 
 /// Hysteresis: mấy khung liên tiếp thấp hơn mới được hạ mức.
 const int belowStreakToDrop = 3;
@@ -562,6 +563,8 @@ class AlertEngine {
     if ((t - lastAnySpokenMs) < s.minIntervalMs) return out;
     for (final tr in tracks.values) {
       if (tr.cleared || tr.emittedTier.rank < Tier.warning.rank) continue;
+      // Chỉ phát khi track đã được theo dõi ổn định (tối thiểu 0.5 giây)
+      if (tr.ageS < 0.5) continue;
       if ((t - tr.lastSeenMs) > missToleranceMs) {
         tr.cleared = true;
         out.add(
