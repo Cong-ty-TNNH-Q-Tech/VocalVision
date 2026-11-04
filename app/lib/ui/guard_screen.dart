@@ -141,6 +141,8 @@ class _GuardScreenState extends State<GuardScreen> {
     listenable: widget.controller,
     builder: (context, _) {
       final c = widget.controller;
+      final textScale = MediaQuery.textScalerOf(context).scale(100) / 100;
+      final gap = textScale >= 2.5 ? 4.0 : 8.0;
       return PopScope(
         // nút back vật lý / Esc: phải dừng camera chứ không được để chạy ngầm
         canPop: false,
@@ -150,7 +152,7 @@ class _GuardScreenState extends State<GuardScreen> {
         child: Scaffold(
           body: SafeArea(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+              padding: EdgeInsets.fromLTRB(16, textScale >= 2.5 ? 4 : 10, 16, textScale >= 2.5 ? 6 : 14),
               child: Column(
                 children: [
                   GestureDetector(
@@ -166,9 +168,9 @@ class _GuardScreenState extends State<GuardScreen> {
                     onVerticalDragEnd: _onVerticalDragEnd,
                     child: _statusRow(c),
                   ),
-                  const SizedBox(height: 8),
+                  SizedBox(height: gap),
                   Expanded(child: _frameView(context, c)),
-                  const SizedBox(height: 8),
+                  SizedBox(height: gap),
                   GestureDetector(
                     behavior: HitTestBehavior.opaque,
                     excludeFromSemantics: true,
@@ -182,7 +184,7 @@ class _GuardScreenState extends State<GuardScreen> {
                     onVerticalDragEnd: _onVerticalDragEnd,
                     child: _alertPanel(context, c),
                   ),
-                  const SizedBox(height: 8),
+                  SizedBox(height: gap),
                   _controls(c),
                 ],
               ),
@@ -206,6 +208,8 @@ class _GuardScreenState extends State<GuardScreen> {
         };
     final scale = MediaQuery.textScalerOf(context).scale(100) / 100;
     return Wrap(
+      spacing: 6,
+      runSpacing: 6,
       children: [
         Semantics(
           button: c.source?.canSwitchCamera == true,
@@ -217,32 +221,36 @@ class _GuardScreenState extends State<GuardScreen> {
             onTap: c.source?.canSwitchCamera == true ? c.switchCamera : null,
             excludeFromSemantics: true,
             child: StatusChip(
-              text: 'Nguồn: $source',
-              color: c.phase == GuardPhase.running ? Tone.info : Tone.warning,
-              icon: c.source?.canSwitchCamera == true
-                  ? Icons.cameraswitch_rounded
-                  : Icons.sensors_rounded,
+              text: c.phase == GuardPhase.failed
+                  ? 'Nguồn: $source (Lỗi)'
+                  : (c.phase == GuardPhase.running ? 'Nguồn: $source (Đang quét)' : 'Nguồn: $source'),
+              color: c.phase == GuardPhase.failed
+                  ? Tone.critical
+                  : (c.phase == GuardPhase.running ? Tone.info : Tone.warning),
+              icon: c.phase == GuardPhase.failed
+                  ? Icons.error_outline_rounded
+                  : (c.source?.canSwitchCamera == true
+                      ? Icons.cameraswitch_rounded
+                      : Icons.sensors_rounded),
             ),
           ),
         ),
-        if (scale < 1.3)
-          StatusChip(
-            text: '${c.fps.toStringAsFixed(1)} fps',
-            color: c.fps >= 3 ? Tone.info : Tone.warning,
-            icon: Icons.speed_rounded,
-          ),
-        if (scale < 1.3)
-          StatusChip(
-            text: c.isListeningVoice
-                ? 'Đang nghe lệnh'
-                : (c.speech.muted ? 'Đang im lặng' : '3D Sonar'),
-            color: c.isListeningVoice
-                ? Tone.accent
-                : (c.speech.muted ? Tone.critical : Tone.info),
-            icon: c.isListeningVoice
-                ? Icons.mic_rounded
-                : (c.speech.muted ? Icons.volume_off_rounded : Icons.surround_sound_rounded),
-          ),
+        StatusChip(
+          text: '${c.fps.toStringAsFixed(1)} fps',
+          color: c.fps >= 3 ? Tone.info : Tone.warning,
+          icon: c.fps >= 3 ? Icons.speed_rounded : Icons.warning_amber_rounded,
+        ),
+        StatusChip(
+          text: c.isListeningVoice
+              ? 'Đang nghe lệnh'
+              : (c.speech.muted ? 'Đang im lặng' : '3D Sonar: Bật'),
+          color: c.isListeningVoice
+              ? Tone.accent
+              : (c.speech.muted ? Tone.critical : Tone.info),
+          icon: c.isListeningVoice
+              ? Icons.mic_rounded
+              : (c.speech.muted ? Icons.volume_off_rounded : Icons.surround_sound_rounded),
+        ),
         if ((kDebugMode || c.isReplayMode) && scale < 1.3)
           Semantics(
             button: true,
@@ -684,8 +692,8 @@ class _GuardScreenState extends State<GuardScreen> {
 
   /// Dynamic Alert Banner tự động co giãn, chữ to đậm, viền phát sáng theo mức cảnh báo nguy cấp nhất.
   Widget _alertPanel(BuildContext context, GuardController c) {
-    final lines = c.log.take(3).toList();
     final scale = MediaQuery.textScalerOf(context).scale(100) / 100;
+    final lines = c.log.take(3).toList();
     final latestTier = lines.isEmpty ? Tier.none : lines.first.tier;
     final tierColor = latestTier.rank >= 2 ? Tone.forTier(latestTier) : Tone.border;
 
@@ -742,20 +750,17 @@ class _GuardScreenState extends State<GuardScreen> {
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Container(
-                              width: 10,
-                              height: 10,
-                              margin: const EdgeInsets.only(top: 9, right: 12),
-                              decoration: BoxDecoration(
+                            Padding(
+                              padding: const EdgeInsets.only(top: 3, right: 8),
+                              child: Icon(
+                                switch (l.tier) {
+                                  Tier.critical => Icons.warning_rounded,
+                                  Tier.warning => Icons.error_outline_rounded,
+                                  Tier.info => Icons.info_outline_rounded,
+                                  _ => Icons.circle,
+                                },
                                 color: Tone.forTier(l.tier),
-                                shape: BoxShape.circle,
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Tone.forTier(l.tier).withValues(alpha: 0.7),
-                                    blurRadius: 7,
-                                    spreadRadius: 1,
-                                  ),
-                                ],
+                                size: l.tier.rank >= 3 ? 22 : 18,
                               ),
                             ),
                             Flexible(

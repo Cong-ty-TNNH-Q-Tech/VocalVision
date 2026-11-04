@@ -256,5 +256,25 @@ void main() {
       );
       await drainBootTimer(tester);
     });
+    testWidgets('chip trạng thái không bị biến mất ở text scale >= 1.3 và icon phân biệt trạng thái', (
+      tester,
+    ) async {
+      useSmallPhoneLargeText(tester, scale: 1.5);
+      final controller = await makeController();
+      controller.log.add(AlertLine(text: 'Cẩn thận. Người phía trước, cách hai bước.', tier: Tier.critical, kind: 'alert', at: DateTime.now()));
+      await tester.pumpWidget(
+        wrap(controller, GuardScreen(controller: controller)),
+      );
+      await tester.pump();
+
+      // Chip trạng thái mic / im lặng / 3D Sonar vẫn hiển thị ở text scale 1.5x
+      expect(find.textContaining('3D Sonar'), findsOneWidget);
+
+      // Icon cảnh báo critical hiển thị rõ ràng
+      expect(find.byIcon(Icons.warning_rounded), findsOneWidget);
+
+      await drainBootTimer(tester);
+    });
+
   });
 }

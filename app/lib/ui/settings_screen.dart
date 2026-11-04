@@ -580,13 +580,25 @@ class _SpeedPresetButton extends StatelessWidget {
                     ]
                   : null,
             ),
-            child: Text(
-              label,
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-                color: selected ? Colors.black : Tone.fg,
-              ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (selected) ...[
+                  const Icon(Icons.check_circle_rounded, size: 18, color: Colors.black),
+                  const SizedBox(width: 4),
+                ],
+                Flexible(
+                  child: Text(
+                    label,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: selected ? Colors.black : Tone.fg,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ),
