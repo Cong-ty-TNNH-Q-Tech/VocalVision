@@ -142,7 +142,7 @@ void main() {
       final img = r['img'] as List;
       final box = _box(r['box'] as List);
       final cam = _cam(r['cam'] as Map<String, dynamic>);
-      final est = estimateDistance(box, spec, cam, _i(img[0]), _i(img[1]));
+      final est = estimateDistance(box, spec, cam, _i(img[0]), _i(img[1]), legacyGroundOnly: true);
       final e = r['expect'] as Map<String, dynamic>;
       expectMatch(
         diffs({
@@ -384,5 +384,17 @@ void main() {
     // meters không bị kéo sập về 0.0m hay bị tính closingSpeed giả tạo
     expect(res2.objects.first.meters, equals(initialMeters));
     expect(res2.objects.first.closingSpeed, isNull);
+  });
+
+  test('Fail-safe khoảng cách: xe buýt cao 2.8m bị cắt đỉnh vẫn được bảo vệ nhờ ground estimate', () {
+    final spec = getSpec(5); // bus, heightM = 2.8m
+    const cam = CameraModel(pitchDeg: 15.0, heightM: 1.3);
+    // Xe buýt sát trước mặt (~1.5m), nhưng do gần nên đỉnh xe tràn khỏi khung hình,
+    // box.h bị nhỏ làm dH ước lượng xa (4.7m). Đáy xe chạm sát đất (y2 = 460 trên imgH = 480).
+    const box = Box(100, 100, 540, 460);
+    final est = estimateDistance(box, spec, cam, 640, 480);
+    expect(est.method, Method.fused);
+    expect(est.band, isIn([Band.near, Band.mid]));
+    expect(est.meters, lessThan(3.0));
   });
 }

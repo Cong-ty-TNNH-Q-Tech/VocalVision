@@ -194,6 +194,7 @@ DistanceEstimate estimateDistance(
   int imgW,
   int imgH, {
   double minBoxHRatioOverride = 0.0,
+  bool legacyGroundOnly = false,
 }) {
   if (imgH <= 0) {
     return const DistanceEstimate(0.0, Band.ignore, Method.none, 0.0);
@@ -204,8 +205,17 @@ DistanceEstimate estimateDistance(
   }
 
   final dH = distanceByHeight(box, spec, cam, imgH);
-  // vật thấp (con chó, cái ghế) thì đáy bbox gần đất -> ground đáng tin hơn
-  final dG = spec.heightM <= 1.7 ? distanceByGround(box, cam, imgH) : null;
+  // Vật thấp (<= 1.7m) thì đáy bbox gần đất -> ground đáng tin hơn.
+  // Với vật cao (> 1.7m như xe buýt 2.8m, xe tải 2.4m): nới điều kiện ground
+  // khi đáy box nằm ở nửa dưới / gần mặt đất trong khung hình để kích hoạt fail-safe.
+  // Vật thấp (<= 1.7m): đáy box gần đất -> ground đáng tin cậy.
+  // Với vật cao (> 1.7m như xe buýt 2.8m, xe tải 2.4m): khi đáy box bị cắt ở mép dưới
+  // khung hình (box.bottom >= 0.95 * imgH), vật đang ở rất gần camera, cần nới điều kiện
+  // để ground estimate tính ra khoảng cách sát đất và kích hoạt fail-safe dải gần hơn.
+  final canGround = legacyGroundOnly
+      ? spec.heightM <= 1.7
+      : (spec.heightM <= 1.7 || box.bottom >= 0.95 * imgH);
+  final dG = canGround ? distanceByGround(box, cam, imgH) : null;
 
   if (dH == null && dG == null) {
     return const DistanceEstimate(0.0, Band.ignore, Method.none, 0.0);
