@@ -806,7 +806,7 @@ class TopBar extends StatelessWidget implements PreferredSizeWidget {
                 ],
               ),
             ),
-            if (actions != null) ...actions!,
+            ...?actions,
           ],
         ),
       ),

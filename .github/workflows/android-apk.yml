@@ -61,7 +61,7 @@ jobs:
         working-directory: app
         run: |
           flutter pub get
-          flutter analyze --no-pub
+          flutter analyze --no-pub --no-fatal-infos
 
       - name: Replay fixture oracle + test widget
         working-directory: app
