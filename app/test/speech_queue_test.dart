@@ -646,6 +646,14 @@ void main() {
       await speech.dispose();
     });
 
+    test('PureVieNeuFallback ném lỗi khi câu ngoài từ điển thay vì đọc sai câu mặc định', () {
+      final fallback = PureVieNeuFallback(composer);
+      expect(
+        () => fallback.synthesize('Câu này hoàn toàn không có trong từ điển 98765'),
+        throwsA(isA<StateError>()),
+      );
+    });
+
     test('AlertEngine: khi enqueue từ chối câu nói, onAlertRejected hoàn tác mốc thời gian không bị dính cooldown', () {
       final eng = AlertEngine(GuardSettings(announceDisclaimer: false), clock: () => 0);
       final det = RawDetection(

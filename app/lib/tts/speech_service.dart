@@ -13,7 +13,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:audioplayers/audioplayers.dart';
-import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 import 'package:flutter/services.dart' show HapticFeedback;
 
 import '../engine/geometry.dart';
@@ -157,8 +157,9 @@ class PlayerAudioOut implements AudioOut {
 /// Bộ tổng hợp dự phòng thuần Dart (dùng kho giọng VieNeu) trong trường hợp hiếm
 /// hoi FFI `sherpa-onnx` không nạp được trên một số máy ảo lạ: giúp ứng dụng
 /// VẪN khởi động `ready` và đọc đầy đủ toàn bộ câu cảnh báo bằng giọng VieNeu.
-class _PureVieNeuFallback implements SpeechSynthesizer {
-  _PureVieNeuFallback(this._vieneu);
+@visibleForTesting
+class PureVieNeuFallback implements SpeechSynthesizer {
+  PureVieNeuFallback(this._vieneu);
 
   final VieNeuComposer _vieneu;
   bool _closed = false;
@@ -173,12 +174,9 @@ class _PureVieNeuFallback implements SpeechSynthesizer {
   Future<SynthesizedAudio> synthesize(String text, {double speed = 1.0}) async {
     final direct = _vieneu.trySynthesize(text, speed: speed);
     if (direct != null) return direct;
-    // Câu động có số liệu: đọc câu báo trạng thái sẵn sàng trong kho VieNeu
-    final fallback = _vieneu.trySynthesize('Đã đặt lại cài đặt mặc định.', speed: speed) ??
-        _vieneu.trySynthesize('Đã bật tiếng.', speed: speed) ??
-        _vieneu.trySynthesize('Không thấy vật cản.', speed: speed);
-    if (fallback != null) return fallback;
-    throw StateError('không tổng hợp được câu ngoài từ điển: $text');
+    // Ném lỗi khi câu ngoài từ điển để tầng gọi biết câu không nói được,
+    // ghi nhận dropped và rung cảnh báo thay vì đọc sai câu mặc định nguy hiểm.
+    throw StateError('VieNeu không tổng hợp được câu ngoài từ điển: $text');
   }
 
   @override
@@ -329,7 +327,7 @@ class SpeechService {
       } catch (e) {
         if (vieneu == null) rethrow;
         debugPrint('sherpa-onnx fallback không khởi tạo được, dùng thuần VieNeu + System TTS: $e');
-        fallback = _PureVieNeuFallback(vieneu);
+        fallback = PureVieNeuFallback(vieneu);
       }
 
       if (vieneu != null) {
