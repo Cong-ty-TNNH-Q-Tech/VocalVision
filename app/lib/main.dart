@@ -65,6 +65,7 @@ class _VocalVisionAppState extends State<VocalVisionApp> {
   @override
   void dispose() {
     _controller?.dispose();
+    _controller = null;
     super.dispose();
   }
 
@@ -86,7 +87,8 @@ class _VocalVisionAppState extends State<VocalVisionApp> {
     locale: const Locale('vi', 'VN'),
     builder: (context, child) {
       final controller = _controller;
-      if (controller == null || child == null) return child!;
+      if (child == null) return const SizedBox.shrink();
+      if (controller == null) return child;
       return GuardScope(controller: controller, child: child);
     },
     home: _shell,
@@ -119,13 +121,26 @@ class _AppShellState extends State<_AppShell> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _setUp());
   }
 
+  @override
+  void dispose() {
+    _controller?.dispose();
+    _controller = null;
+    super.dispose();
+  }
+
   Future<void> _setUp() async {
+    GuardController? createdController;
     try {
       selfTrace('setUp: mo cai dat');
       final store = await SettingsStore.open();
+      if (!mounted) return;
       final speech = SpeechService(out: _silentOut);
       final controller = GuardController(speech: speech, store: store);
-      if (!mounted) return;
+      createdController = controller;
+      if (!mounted) {
+        controller.dispose();
+        return;
+      }
       selfTrace('setUp: controller xong, boot bat dau');
       setState(() {
         _controller = controller;
@@ -147,8 +162,12 @@ class _AppShellState extends State<_AppShell> {
     } catch (e, st) {
       selfTrace('setUp THAT BAI: $e');
       debugPrint('startup failed: $e\n$st');
+      createdController?.dispose();
       if (!mounted) return;
-      setState(() => _error = '$e');
+      setState(() {
+        _error = '$e';
+        _controller = null;
+      });
     }
   }
 
@@ -156,9 +175,9 @@ class _AppShellState extends State<_AppShell> {
     // Controller cũ giữ isolate sherpa (~63 MB) + OrtSession + AudioPlayer. Thay
     // mà không đóng thì mỗi lần bấm "Thử lại" để lại nguyên một bộ máy chạy nền.
     _controller?.dispose();
+    _controller = null;
     setState(() {
       _error = null;
-      _controller = null;
     });
     _setUp();
   }

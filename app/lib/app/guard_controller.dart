@@ -393,6 +393,7 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> stopGuard() async {
+    if (_disposed) return;
     final shift = ++_shift; // hủy mọi `startGuard` đang dở, nó sẽ tự dọn phần nó đã mở
     if (phase == GuardPhase.idle || phase == GuardPhase.stopped) return;
     final wasRunning = phase == GuardPhase.running;
@@ -1363,11 +1364,18 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   @override
+  void notifyListeners() {
+    if (_disposed) return;
+    super.notifyListeners();
+  }
+
+  @override
   void dispose() {
+    if (_disposed) return;
+    _disposed = true;
     try {
       WidgetsBinding.instance.removeObserver(this);
     } catch (_) {}
-    _disposed = true;
     _shift++; // mọi await đang dở trong startGuard/_process sẽ tự hủy
     _describeTimer?.cancel();
     _watchdog?.cancel();

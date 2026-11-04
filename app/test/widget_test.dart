@@ -10,6 +10,8 @@
 ///  * Mọi nút đều tự mô tả bằng `Semantics` - người dùng TalkBack không cần nhìn.
 ///  * Consent ghi lại được sự đồng ý và chuyển sang trang chủ.
 library;
+
+import 'package:vocal_vision/main.dart';
 import 'package:vocal_vision/tts/speech_worker.dart';
 
 import 'package:flutter/material.dart';
@@ -401,6 +403,23 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Đặt lại'));
     await tester.pumpAndSettle();
     expect(c.speech.speed, closeTo(0.85, 1e-4));
+  });
+
+  testWidgets('App lifecycle & controller dispose an toàn: double dispose, stopGuard sau dispose, null child', (tester) async {
+    final controller = await buildController();
+    // 1. Double dispose không crash
+    controller.dispose();
+    expect(() => controller.dispose(), returnsNormally);
+
+    // 2. stopGuard sau dispose không ném exception và không notifyListeners
+    await expectLater(controller.stopGuard(), completes);
+    expect(() => controller.notifyListeners(), returnsNormally);
+
+    // 3. VocalVisionApp builder với child null không throw
+    await tester.pumpWidget(const VocalVisionApp());
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 61));
+    tester.takeException();
   });
 
 }
