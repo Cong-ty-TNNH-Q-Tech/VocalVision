@@ -13,6 +13,7 @@ library;
 
 import 'dart:async';
 
+import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -36,6 +37,7 @@ class _GuardScreenState extends State<GuardScreen> {
   static const int _doubleTapWindowMs = 320;
   int _lastTapMs = 0;
   double _dragDy = 0.0;
+  bool _showCamera = true;
 
   @override
   void initState() {
@@ -198,15 +200,15 @@ class _GuardScreenState extends State<GuardScreen> {
         if (scale < 1.3)
           Semantics(
             button: true,
-            label: 'Giả lập tình huống vật cản đường phố cho máy ảo',
-            onTap: c.triggerEmulatorSimulation,
+            label: c.isSimulating ? 'Thoát chế độ giả lập về camera thật' : 'Giả lập tình huống vật cản đường phố cho máy ảo',
+            onTap: c.isSimulating ? c.exitSimulation : c.triggerEmulatorSimulation,
             child: GestureDetector(
-              onTap: c.triggerEmulatorSimulation,
+              onTap: c.isSimulating ? c.exitSimulation : c.triggerEmulatorSimulation,
               excludeFromSemantics: true,
               child: StatusChip(
-                text: c.isSimulating ? 'Giả lập: tiếp' : 'Test giả lập',
-                color: c.isSimulating ? Tone.accent : Tone.warning,
-                icon: Icons.smart_toy_rounded,
+                text: c.isSimulating ? 'Thoát giả lập' : 'Test giả lập',
+                color: c.isSimulating ? Tone.critical : Tone.warning,
+                icon: c.isSimulating ? Icons.close_rounded : Icons.smart_toy_rounded,
               ),
             ),
           ),
@@ -287,7 +289,28 @@ class _GuardScreenState extends State<GuardScreen> {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              // HUD Radar hành lang & Hộp vật thể
+              // 1. Live Camera Preview (khi có camera thật và người dùng bật xem camera)
+              if (_showCamera &&
+                  c.source?.cameraController != null &&
+                  c.source!.cameraController!.value.isInitialized) ...[
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(24),
+                  child: Center(
+                    child: AspectRatio(
+                      aspectRatio: c.lastAspect <= 0 ? (4 / 3) : c.lastAspect,
+                      child: CameraPreview(c.source!.cameraController!),
+                    ),
+                  ),
+                ),
+                Container(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(24),
+                    color: Colors.black.withValues(alpha: 0.16),
+                  ),
+                ),
+              ],
+
+              // 2. HUD Radar hành lang & Hộp vật thể AI vẽ đè lên hình ảnh
               Center(
                 child: AspectRatio(
                   aspectRatio: c.lastAspect <= 0 ? 1.0 : c.lastAspect,
@@ -296,6 +319,114 @@ class _GuardScreenState extends State<GuardScreen> {
                   ),
                 ),
               ),
+
+              // 3. Banner cảnh báo rõ ràng khi đang bấm chạy kịch bản giả lập
+              if (c.isSimulating)
+                Positioned(
+                  top: 10,
+                  left: 12,
+                  right: 12,
+                  child: GestureDetector(
+                    onTap: c.exitSimulation,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                      decoration: BoxDecoration(
+                        color: Tone.critical,
+                        borderRadius: BorderRadius.circular(14),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.4),
+                            blurRadius: 8,
+                          ),
+                        ],
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.smart_toy_rounded, color: Colors.white, size: 20),
+                          const SizedBox(width: 8),
+                          const Expanded(
+                            child: Text(
+                              'ĐANG CHẠY KỊCH BẢN GIẢ LẬP MẪU',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w900,
+                                color: Colors.white,
+                                letterSpacing: 0.3,
+                              ),
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: Colors.black,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: const Text(
+                              'THOÁT RA',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+
+              // 4. Nút chuyển đổi nhanh Camera thật / Radar tối OLED
+              if (c.source?.cameraController != null &&
+                  c.source!.cameraController!.value.isInitialized)
+                Positioned(
+                  bottom: 12,
+                  right: 12,
+                  child: Semantics(
+                    button: true,
+                    label: _showCamera ? 'Chuyển sang chế độ Radar nền tối OLED' : 'Bật xem hình ảnh camera',
+                    child: Material(
+                      color: Tone.surfaceRaised.withValues(alpha: 0.88),
+                      borderRadius: BorderRadius.circular(16),
+                      child: InkWell(
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          setState(() => _showCamera = !_showCamera);
+                        },
+                        borderRadius: BorderRadius.circular(16),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                              color: _showCamera ? Tone.accent : Tone.border,
+                              width: 1.4,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                _showCamera ? Icons.videocam_rounded : Icons.radar_rounded,
+                                size: 18,
+                                color: _showCamera ? Tone.accent : Tone.dim,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                _showCamera ? 'Camera: BẬT' : 'Radar OLED',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w800,
+                                  color: _showCamera ? Tone.accent : Tone.dim,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
 
               // Street Scene HUD: Đèn giao thông & Vạch qua đường
               Positioned(

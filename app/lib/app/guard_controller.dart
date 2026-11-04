@@ -205,7 +205,7 @@ class GuardController extends ChangeNotifier {
         // vào `detector` -> không ai close(). Bắt lại để đóng cái đến muộn, nếu
         // không mỗi lần bấm thử là thêm một session (model 6 MB + plugin giải nén
         // asset ra tmp) cho tới khi Android giết app giữa đường.
-        final loadFuture = YoloDetector.load();
+        final loadFuture = YoloDetector.load(threads: 4);
         try {
           detector = await loadFuture.timeout(const Duration(seconds: 60));
         } on TimeoutException {
@@ -511,8 +511,22 @@ class GuardController extends ChangeNotifier {
   /// (không có camera thật). Mỗi lần bấm hoặc gọi sẽ chuyển qua 5 tình huống
   /// thực tế (Trái -> Chính diện nguy cấp -> Phải -> Nhiều vật -> Đường thoáng)
   /// kèm vẽ hộp HUD trực tiếp và phát Âm thanh 3D Binaural Sonar + giọng đọc VieNeu.
+  /// Thoát chế độ giả lập và quay về quét camera thực tế.
+  void exitSimulation() {
+    if (!isSimulating) return;
+    isSimulating = false;
+    _simIndex = 0;
+    lastObjects = const [];
+    statusMessage = 'Đã quay lại chế độ Camera thực tế';
+    notifyListeners();
+  }
+
   void triggerEmulatorSimulation() {
     HapticFeedback.mediumImpact();
+    if (isSimulating && _simIndex >= 5) {
+      exitSimulation();
+      return;
+    }
     isSimulating = true;
     speech.clearQueue();
     final step = _simIndex % 5;

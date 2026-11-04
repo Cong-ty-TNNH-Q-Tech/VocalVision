@@ -37,6 +37,9 @@ abstract class FrameSource {
   Future<void> stop();
 
   Future<void> dispose();
+
+  /// Controller camera thật nếu nguồn hình ảnh là camera thiết bị.
+  CameraController? get cameraController => null;
 }
 
 /// Giải mã một ảnh (JPEG/PNG) thành `RawFrame` RGBA.
@@ -63,6 +66,9 @@ Future<RawFrame> decodeImageToFrame(Uint8List bytes, {int? tMs}) async {
 
 /// Phát lại một loạt ảnh, quay vòng. Dùng trên desktop và trong test.
 class ReplayFrameSource implements FrameSource {
+  @override
+  CameraController? get cameraController => null;
+
   ReplayFrameSource(this.assetKeys, {this.interval = const Duration(milliseconds: 400)});
 
   /// Ảnh đóng gói trong app (khai báo ở pubspec).
@@ -178,6 +184,9 @@ class CameraFrameSource implements FrameSource {
   String get label => _label;
 
   @override
+  CameraController? get cameraController => _controller;
+
+  @override
   bool get isLive => true;
 
   /// Dọn sạch rồi báo "lệnh mở đã bị hủy" nếu người dùng bấm Dừng giữa chừng.
@@ -249,7 +258,10 @@ class CameraFrameSource implements FrameSource {
       _rotation = ((back.sensorOrientation / 90).round() * 90) % 360;
       final ps = controller.value.previewSize;
       final sizeStr = ps != null ? '${ps.width.toInt()}x${ps.height.toInt()}' : '';
-      _label = 'camera ${back.name} $sizeStr'.trim();
+      final dirName = back.lensDirection == CameraLensDirection.back
+          ? 'Camera sau'
+          : (back.lensDirection == CameraLensDirection.front ? 'Camera trước' : 'Camera');
+      _label = '$dirName $sizeStr'.trim();
 
       await controller.startImageStream((CameraImage image) {
         if (!_running) return;
