@@ -187,6 +187,8 @@ class CameraFrameSource implements FrameSource {
   bool Function()? _isBusyCallback;
   bool _switching = false;
   bool _running = false;
+  bool _starting = false;
+  bool _disposed = false;
 
   /// Cờ "người dùng đã bấm Dừng trong lúc start() còn đang await".
   ///
@@ -242,10 +244,28 @@ class CameraFrameSource implements FrameSource {
   /// Exception, Error) sạch sẽ không bao giờ để ném uncaught exception làm văng app.
   @override
   Future<void> start(void Function(RawFrame frame) onFrame, {bool Function()? isBusy}) async {
-    if (_running) return;
-    _stopRequested = false;
-    _onFrameCallback = onFrame;
-    _isBusyCallback = isBusy;
+    if (_disposed) {
+      throw StateError('CameraFrameSource đã bị dispose, không thể mở lại');
+    }
+    if (_running || _starting) return;
+    _starting = true;
+    try {
+      _stopRequested = false;
+      _onFrameCallback = onFrame;
+      _isBusyCallback = isBusy;
+
+      final old = _controller;
+      _controller = null;
+      if (old != null) {
+        try {
+          if (old.value.isStreamingImages) {
+            await old.stopImageStream();
+          }
+        } catch (_) {}
+        try {
+          await old.dispose();
+        } catch (_) {}
+      }
 
     List<CameraDescription> cameras = const [];
     try {
@@ -346,6 +366,9 @@ class CameraFrameSource implements FrameSource {
         rethrow;
       }
       throw StateError('không thể khởi tạo camera: $e');
+    }
+  } finally {
+      _starting = false;
     }
   }
 
@@ -461,18 +484,25 @@ class CameraFrameSource implements FrameSource {
     _stopRequested = true;
     _cachedNv21Buffer = null;
     final controller = _controller;
+    _controller = null;
     if (controller == null) return;
     try {
       if (controller.value.isStreamingImages) {
         await controller.stopImageStream();
       }
     } catch (e) {
-      debugPrint('CameraFrameSource.stop error: $e');
+      debugPrint('CameraFrameSource.stop stopImageStream error: $e');
+    }
+    try {
+      await controller.dispose();
+    } catch (e) {
+      debugPrint('CameraFrameSource.stop dispose error: $e');
     }
   }
 
   @override
   Future<void> dispose() async {
+    _disposed = true;
     _running = false;
     _stopRequested = true; // chặn start() mở lại sau khi đã dispose
     _cachedNv21Buffer = null;

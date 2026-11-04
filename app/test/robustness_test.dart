@@ -233,6 +233,19 @@ void main() {
       expect(source.label, 'camera');
     });
 
+    test('CameraFrameSource: stop() và dispose() dọn sạch controller, dispose chặn start() gọi lại', () async {
+      final source = CameraFrameSource();
+      expect(source.cameraController, isNull);
+      await source.stop();
+      expect(source.cameraController, isNull);
+      await source.dispose();
+      expect(source.cameraController, isNull);
+      expect(
+        () => source.start((_) {}),
+        throwsA(isA<StateError>().having((e) => e.message, 'message', contains('đã bị dispose'))),
+      );
+    });
+
     test('nv21Frame tái sử dụng outBuffer không sinh rác GC', () {
       const w = 64, h = 48;
       final yBytes = Uint8List(w * h)..fillRange(0, w * h, 120);
