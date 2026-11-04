@@ -64,8 +64,8 @@ const Map<String, String> shortVi = {'skateboard': 'ván trượt'};
 
 const String clearVi = 'Đã qua.';
 const String clearEn = 'Cleared.';
-const String noVisionVi = 'Không thấy vật cản.';
-const String noVisionEn = 'No obstacles found.';
+const String noVisionVi = 'Chưa thấy vật cản.';
+const String noVisionEn = 'No obstacles detected yet.';
 const String disclaimerVi =
     'Ứng dụng chỉ hỗ trợ nhận biết, không đảm bảo an toàn. '
     'Gậy vẫn là công cụ chính.';

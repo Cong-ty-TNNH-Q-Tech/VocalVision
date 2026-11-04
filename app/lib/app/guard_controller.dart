@@ -515,6 +515,10 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
       if (phase != GuardPhase.starting) speech.announce('Ứng dụng đang không quét.');
       return;
     }
+    if (framesProcessed == 0 || _consecutiveRejects > 0) {
+      speech.announce('Camera không nhìn rõ. Hãy kiểm tra lại ống kính.');
+      return;
+    }
     _describePending = true;
   }
 
@@ -1096,12 +1100,14 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
       }
       final describe = _describePending;
       _describePending = false;
+      final cameraHealthy = _consecutiveRejects == 0 && framesProcessed >= 2;
       final frameResult = eng.process(
         result.detections,
         result.frameWidth,
         result.frameHeight,
         tMs: tMs,
         describe: describe,
+        cameraHealthy: cameraHealthy,
       );
 
       if (!isSimulating) {

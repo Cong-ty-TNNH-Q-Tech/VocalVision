@@ -289,6 +289,7 @@ class AlertEngine {
     int imgH, {
     int? tMs,
     bool describe = false,
+    bool cameraHealthy = true,
   }) {
     final t = tMs ?? _clock();
     final cam = s.camera;
@@ -468,7 +469,7 @@ class AlertEngine {
     }
 
     if (describe) {
-      alerts.add(_summary(objects, t));
+      alerts.add(_summary(objects, t, cameraHealthy: cameraHealthy));
       return FrameResult(
         alerts: alerts,
         objects: objects,
@@ -593,7 +594,22 @@ class AlertEngine {
     return out;
   }
 
-  Alert _summary(List<TrackedObject> objects, int t) {
+  Alert _summary(List<TrackedObject> objects, int t, {bool cameraHealthy = true}) {
+    if (!cameraHealthy) {
+      final isEn = s.language.toLowerCase().startsWith('en');
+      return Alert(
+        key: 'summary',
+        kind: kindSummary,
+        text: isEn ? 'Camera view is unclear.' : 'Camera không nhìn rõ.',
+        tier: Tier.warning,
+        zone: Zone.center,
+        band: Band.ignore,
+        meters: 0.0,
+        risk: 0.0,
+        preempt: true,
+        tMs: t,
+      );
+    }
     final top = [
       for (final o in objects)
         if (o.band != Band.ignore) o.toSubject(),
