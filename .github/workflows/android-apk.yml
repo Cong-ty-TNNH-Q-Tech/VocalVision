@@ -31,8 +31,16 @@ jobs:
       FLUTTER_DIR: ${{ github.workspace }}/flutter-sdk
 
     steps:
+      - name: Giải phóng dung lượng đĩa runner
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL /usr/local/.ghcup /usr/local/lib/android/sdk/ndk
+          df -h /
+
       - name: Lấy mã nguồn
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
 
       - name: Cài JDK 17
         uses: actions/setup-java@v4
@@ -48,6 +56,7 @@ jobs:
           curl -fsSL --retry 3 -o /tmp/flutter.tar.xz "$URL"
           mkdir -p "$FLUTTER_DIR"
           tar -xJf /tmp/flutter.tar.xz -C "$FLUTTER_DIR" --strip-components=1
+          rm -f /tmp/flutter.tar.xz
           # Flutter gọi git để lấy version SDK; git từ chối repo không do đúng
           # user sở hữu ("dubious ownership") nên phải khai báo nó là an toàn.
           git config --global --add safe.directory "$FLUTTER_DIR"
