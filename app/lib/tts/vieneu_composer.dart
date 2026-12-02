@@ -17,12 +17,12 @@
 library;
 
 import 'dart:convert';
-import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart' show rootBundle;
 
+import 'compute_runner.dart';
 import 'speech_worker.dart';
 import 'wav.dart';
 
@@ -230,7 +230,7 @@ class VieNeuComposer {
       return;
     }
 
-    final results = await Isolate.run(() {
+    final results = await runInBackground(() {
       final map = <String, SynthesizedAudio>{};
       for (final text in corePhrases) {
         final a = trySynthesize(text, speed: speed);
@@ -268,7 +268,7 @@ class VieNeuComposer {
       return trySynthesize(trimmed, speed: speed);
     }
 
-    final audio = await Isolate.run(() => trySynthesize(trimmed, speed: speed));
+    final audio = await runInBackground(() => trySynthesize(trimmed, speed: speed));
     if (audio != null) {
       _remember(cacheKey, audio);
     }

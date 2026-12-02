@@ -1,8 +1,13 @@
 package com.vocalvision.vocal_vision
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -13,6 +18,10 @@ import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.view.KeyEvent
+import android.view.View
+import android.view.WindowInsets
+import android.view.WindowInsetsController
+import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
@@ -24,6 +33,7 @@ import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import kotlin.math.abs
 
 class MainActivity : FlutterActivity() {
     companion object {
@@ -48,6 +58,13 @@ class MainActivity : FlutterActivity() {
 
     private var lastVolUpMs = 0L
     private var lastVolDownMs = 0L
+    private var pocketScreenActive = false
+    private var savedScreenBrightness: Float = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+
+    private var sensorManager: SensorManager? = null
+    private var lightListener: SensorEventListener? = null
+    private var lastLuxSentMs = 0L
+    private var lastLuxValue = -1f
 
     private data class PendingJob(
         val file: File,
@@ -74,6 +91,16 @@ class MainActivity : FlutterActivity() {
                 "stopListening" -> {
                     stopVoiceRecognition()
                     result.success(null)
+                }
+                "setPocketScreen" -> {
+                    val enabled = call.argument<Boolean>("enabled") ?: false
+                    mainHandler.post { applyPocketScreen(enabled) }
+                    result.success(true)
+                }
+                "setLightSensor" -> {
+                    val enabled = call.argument<Boolean>("enabled") ?: false
+                    mainHandler.post { setLightSensorEnabled(enabled) }
+                    result.success(true)
                 }
                 else -> result.notImplemented()
             }
@@ -433,7 +460,92 @@ class MainActivity : FlutterActivity() {
         return Pair(sampleRate, seconds)
     }
 
+    // -------------------------------------------------------------------------
+    // Chế độ Màn hình Đen Tiết Kiệm Pin (Black Screen / Pocket Mode)
+    // -------------------------------------------------------------------------
+
+    @Suppress("DEPRECATION")
+    private fun applyPocketScreen(enabled: Boolean) {
+        val win = window ?: return
+        val lp = win.attributes
+        if (enabled) {
+            if (!pocketScreenActive) {
+                savedScreenBrightness = lp.screenBrightness
+            }
+            pocketScreenActive = true
+            lp.screenBrightness = 0.01f
+            win.attributes = lp
+            win.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                win.insetsController?.let { ctrl ->
+                    ctrl.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+                    ctrl.systemBarsBehavior =
+                        WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                }
+            } else {
+                win.decorView.systemUiVisibility = (
+                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                        or View.SYSTEM_UI_FLAG_FULLSCREEN
+                        or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    )
+            }
+        } else {
+            pocketScreenActive = false
+            lp.screenBrightness = savedScreenBrightness
+            win.attributes = lp
+            win.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                win.insetsController?.show(
+                    WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars(),
+                )
+            } else {
+                win.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
+            }
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Cảm biến ánh sáng (Sensor.TYPE_LIGHT) hỗ trợ tự động bật Flash ban đêm
+    // -------------------------------------------------------------------------
+
+    private fun setLightSensorEnabled(enabled: Boolean) {
+        if (!enabled) {
+            lightListener?.let { listener ->
+                try {
+                    sensorManager?.unregisterListener(listener)
+                } catch (_: Exception) {
+                }
+            }
+            lightListener = null
+            return
+        }
+        if (lightListener != null) return
+        val sm = (sensorManager ?: getSystemService(Context.SENSOR_SERVICE) as? SensorManager)?.also {
+            sensorManager = it
+        } ?: return
+        val sensor = sm.getDefaultSensor(Sensor.TYPE_LIGHT) ?: return
+        val listener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent?) {
+                val lux = event?.values?.firstOrNull() ?: return
+                val now = System.currentTimeMillis()
+                if (lastLuxValue < 0f || now - lastLuxSentMs >= 500L || abs(lux - lastLuxValue) >= 3f) {
+                    lastLuxSentMs = now
+                    lastLuxValue = lux
+                    controlChannel?.invokeMethod("onAmbientLux", lux.toDouble())
+                }
+            }
+
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+        }
+        lightListener = listener
+        sm.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_NORMAL)
+    }
+
     override fun onDestroy() {
+        setLightSensorEnabled(false)
+        if (pocketScreenActive) {
+            applyPocketScreen(false)
+        }
         stopVoiceRecognition()
         for ((_, job) in pendingJobs) {
             job.file.delete()

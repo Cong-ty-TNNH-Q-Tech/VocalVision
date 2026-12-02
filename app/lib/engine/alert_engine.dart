@@ -36,6 +36,9 @@ const String kindDisclaimer = 'disclaimer';
 /// Cảnh báo cảnh phố (đèn giao thông, vạch qua đường) - không đi qua engine vật cản.
 const String kindStreet = 'street';
 
+/// Cảnh báo từ bản đồ độ sâu (vật cản lạ / hố sâu / bậc tụt không nằm trong YOLO).
+const String kindDepth = 'depth';
+
 /// Đổi câu cảnh báo mức CẨN THẬN của vật đang tiến lại thành câu có hướng đi
 /// ("Xe máy bên trái, đang tới."). Chỉ thay `text`; mức, hướng, khoá debounce
 /// giữ nguyên nên không ảnh hưởng cooldown của engine.
@@ -370,7 +373,10 @@ class AlertEngine {
       final det = validDets[i];
       final key = detKeys[i]!;
       final spec = getSpec(det.cocoId);
-      final est = estimateDistance(det.box, spec, cam, imgW, imgH);
+      var est = estimateDistance(det.box, spec, cam, imgW, imgH);
+      if (det.depthMeters != null) {
+        est = fuseWithDepth(est, det.depthMeters!);
+      }
       final hasValidDist = est.method != Method.none && est.meters > 0.0;
       var tr = tracks[key];
       if (tr == null) {

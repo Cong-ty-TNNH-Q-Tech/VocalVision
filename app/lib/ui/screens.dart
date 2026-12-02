@@ -133,11 +133,11 @@ class _ConsentScreenState extends State<ConsentScreen> {
                 padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
                 children: [
                   Container(
-                    padding: const EdgeInsets.all(20),
+                    padding: const EdgeInsets.all(18),
                     decoration: BoxDecoration(
                       color: Tone.surface,
-                      borderRadius: BorderRadius.circular(22),
-                      border: Border.all(color: Tone.warning.withValues(alpha: 0.6), width: 2),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: Tone.warning.withValues(alpha: 0.45), width: 1.5),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -145,73 +145,86 @@ class _ConsentScreenState extends State<ConsentScreen> {
                         Row(
                           children: [
                             Container(
-                              padding: const EdgeInsets.all(10),
+                              padding: const EdgeInsets.all(9),
                               decoration: BoxDecoration(
-                                color: Tone.warning.withValues(alpha: 0.16),
-                                borderRadius: BorderRadius.circular(14),
+                                color: Tone.warning.withValues(alpha: 0.14),
+                                shape: BoxShape.circle,
                               ),
                               child: const Icon(
-                                Icons.warning_amber_rounded,
+                                Icons.shield_outlined,
                                 color: Tone.warning,
-                                size: 30,
+                                size: 24,
                               ),
                             ),
                             const SizedBox(width: 12),
-                            Expanded(
+                            const Expanded(
                               child: Text(
-                                'LƯU Ý AN TOÀN BẮT BUỘC',
+                                'Lưu ý an toàn trước khi dùng',
                                 style: TextStyle(
                                   fontSize: 16,
-                                  fontWeight: FontWeight.w800,
+                                  fontWeight: FontWeight.w700,
                                   color: Tone.warning,
-                                  letterSpacing: 0.6,
                                 ),
                               ),
                             ),
                           ],
                         ),
                         const SizedBox(height: 12),
-                        Text(consentTitle, style: Theme.of(context).textTheme.displaySmall),
+                        Text(consentTitle, style: Theme.of(context).textTheme.headlineMedium),
                       ],
                     ),
                   ),
-                  const SizedBox(height: 16),
-                  for (var i = 0; i < consentBody.length; i++)
-                    Container(
-                      margin: const EdgeInsets.only(bottom: 10),
-                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
-                      decoration: BoxDecoration(
-                        color: Tone.surface,
-                        borderRadius: BorderRadius.circular(18),
-                        border: Border.all(color: Tone.border, width: 1.5),
-                      ),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Container(
-                            width: 28,
-                            height: 28,
-                            margin: const EdgeInsets.only(top: 2, right: 12),
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              color: Tone.surfaceRaised,
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: Tone.accent.withValues(alpha: 0.5)),
-                            ),
-                            child: Text(
-                              '${i + 1}',
-                              style: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w800,
-                                color: Tone.accent,
-                              ),
-                            ),
-                          ),
-                          Expanded(child: BodyText(consentBody[i])),
-                        ],
-                      ),
+                  const SizedBox(height: 14),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                    decoration: BoxDecoration(
+                      color: Tone.surface,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: Tone.border, width: 1.2),
                     ),
-                  ],
+                    child: Column(
+                      children: [
+                        for (var i = 0; i < consentBody.length; i++) ...[
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Container(
+                                width: 26,
+                                height: 26,
+                                margin: const EdgeInsets.only(top: 2, right: 12),
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: Tone.surfaceRaised,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(color: Tone.accent.withValues(alpha: 0.45)),
+                                ),
+                                child: Text(
+                                  '${i + 1}',
+                                  style: const TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w800,
+                                    color: Tone.accent,
+                                  ),
+                                ),
+                              ),
+                              Expanded(
+                                child: Text(
+                                  consentBody[i],
+                                  style: Theme.of(context).textTheme.bodyLarge,
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (i < consentBody.length - 1)
+                            const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 12),
+                              child: Divider(color: Tone.border, height: 1),
+                            ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
                 ),
               ),
             ),
@@ -227,6 +240,7 @@ class _ConsentScreenState extends State<ConsentScreen> {
                 BigButton(
                   label: 'Nghe lại cảnh báo',
                   icon: Icons.volume_up_rounded,
+                  iconAccent: Tone.cyan,
                   color: Tone.surface,
                   filled: false,
                   onTap: _read,
@@ -345,26 +359,87 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  Widget _telemetryTile({
+    required String text,
+    required Color color,
+    required IconData icon,
+  }) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+    decoration: BoxDecoration(
+      color: Tone.bg.withValues(alpha: 0.52),
+      borderRadius: BorderRadius.circular(12),
+      border: Border.all(color: color.withValues(alpha: 0.25), width: 1),
+    ),
+    child: Row(
+      children: [
+        Container(
+          width: 7,
+          height: 7,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: color,
+            boxShadow: [
+              BoxShadow(
+                color: color.withValues(alpha: 0.65),
+                blurRadius: 6,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 7),
+        Icon(icon, size: 15, color: color),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text(
+            text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w700,
+              color: Tone.fg,
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final speechReady = controller.speech.phase == SpeechPhase.ready;
     final yoloReady = controller.detector != null;
+    final modelText = yoloReady ? 'Model YOLO: sẵn sàng' : 'Model: chưa nạp';
+    final speechText = speechReady
+        ? 'Giọng nói: sẵn sàng'
+        : 'Giọng nói: ${(controller.speech.error ?? 'đang nạp')}';
+    final sonarText = controller.speech.spatialAudio ? '3D Sonar: bật' : '3D Sonar: tắt';
+    final sourceText = 'Nguồn: ${controller.source?.label ?? 'tự động'}';
+    final scale = MediaQuery.textScalerOf(context).scale(100) / 100;
+
     return Scaffold(
       body: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
+          padding: const EdgeInsets.fromLTRB(18, 14, 18, 28),
           children: [
-            // Khối Hero Dashboard: gom thương hiệu + trạng thái hệ thống AI vào một thẻ
+            // 1. Sleek Arctic Midnight Hero Header + 2x2 Telemetry Grid
             Container(
-              padding: const EdgeInsets.all(20),
+              padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
                 gradient: const LinearGradient(
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
-                  colors: [Tone.surfaceRaised, Tone.surface],
+                  colors: [Color(0xFF131E34), Color(0xFF0B111E)],
                 ),
                 borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: Tone.border, width: 1.8),
+                border: Border.all(color: Tone.accent.withValues(alpha: 0.28), width: 1.2),
+                boxShadow: [
+                  BoxShadow(
+                    color: Tone.accent.withValues(alpha: 0.08),
+                    blurRadius: 24,
+                    offset: const Offset(0, 8),
+                  ),
+                ],
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -372,36 +447,46 @@ class _HomeScreenState extends State<HomeScreen> {
                   Row(
                     children: [
                       Container(
-                        width: 54,
-                        height: 54,
+                        width: 48,
+                        height: 48,
                         decoration: BoxDecoration(
-                          color: Tone.accent.withValues(alpha: 0.16),
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: Tone.accent.withValues(alpha: 0.5), width: 1.5),
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [
+                              Tone.accent.withValues(alpha: 0.24),
+                              Tone.cyan.withValues(alpha: 0.10),
+                            ],
+                          ),
+                          borderRadius: BorderRadius.circular(15),
+                          border: Border.all(color: Tone.accent.withValues(alpha: 0.45)),
                         ),
                         child: const Icon(
                           Icons.radar_rounded,
                           color: Tone.accent,
-                          size: 32,
+                          size: 26,
                         ),
                       ),
-                      const SizedBox(width: 14),
+                      const SizedBox(width: 12),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
                               'VocalVision',
-                              style: Theme.of(context).textTheme.displaySmall?.copyWith(
-                                color: Tone.accent,
+                              style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                                fontSize: 25,
+                                color: Tone.fg,
+                                letterSpacing: -0.4,
                               ),
                             ),
                             const SizedBox(height: 2),
                             Text(
                               'Trợ lý thị giác AI trên thiết bị',
                               style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                                color: Tone.dim,
-                                fontWeight: FontWeight.w600,
+                                color: Tone.accent,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 14.5,
                               ),
                             ),
                           ],
@@ -409,112 +494,110 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 12),
-                  Text(
-                    'Cảnh báo vật cản bằng lời, chạy hoàn toàn trong máy',
-                    style: Theme.of(context).textTheme.bodyMedium,
-                  ),
                   const SizedBox(height: 14),
-                  Wrap(
-                    children: [
-                      StatusChip(
-                        text: yoloReady ? 'Model YOLO: sẵn sàng' : 'Model: chưa nạp',
-                        color: yoloReady ? Tone.info : Tone.critical,
-                        icon: Icons.visibility_rounded,
-                      ),
-                      StatusChip(
-                        text: speechReady
-                            ? 'Giọng nói: sẵn sàng'
-                            : 'Giọng nói: ${(controller.speech.error ?? 'đang nạp')}',
-                        color: speechReady ? Tone.info : Tone.warning,
-                        icon: Icons.record_voice_over_rounded,
-                      ),
-                      StatusChip(
-                        text: controller.speech.spatialAudio ? '3D Sonar: bật' : '3D Sonar: tắt',
-                        color: controller.speech.spatialAudio ? Tone.info : Tone.dim,
-                        icon: Icons.surround_sound_rounded,
-                      ),
-                      StatusChip(
-                        text: 'Nguồn: ${controller.source?.label ?? 'tự động'}',
-                        color: Tone.dim,
-                        icon: Icons.camera_rounded,
-                      ),
-                    ],
-                  ),
+                  if (scale < 1.6) ...[
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _telemetryTile(
+                            text: modelText,
+                            color: yoloReady ? Tone.info : Tone.critical,
+                            icon: Icons.visibility_rounded,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _telemetryTile(
+                            text: speechText,
+                            color: speechReady ? Tone.info : Tone.warning,
+                            icon: Icons.record_voice_over_rounded,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _telemetryTile(
+                            text: sonarText,
+                            color: controller.speech.spatialAudio ? Tone.cyan : Tone.dim,
+                            icon: Icons.surround_sound_rounded,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _telemetryTile(
+                            text: sourceText,
+                            color: Tone.accent,
+                            icon: Icons.camera_rounded,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ] else
+                    Wrap(
+                      children: [
+                        StatusChip(
+                          text: modelText,
+                          color: yoloReady ? Tone.info : Tone.critical,
+                          icon: Icons.visibility_rounded,
+                        ),
+                        StatusChip(
+                          text: speechText,
+                          color: speechReady ? Tone.info : Tone.warning,
+                          icon: Icons.record_voice_over_rounded,
+                        ),
+                        StatusChip(
+                          text: sonarText,
+                          color: controller.speech.spatialAudio ? Tone.cyan : Tone.dim,
+                          icon: Icons.surround_sound_rounded,
+                        ),
+                        StatusChip(
+                          text: sourceText,
+                          color: Tone.accent,
+                          icon: Icons.camera_rounded,
+                        ),
+                      ],
+                    ),
                   if (controller.statusMessage != null) ...[
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 10),
                     Container(
                       width: double.infinity,
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                       decoration: BoxDecoration(
-                        color: Tone.bg.withValues(alpha: 0.55),
+                        color: Tone.bg.withValues(alpha: 0.45),
                         borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: Tone.border.withValues(alpha: 0.7)),
                       ),
-                      child: Text(
-                        controller.statusMessage!,
-                        style: const TextStyle(
-                          fontSize: 16,
-                          color: Tone.dim,
-                          fontWeight: FontWeight.w600,
-                        ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.info_outline_rounded,
+                            size: 16,
+                            color: Tone.accent.withValues(alpha: 0.85),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              controller.statusMessage!,
+                              style: const TextStyle(
+                                fontSize: 14.5,
+                                color: Tone.dim,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
                 ],
               ),
             ),
-            const SizedBox(height: 12),
-            const AuthorsCard(),
-            // Card chỉ dẫn thao tác nhanh bằng phím cứng
-            Container(
-              margin: const EdgeInsets.only(top: 14),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              decoration: BoxDecoration(
-                color: Tone.surface,
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: Tone.border, width: 1.5),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: Tone.cyan.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: const Icon(Icons.touch_app_rounded, color: Tone.cyan, size: 22),
-                  ),
-                  const SizedBox(width: 12),
-                  const Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'CHỈ DẪN THAO TÁC NHANH',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w800,
-                            color: Tone.cyan,
-                            letterSpacing: 0.5,
-                          ),
-                        ),
-                        SizedBox(height: 2),
-                        Text(
-                          'Chạm đúp Tăng âm lượng để Quét • Chạm đúp Giảm âm lượng để Ra lệnh giọng nói.',
-                          style: TextStyle(
-                            fontSize: 16,
-                            color: Tone.dim,
-                            fontWeight: FontWeight.w600,
-                            height: 1.3,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
+
+            // 2. Primary Action Zone (ưu tiên vị trí ngón tay cái ngay đầu trang)
             BigButton(
               label: 'Bắt đầu canh đường',
               hint: 'Camera quét phía trước và đọc cảnh báo',
@@ -523,44 +606,80 @@ class _HomeScreenState extends State<HomeScreen> {
               enabled: controller.phase != GuardPhase.booting,
               onTap: _openGuard,
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             BigButton(
               label: controller.isListeningVoice
                   ? 'Đang nghe lệnh... (chạm để dừng)'
                   : 'Ra lệnh giọng nói',
               hint: 'Bấm đúp Giảm âm lượng hoặc nói: "Bắt đầu", "Trước mặt có gì"',
               icon: controller.isListeningVoice ? Icons.mic_rounded : Icons.mic_none_rounded,
+              iconAccent: Tone.cyan,
               color: controller.isListeningVoice ? Tone.accent : Tone.surface,
               filled: controller.isListeningVoice,
               onTap: controller.toggleVoiceCommand,
             ),
-            const SizedBox(height: 12),
+
+            // 3. Tiện ích & Cài đặt
+            const SectionTitle('Tiện ích & Cài đặt', icon: Icons.dashboard_customize_rounded),
             BigButton(
               label: 'Cài đặt',
               hint: 'Giọng nói, Âm thanh 3D Sonar, Phím cứng, Tốc độ đọc',
               icon: Icons.tune_rounded,
+              iconAccent: Tone.accent,
               color: Tone.surface,
               filled: false,
               onTap: () => pushScreen(context, SettingsScreen(controller: controller)),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             BigButton(
               label: 'Hướng dẫn sử dụng',
               hint: 'Cầm máy, nghe phản ứng, sự cố',
               icon: Icons.help_rounded,
+              iconAccent: Tone.info,
               color: Tone.surface,
               filled: false,
               onTap: () => pushScreen(context, const HelpScreen()),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             BigButton(
               label: 'Kiểm tra máy',
               hint: 'Đọc thử giọng và báo nhịp khung hình',
               icon: Icons.build_circle_rounded,
+              iconAccent: Tone.warning,
               color: Tone.surface,
               filled: false,
               onTap: _selfTest,
             ),
+            const SizedBox(height: 16),
+
+            // 4. Gợi ý phím cứng & Thông tin đề tài ở chân trang
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              decoration: BoxDecoration(
+                color: Tone.surface,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: Tone.border, width: 1.2),
+              ),
+              child: const Row(
+                children: [
+                  Icon(Icons.touch_app_rounded, color: Tone.cyan, size: 22),
+                  SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      'Mẹo phím cứng: Chạm đúp Tăng âm lượng để Quét • Chạm đúp Giảm âm lượng để Ra lệnh.',
+                      style: TextStyle(
+                        fontSize: 16,
+                        color: Tone.dim,
+                        fontWeight: FontWeight.w600,
+                        height: 1.35,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+            const AuthorsCard(compact: true),
           ],
         ),
       ),
@@ -580,12 +699,12 @@ class HelpScreen extends StatelessWidget {
         children: [
           for (final section in helpSections)
             Container(
-              margin: const EdgeInsets.only(bottom: 16),
-              padding: const EdgeInsets.fromLTRB(18, 4, 18, 18),
+              margin: const EdgeInsets.only(bottom: 14),
+              padding: const EdgeInsets.fromLTRB(18, 4, 18, 16),
               decoration: BoxDecoration(
                 color: Tone.surface,
-                borderRadius: BorderRadius.circular(22),
-                border: Border.all(color: Tone.border, width: 1.5),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: Tone.border, width: 1.2),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,

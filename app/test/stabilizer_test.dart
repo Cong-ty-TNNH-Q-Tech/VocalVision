@@ -1,8 +1,14 @@
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:vocal_vision/engine/classes_o365.dart';
 import 'package:vocal_vision/engine/detection.dart';
 import 'package:vocal_vision/engine/geometry.dart';
 import 'package:vocal_vision/vision/detection_stabilizer.dart';
 import 'package:vocal_vision/vision/postprocess.dart';
+import 'package:vocal_vision/vision/preprocess.dart';
+
+int _o365Id(String key) => kObjects365Registry.firstWhere((s) => s.key == key).cocoId;
 
 void main() {
   group('Cross-Class Overlap Suppression Tests', () {
@@ -37,10 +43,11 @@ void main() {
 
   group('Physical Scale Sanity Check Tests', () {
     test('Loại bỏ nhận diện Tủ lạnh nếu hộp quá nhỏ trên mặt bàn', () {
+      final fridgeId = _o365Id('refrigerator');
       // Hộp kích thước 50x80 px trên ảnh 640x480 (hRatio = 80/480 = 0.166 < 0.20)
       final tinyFridge = RawDetection(
         trackId: null,
-        cocoId: 133, // Refrigerator trong Objects365
+        cocoId: fridgeId,
         conf: 0.50,
         box: const Box(100, 100, 150, 180),
       );
@@ -49,7 +56,7 @@ void main() {
       // Hộp kích thước lớn thật (hRatio = 350/480 = 0.729 >= 0.20)
       final realFridge = RawDetection(
         trackId: null,
-        cocoId: 133,
+        cocoId: fridgeId,
         conf: 0.80,
         box: const Box(100, 50, 300, 400),
       );
@@ -57,9 +64,10 @@ void main() {
     });
 
     test('Giữ lại vật thể nhỏ thực tế (điện thoại, chìa khoá, chuột)', () {
+      final phoneId = _o365Id('cell_phone');
       final phone = RawDetection(
         trackId: null,
-        cocoId: 61,
+        cocoId: phoneId,
         conf: 0.50,
         box: const Box(100, 100, 150, 200),
       );
@@ -132,6 +140,116 @@ void main() {
       expect(out1.length, 1);
       expect(out1.first.cocoId, 0);
       expect(out1.first.conf, 0.85);
+    });
+
+    test('Cross-Class NMS chọn lọc: giữ cả người và xe máy chồng lấn, lọc cặp xe ô tô vs xe tải', () {
+      final person = const RawDetection(
+        trackId: null,
+        cocoId: 0, // person
+        conf: 0.88,
+        box: Box(100, 100, 200, 300),
+      );
+      final moto = const RawDetection(
+        trackId: null,
+        cocoId: 3, // motorcycle (IoU ~0.82 > 0.65)
+        conf: 0.62,
+        box: Box(105, 110, 195, 295),
+      );
+      final keptPair = nms(
+        [person, moto],
+        thr: 0.70,
+        crossClassThr: 0.65,
+        canCrossSuppress: (a, b) => shouldSuppressCrossClassPair(a, b, 80),
+      );
+      expect(keptPair.length, 2, reason: 'Không được để person xóa mất xe máy');
+
+      final car = const RawDetection(
+        trackId: null,
+        cocoId: 2, // car
+        conf: 0.80,
+        box: Box(50, 50, 250, 250),
+      );
+      final truck = const RawDetection(
+        trackId: null,
+        cocoId: 7, // truck
+        conf: 0.55,
+        box: Box(55, 55, 245, 245),
+      );
+      final dedup = nms(
+        [car, truck],
+        thr: 0.70,
+        crossClassThr: 0.65,
+        canCrossSuppress: (a, b) => shouldSuppressCrossClassPair(a, b, 80),
+      );
+      expect(dedup.length, 1);
+      expect(dedup.single.cocoId, 2);
+    });
+
+    test('Track frame 1 conf cao giữ mạch qua frame 2 conf tụt nhẹ, khớp xe nhanh và làm mượt EMA', () {
+      final stabilizer = DetectionStabilizer(
+        minConfirmedFrames: 2,
+        instantConfidence: 0.55,
+        matchIou: 0.25,
+        emaAlpha: 0.5,
+      );
+
+      // Frame 1: conf >= 0.55 -> thông qua ngay AND phải tạo sẵn track confirmed
+      final f1 = stabilizer.filter(
+        const [
+          RawDetection(trackId: null, cocoId: 3, conf: 0.75, box: Box(100, 100, 200, 300)),
+        ],
+        640,
+        480,
+        100,
+        80,
+      );
+      expect(f1.length, 1);
+      expect(f1.first.trackId, isNotNull);
+
+      // Frame 2: di chuyển nhanh (dịch 50px ngang -> IoU thấp) và conf sụt còn 0.42 < instantConfidence
+      // Phải khớp bằng center-distance fallback + KHÔNG bị chặn ở khung 2 + hộp làm mượt EMA!
+      final f2 = stabilizer.filter(
+        const [
+          RawDetection(trackId: null, cocoId: 3, conf: 0.42, box: Box(185, 100, 285, 320)),
+        ],
+        640,
+        480,
+        250,
+        80,
+      );
+      expect(f2.length, 1, reason: 'Xe di chuyển nhanh + tụt nhẹ conf phải giữ được track liên tục');
+      expect(f2.first.trackId, f1.first.trackId);
+      // EMA 0.5 * (200 + 220) -> y2 = 310 thay vì nhảy vọt 320
+      expect(f2.first.box.y2, closeTo(310.0, 1e-6));
+    });
+
+    test('effectiveConfForClass ưu tiên xe/người và lọc chặt đồ vật tĩnh dễ nhầm', () {
+      expect(effectiveConfForClass(0, 0.35, 80), closeTo(0.30, 1e-6)); // person
+      expect(effectiveConfForClass(3, 0.35, 80), closeTo(0.30, 1e-6)); // motorcycle
+      expect(effectiveConfForClass(72, 0.35, 80), closeTo(0.43, 1e-6)); // refrigerator (COCO id 72)
+    });
+
+    test('fillTensor tăng sáng gamma khi ảnh thiếu sáng và giữ nguyên khi đủ sáng', () {
+      const w = 16, h = 16;
+      final darkPx = Uint8List(w * h * 3 ~/ 2);
+      darkPx.fillRange(0, w * h, 20); // Y = 20 (tối)
+      darkPx.fillRange(w * h, darkPx.length, 128);
+      final darkFrame = RawFrame(pixels: darkPx, width: w, height: h, format: FrameFormat.nv21);
+      final bufDark = TensorBuffer(size: kImgSz);
+      final lb = letterboxParams(w, h);
+
+      fillTensor(frame: darkFrame, lb: lb, buf: bufDark, meanLuma: 20.0);
+      final centerIdx = (kImgSz ~/ 2) * kImgSz + (kImgSz ~/ 2);
+      expect(bufDark.data[centerIdx], greaterThan(20.0 / 255.0));
+      expect(bufDark.data[centerIdx], lessThanOrEqualTo(1.0));
+
+      final dayPx = Uint8List(w * h * 3 ~/ 2);
+      dayPx.fillRange(0, w * h, 120); // Y = 120 (đủ sáng)
+      dayPx.fillRange(w * h, dayPx.length, 128);
+      final dayFrame = RawFrame(pixels: dayPx, width: w, height: h, format: FrameFormat.nv21);
+      final bufDay = TensorBuffer(size: kImgSz);
+      fillTensor(frame: dayFrame, lb: lb, buf: bufDay, meanLuma: 120.0);
+      expect(bufDay.data[centerIdx], closeTo(120.0 / 255.0, 1e-3));
     });
   });
 }

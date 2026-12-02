@@ -29,7 +29,7 @@ class GuardSettings {
     this.language = 'vi',
     this.verbosity = 'standard',
     this.sensitivity = 'medium',
-    this.confThreshold = 0.45,
+    this.confThreshold = 0.35,
     List<String>? enabledKeys,
     this.minIntervalMs = defaultMinIntervalMs,
     this.maxAlertsPerFrame = 2,

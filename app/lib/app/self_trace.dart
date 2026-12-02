@@ -1,10 +1,10 @@
 /// Cờ và dấu vết cho chế độ tự kiểm end-to-end (chỉ bật bằng --dart-define).
 ///
-/// File này cố ý không import gì của app (chỉ `dart:io`) để mọi tầng - tts, vision,
+/// File này cố ý không import tầng nghiệp vụ của app để mọi tầng - tts, vision,
 /// controller - đều gọi được `selfTrace` mà không tạo vòng import.
 library;
 
-import 'dart:io';
+import 'self_trace_stub.dart' if (dart.library.io) 'self_trace_io.dart' as platform;
 
 /// Bật self-test: `flutter run -d windows --dart-define=SELFTEST=true`.
 ///
@@ -51,16 +51,7 @@ const String _logOverride = String.fromEnvironment('SELFTEST_LOG');
 /// này và cũng không tốn một lần gọi nào (hàm return ngay dòng đầu).
 void selfTrace(String step) {
   if (!kSelfTest) return;
-  try {
-    final path = _logOverride.isNotEmpty
-        ? _logOverride
-        : '${Directory.systemTemp.path}${Platform.pathSeparator}vocal_vision_selftest.log';
-    File(path).writeAsStringSync(
-      '${DateTime.now().toIso8601String()}  $step\n',
-      mode: FileMode.append,
-      flush: true,
-    );
-  } catch (_) {
-    // không được làm sập app chỉ vì không ghi được log
-  }
+  platform.writeSelfTrace(_logOverride, step);
 }
+
+void exitSelfTest(int code) => platform.exitSelfTest(code);

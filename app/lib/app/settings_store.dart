@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../engine/settings.dart';
 import '../tts/hybrid_synthesizer.dart';
+import '../vision/low_light.dart';
 
 /// Nguồn khung hình, chọn tự động theo nền tảng nhưng cho phép ép bằng tay.
 enum SourceMode { auto, camera, replay }
@@ -35,16 +36,25 @@ class SettingsStore {
   static const _kDescribeEvery = 'vv.describeEverySec';
   static const _kVisionModel = 'vv.visionModel';
   static const _kEnabledO365 = 'vv.enabledKeys.o365';
+  static const _kEnabledVn = 'vv.enabledKeys.vn';
+  static const _kDepthAssist = 'vv.depthAssist';
   static const _kConfThreshold = 'vv.confThreshold';
+  static const _kAutoPocketMode = 'vv.autoPocketMode';
+  static const _kTorchMode = 'vv.torchMode';
 
   /// Bản 1 của lời từ chối: đổi nội dung là đổi key, người dùng phải nghe lại.
   static const consentVersion = 1;
 
   static Future<SettingsStore> open() async => SettingsStore(await SharedPreferences.getInstance());
 
+  String _enabledPrefKey(String model) => switch (model) {
+    'o365' => _kEnabledO365,
+    'vn' => _kEnabledVn,
+    _ => _kEnabled,
+  };
+
   GuardSettings loadGuardSettings() {
-    final isO365 = visionModel == 'o365';
-    final key = isO365 ? _kEnabledO365 : _kEnabled;
+    final key = _enabledPrefKey(visionModel);
     return GuardSettings(
       language: _prefs.getString(_kLanguage) ?? 'vi',
       verbosity: _prefs.getString(_kVerbosity) ?? 'standard',
@@ -56,8 +66,7 @@ class SettingsStore {
   }
 
   Future<void> saveGuardSettings(GuardSettings s) async {
-    final isO365 = visionModel == 'o365';
-    final key = isO365 ? _kEnabledO365 : _kEnabled;
+    final key = _enabledPrefKey(visionModel);
     await _prefs.setString(_kLanguage, s.language);
     await _prefs.setString(_kVerbosity, s.verbosity);
     await _prefs.setString(_kSensitivity, s.sensitivity);
@@ -66,13 +75,17 @@ class SettingsStore {
     await _prefs.setBool(_kDisclaimer, s.announceDisclaimer);
   }
 
-  /// Ngưỡng xác suất tin cậy nhận diện YOLO (0.25 = nhạy tối đa, 0.45 = độ chính xác cao). Mặc định 0.45.
-  double get confThreshold => (_prefs.getDouble(_kConfThreshold) ?? 0.45).clamp(0.15, 0.90);
+  /// Ngưỡng xác suất tin cậy nhận diện YOLO (0.25 = nhạy tối đa, 0.35 = cân bằng YOLO26, 0.45 = lọc chặt). Mặc định 0.35.
+  double get confThreshold => (_prefs.getDouble(_kConfThreshold) ?? 0.35).clamp(0.15, 0.90);
   Future<void> setConfThreshold(double v) => _prefs.setDouble(_kConfThreshold, v.clamp(0.15, 0.90));
 
-  /// Mô hình thị giác: 'o365' (Objects365 v2 - 365 lớp) hoặc 'coco' (COCO 80 lớp).
-  String get visionModel => _prefs.getString(_kVisionModel) ?? 'o365';
+  /// Mô hình thị giác: 'coco' (YOLO26m COCO 80 lớp), 'o365' (YOLO26s 365 lớp), hoặc 'vn' (YOLO26m-VN 86 lớp).
+  String get visionModel => _prefs.getString(_kVisionModel) ?? 'coco';
   Future<void> setVisionModel(String m) => _prefs.setString(_kVisionModel, m);
+
+  /// Kết hợp Depth Anything V2 Small ONNX để đo khoảng cách & phát hiện vật cản lạ. Mặc định bật.
+  bool get depthAssist => _prefs.getBool(_kDepthAssist) ?? true;
+  Future<void> setDepthAssist(bool v) => _prefs.setBool(_kDepthAssist, v);
 
   bool get muted => _prefs.getBool(_kMuted) ?? false;
   Future<void> setMuted(bool v) => _prefs.setBool(_kMuted, v);
@@ -96,6 +109,14 @@ class SettingsStore {
   /// Tự động vào thẳng màn hình Canh đường ngay khi mở app. Mặc định bật cho người khiếm thị.
   bool get autoStart => _prefs.getBool(_kAutoStart) ?? true;
   Future<void> setAutoStart(bool v) => _prefs.setBool(_kAutoStart, v);
+
+  /// Tự động phủ màn hình đen tiết kiệm pin sau 20 giây khi đang quét.
+  bool get autoPocketMode => _prefs.getBool(_kAutoPocketMode) ?? false;
+  Future<void> setAutoPocketMode(bool v) => _prefs.setBool(_kAutoPocketMode, v);
+
+  /// Chế độ đèn Flash trợ sáng ban đêm (`auto` / `on` / `off`). Mặc định tự động.
+  TorchMode get torchMode => TorchMode.parse(_prefs.getString(_kTorchMode));
+  Future<void> setTorchMode(TorchMode m) => _prefs.setString(_kTorchMode, m.name);
 
   /// Báo đèn giao thông và vạch qua đường. Mặc định bật; tắt được nếu hay báo nhầm.
   bool get streetScene => _prefs.getBool(_kStreetScene) ?? true;
@@ -138,7 +159,11 @@ class SettingsStore {
       _kDescribeEvery,
       _kVisionModel,
       _kEnabledO365,
+      _kEnabledVn,
+      _kDepthAssist,
       _kConfThreshold,
+      _kAutoPocketMode,
+      _kTorchMode,
     ]) {
       await _prefs.remove(k);
     }

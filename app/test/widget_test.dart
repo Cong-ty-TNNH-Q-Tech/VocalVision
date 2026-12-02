@@ -20,11 +20,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:vocal_vision/app/guard_controller.dart';
 import 'package:vocal_vision/app/settings_store.dart';
+import 'package:vocal_vision/app/voice_command.dart';
 import 'package:vocal_vision/tts/speech_service.dart';
 import 'package:vocal_vision/ui/copy.dart';
+import 'package:vocal_vision/ui/guard_screen.dart';
 import 'package:vocal_vision/ui/kit.dart';
 import 'package:vocal_vision/ui/screens.dart';
 import 'package:vocal_vision/ui/settings_screen.dart';
+import 'package:vocal_vision/vision/low_light.dart';
 
 Future<GuardController> buildController({bool consented = false}) async {
   SharedPreferences.setMockInitialValues({'vv.consentV1': consented});
@@ -418,6 +421,110 @@ void main() {
     // 3. VocalVisionApp builder với child null không throw
     await tester.pumpWidget(const VocalVisionApp());
     await tester.pump();
+    await tester.pump(const Duration(seconds: 61));
+    tester.takeException();
+  });
+
+  test('VoiceCommandMatcher & SettingsStore: lệnh và lưu trạng thái Màn hình đen tiết kiệm pin', () async {
+    expect(VoiceCommandMatcher.match('tắt màn hình'), VoiceIntent.pocketOn);
+    expect(VoiceCommandMatcher.match('bật chế độ túi tiết kiệm pin'), VoiceIntent.pocketOn);
+    expect(VoiceCommandMatcher.match('mở màn hình'), VoiceIntent.pocketOff);
+    expect(VoiceCommandMatcher.match('sáng màn hình lên'), VoiceIntent.pocketOff);
+
+    SharedPreferences.setMockInitialValues({'vv.consentV1': true});
+    final store = await SettingsStore.open();
+    expect(store.autoPocketMode, isFalse);
+    await store.setAutoPocketMode(true);
+    expect(store.autoPocketMode, isTrue);
+    await store.resetKeepingConsent();
+    expect(store.autoPocketMode, isFalse);
+  });
+
+  testWidgets('Pocket Mode trên GuardScreen: phủ màn hình đen, chạm đơn không mở, chạm 3 lần hoặc nhấn giữ mở lại', (tester) async {
+    usePhoneSurface(tester);
+    final controller = await buildController(consented: true);
+    await tester.pumpWidget(wrap(controller, GuardScreen(controller: controller)));
+    await tester.pump();
+
+    expect(controller.isPocketMode, isFalse);
+    expect(find.text('Tắt màn hình'), findsOneWidget);
+
+    await controller.setPocketMode(true, announce: false);
+    await tester.pump();
+    expect(controller.isPocketMode, isTrue);
+    expect(find.text('MÀN HÌNH ĐEN • TIẾT KIỆM PIN'), findsOneWidget);
+
+    // Chạm 1 lần không được thoát màn hình đen (chống chạm nhầm trong túi)
+    await tester.tap(find.text('MÀN HÌNH ĐEN • TIẾT KIỆM PIN'));
+    await tester.pump();
+    expect(controller.isPocketMode, isTrue);
+    expect(find.text('Chạm thêm 2 lần để mở sáng'), findsOneWidget);
+
+    // Chạm thêm 2 lần nữa (tổng 3 lần) -> mở sáng lại bình thường
+    await tester.tap(find.text('MÀN HÌNH ĐEN • TIẾT KIỆM PIN'));
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.tap(find.text('MÀN HÌNH ĐEN • TIẾT KIỆM PIN'));
+    await tester.pump();
+    expect(controller.isPocketMode, isFalse);
+    expect(find.text('MÀN HÌNH ĐEN • TIẾT KIỆM PIN'), findsNothing);
+
+    // Bật lại rồi nhấn giữ -> mở sáng lại bình thường
+    await controller.setPocketMode(true, announce: false);
+    await tester.pump();
+    expect(controller.isPocketMode, isTrue);
+    await tester.longPress(find.text('MÀN HÌNH ĐEN • TIẾT KIỆM PIN'));
+    await tester.pump();
+    expect(controller.isPocketMode, isFalse);
+
+    // Xả timer 60s của GuardScreen.startGuard() khi không có model test
+    await tester.pump(const Duration(seconds: 61));
+    tester.takeException();
+  });
+
+  test('VoiceCommandMatcher & SettingsStore: lệnh và lưu trạng thái đèn Flash ban đêm', () async {
+    expect(VoiceCommandMatcher.match('bật đèn flash'), VoiceIntent.torchOn);
+    expect(VoiceCommandMatcher.match('mở đèn pin'), VoiceIntent.torchOn);
+    expect(VoiceCommandMatcher.match('tắt đèn'), VoiceIntent.torchOff);
+    expect(VoiceCommandMatcher.match('tự động bật đèn ban đêm'), VoiceIntent.torchAuto);
+
+    SharedPreferences.setMockInitialValues({'vv.consentV1': true});
+    final store = await SettingsStore.open();
+    expect(store.torchMode, TorchMode.auto);
+    await store.setTorchMode(TorchMode.on);
+    expect(store.torchMode, TorchMode.on);
+    await store.resetKeepingConsent();
+    expect(store.torchMode, TorchMode.auto);
+  });
+
+  testWidgets('GuardScreen: nút Đèn Flash chuyển vòng Tự động -> BẬT -> TẮT -> Tự động', (tester) async {
+    usePhoneSurface(tester);
+    final controller = await buildController(consented: true);
+    await tester.pumpWidget(wrap(controller, GuardScreen(controller: controller)));
+    await tester.pump();
+
+    expect(find.text('Đèn: Tự động'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Đèn: Tự động'));
+    await tester.pump();
+    await tester.tap(find.text('Đèn: Tự động'));
+    await tester.pump();
+    expect(controller.torchMode, TorchMode.on);
+    expect(find.text('Đèn: BẬT'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Đèn: BẬT'));
+    await tester.pump();
+    await tester.tap(find.text('Đèn: BẬT'));
+    await tester.pump();
+    expect(controller.torchMode, TorchMode.off);
+    expect(find.text('Đèn: TẮT'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Đèn: TẮT'));
+    await tester.pump();
+    await tester.tap(find.text('Đèn: TẮT'));
+    await tester.pump();
+    expect(controller.torchMode, TorchMode.auto);
+    expect(find.text('Đèn: Tự động'), findsOneWidget);
+
     await tester.pump(const Duration(seconds: 61));
     tester.takeException();
   });

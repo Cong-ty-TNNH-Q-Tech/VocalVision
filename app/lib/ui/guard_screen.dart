@@ -12,6 +12,7 @@
 library;
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:camera/camera.dart';
 import 'package:flutter/foundation.dart';
@@ -22,6 +23,8 @@ import '../app/guard_controller.dart';
 import '../engine/alert_engine.dart';
 import '../engine/geometry.dart';
 import '../engine/risk.dart';
+import '../vision/depth_estimator.dart';
+import '../vision/low_light.dart';
 import 'copy.dart';
 import 'kit.dart';
 
@@ -142,57 +145,126 @@ class _GuardScreenState extends State<GuardScreen> {
     builder: (context, _) {
       final c = widget.controller;
       final textScale = MediaQuery.textScalerOf(context).scale(100) / 100;
-      final gap = textScale >= 2.5 ? 4.0 : 8.0;
+      final gap = textScale >= 2.5 ? 4.0 : 6.0;
       return PopScope(
-        // nút back vật lý / Esc: phải dừng camera chứ không được để chạy ngầm
+        // nút back vật lý / Esc: nếu đang bật Màn hình đen thì mở sáng lại;
+        // ngược lại mới dừng camera để không chạy ngầm.
         canPop: false,
         onPopInvokedWithResult: (didPop, result) {
-          if (!didPop) unawaited(_stop());
+          if (didPop) return;
+          if (c.isPocketMode) {
+            unawaited(c.setPocketMode(false));
+          } else {
+            unawaited(_stop());
+          }
         },
         child: Scaffold(
-          body: SafeArea(
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(16, textScale >= 2.5 ? 4 : 10, 16, textScale >= 2.5 ? 6 : 14),
-              child: Column(
-                children: [
-                  GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    excludeFromSemantics: true,
-                    onTap: _handleBlindTap,
-                    onLongPress: () {
-                      HapticFeedback.heavyImpact();
-                      c.toggleVoiceCommand();
-                    },
-                    onVerticalDragStart: _onVerticalDragStart,
-                    onVerticalDragUpdate: _onVerticalDragUpdate,
-                    onVerticalDragEnd: _onVerticalDragEnd,
-                    child: _statusRow(c),
+          backgroundColor: c.isPocketMode ? Colors.black : null,
+          body: Stack(
+            fit: StackFit.expand,
+            children: [
+              SafeArea(
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    10,
+                    textScale >= 2.5 ? 4 : 6,
+                    10,
+                    textScale >= 2.5 ? 6 : 10,
                   ),
-                  SizedBox(height: gap),
-                  Expanded(child: _frameView(context, c)),
-                  SizedBox(height: gap),
-                  GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    excludeFromSemantics: true,
-                    onTap: _handleBlindTap,
-                    onLongPress: () {
-                      HapticFeedback.heavyImpact();
-                      c.toggleVoiceCommand();
-                    },
-                    onVerticalDragStart: _onVerticalDragStart,
-                    onVerticalDragUpdate: _onVerticalDragUpdate,
-                    onVerticalDragEnd: _onVerticalDragEnd,
-                    child: _alertPanel(context, c),
+                  child: Column(
+                    children: [
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        excludeFromSemantics: true,
+                        onTap: _handleBlindTap,
+                        onLongPress: () {
+                          HapticFeedback.heavyImpact();
+                          c.toggleVoiceCommand();
+                        },
+                        onVerticalDragStart: _onVerticalDragStart,
+                        onVerticalDragUpdate: _onVerticalDragUpdate,
+                        onVerticalDragEnd: _onVerticalDragEnd,
+                        child: _statusRow(c),
+                      ),
+                      SizedBox(height: gap),
+                      Expanded(child: _frameView(context, c)),
+                      SizedBox(height: gap),
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        excludeFromSemantics: true,
+                        onTap: _handleBlindTap,
+                        onLongPress: () {
+                          HapticFeedback.heavyImpact();
+                          c.toggleVoiceCommand();
+                        },
+                        onVerticalDragStart: _onVerticalDragStart,
+                        onVerticalDragUpdate: _onVerticalDragUpdate,
+                        onVerticalDragEnd: _onVerticalDragEnd,
+                        child: _alertPanel(context, c),
+                      ),
+                      SizedBox(height: gap),
+                      _controls(context, c),
+                    ],
                   ),
-                  SizedBox(height: gap),
-                  _controls(c),
-                ],
+                ),
               ),
-            ),
+              if (c.isPocketMode)
+                Positioned.fill(
+                  child: _PocketBlackOverlay(
+                    controller: c,
+                    onUnlock: () => unawaited(c.setPocketMode(false)),
+                  ),
+                ),
+            ],
           ),
         ),
       );
     },
+  );
+
+  static String _torchHudLabel(GuardController c) => switch (c.torchMode) {
+    TorchMode.auto => c.isTorchOn ? 'Đèn: Tự động (BẬT)' : 'Đèn: Tự động',
+    TorchMode.on => 'Đèn: BẬT',
+    TorchMode.off => 'Đèn: TẮT',
+  };
+
+  static String _depthHudLabel(GuardController c) {
+    if (!c.store.depthAssist) return 'Độ sâu: TẮT';
+    final centerM = c.lastDepthAnalysis?.corridorMeters[Zone.center];
+    if (centerM != null && centerM > 0 && centerM < 9.5) {
+      return 'Độ sâu: ${centerM.toStringAsFixed(1)}m';
+    }
+    return 'Độ sâu: BẬT';
+  }
+
+  Widget _hudPill({
+    required String text,
+    required Color color,
+    required IconData icon,
+  }) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+    decoration: BoxDecoration(
+      color: color.withValues(alpha: 0.11),
+      borderRadius: BorderRadius.circular(999),
+      border: Border.all(color: color.withValues(alpha: 0.32), width: 1.0),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 15, color: color),
+        const SizedBox(width: 5),
+        Text(
+          text,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 13.5,
+            fontWeight: FontWeight.w700,
+            color: color,
+          ),
+        ),
+      ],
+    ),
   );
 
   Widget _statusRow(GuardController c) {
@@ -206,70 +278,118 @@ class _GuardScreenState extends State<GuardScreen> {
           GuardPhase.stopped => 'đã dừng',
           GuardPhase.idle => '...',
         };
-    final scale = MediaQuery.textScalerOf(context).scale(100) / 100;
-    return Wrap(
-      spacing: 6,
-      runSpacing: 6,
-      children: [
-        Semantics(
-          button: c.source?.canSwitchCamera == true,
-          label: c.source?.canSwitchCamera == true
-              ? 'Nguồn: $source. Bấm để đổi camera trước hoặc sau'
-              : 'Nguồn: $source',
-          onTap: c.source?.canSwitchCamera == true ? c.switchCamera : null,
-          child: GestureDetector(
-            onTap: c.source?.canSwitchCamera == true ? c.switchCamera : null,
-            excludeFromSemantics: true,
-            child: StatusChip(
-              text: c.phase == GuardPhase.failed
-                  ? 'Nguồn: $source (Lỗi)'
-                  : (c.phase == GuardPhase.running ? 'Nguồn: $source (Đang quét)' : 'Nguồn: $source'),
-              color: c.phase == GuardPhase.failed
-                  ? Tone.critical
-                  : (c.phase == GuardPhase.running ? Tone.info : Tone.warning),
-              icon: c.phase == GuardPhase.failed
-                  ? Icons.error_outline_rounded
-                  : (c.source?.canSwitchCamera == true
-                      ? Icons.cameraswitch_rounded
-                      : Icons.sensors_rounded),
-            ),
-          ),
-        ),
-        StatusChip(
-          text: '${c.fps.toStringAsFixed(1)} fps',
-          color: c.fps >= 3 ? Tone.info : Tone.warning,
-          icon: c.fps >= 3 ? Icons.speed_rounded : Icons.warning_amber_rounded,
-        ),
-        StatusChip(
-          text: c.isListeningVoice
-              ? 'Đang nghe lệnh'
-              : (c.speech.muted ? 'Đang im lặng' : '3D Sonar: Bật'),
-          color: c.isListeningVoice
-              ? Tone.accent
-              : (c.speech.muted ? Tone.critical : Tone.info),
-          icon: c.isListeningVoice
-              ? Icons.mic_rounded
-              : (c.speech.muted ? Icons.volume_off_rounded : Icons.surround_sound_rounded),
-        ),
-        if ((kDebugMode || c.isReplayMode) && scale < 1.3)
-          Semantics(
-            button: true,
-            label: c.isSimulating ? 'Thoát chế độ giả lập về camera thật' : 'Demo giả lập tình huống vật cản cho máy ảo',
-            onTap: c.isSimulating ? c.exitSimulation : c.triggerEmulatorSimulation,
-            child: GestureDetector(
-              onTap: c.isSimulating ? c.exitSimulation : c.triggerEmulatorSimulation,
-              excludeFromSemantics: true,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
-                child: StatusChip(
-                  text: c.isSimulating ? 'Thoát giả lập' : 'Demo giả lập',
-                  color: c.isSimulating ? Tone.critical : Tone.warning,
-                  icon: c.isSimulating ? Icons.close_rounded : Icons.smart_toy_rounded,
+    return SizedBox(
+      width: double.infinity,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            Semantics(
+              button: c.source?.canSwitchCamera == true,
+              label: c.source?.canSwitchCamera == true
+                  ? 'Nguồn: $source. Bấm để đổi camera trước hoặc sau'
+                  : 'Nguồn: $source',
+              onTap: c.source?.canSwitchCamera == true ? c.switchCamera : null,
+              child: GestureDetector(
+                onTap: c.source?.canSwitchCamera == true ? c.switchCamera : null,
+                excludeFromSemantics: true,
+                child: _hudPill(
+                  text: c.phase == GuardPhase.failed
+                      ? 'Nguồn: $source (Lỗi)'
+                      : (c.phase == GuardPhase.running ? '$source • Quét' : source),
+                  color: c.phase == GuardPhase.failed
+                      ? Tone.critical
+                      : (c.phase == GuardPhase.running ? Tone.info : Tone.warning),
+                  icon: c.phase == GuardPhase.failed
+                      ? Icons.error_outline_rounded
+                      : (c.source?.canSwitchCamera == true
+                          ? Icons.cameraswitch_rounded
+                          : Icons.sensors_rounded),
                 ),
               ),
             ),
-          ),
-      ],
+            const SizedBox(width: 6),
+            _hudPill(
+              text: '${c.fps.toStringAsFixed(1)} fps',
+              color: c.fps >= 3 ? Tone.info : Tone.accent,
+              icon: Icons.speed_rounded,
+            ),
+            const SizedBox(width: 6),
+            _hudPill(
+              text: c.isListeningVoice
+                  ? 'Đang nghe lệnh'
+                  : (c.speech.muted ? 'Đang im lặng' : '3D Sonar: Bật'),
+              color: c.isListeningVoice
+                  ? Tone.accent
+                  : (c.speech.muted ? Tone.critical : Tone.info),
+              icon: c.isListeningVoice
+                  ? Icons.mic_rounded
+                  : (c.speech.muted ? Icons.volume_off_rounded : Icons.surround_sound_rounded),
+            ),
+            const SizedBox(width: 6),
+            Semantics(
+              button: true,
+              label: 'Bật chế độ màn hình đen tiết kiệm pin',
+              onTap: () => unawaited(c.setPocketMode(true)),
+              child: GestureDetector(
+                onTap: () => unawaited(c.setPocketMode(true)),
+                excludeFromSemantics: true,
+                child: _hudPill(
+                  text: 'Tắt màn hình',
+                  color: Tone.cyan,
+                  icon: Icons.dark_mode_rounded,
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Semantics(
+              button: true,
+              label: 'Đèn Flash trợ sáng ban đêm: ${_torchHudLabel(c)}. Bấm để chuyển chế độ.',
+              onTap: () => unawaited(c.cycleTorchMode()),
+              child: GestureDetector(
+                onTap: () => unawaited(c.cycleTorchMode()),
+                excludeFromSemantics: true,
+                child: _hudPill(
+                  text: _torchHudLabel(c),
+                  color: c.isTorchOn
+                      ? Tone.warning
+                      : (c.torchMode == TorchMode.auto ? Tone.accent : Tone.dim),
+                  icon: c.isTorchOn
+                      ? Icons.flashlight_on_rounded
+                      : (c.torchMode == TorchMode.auto
+                          ? Icons.flash_auto_rounded
+                          : Icons.flashlight_off_rounded),
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            _hudPill(
+              text: _depthHudLabel(c),
+              color: c.store.depthAssist ? Tone.cyan : Tone.dim,
+              icon: Icons.layers_rounded,
+            ),
+            if (kDebugMode || c.isReplayMode) ...[
+              const SizedBox(width: 6),
+              Semantics(
+                button: true,
+                label: c.isSimulating
+                    ? 'Thoát chế độ giả lập về camera thật'
+                    : 'Demo giả lập tình huống vật cản cho máy ảo',
+                onTap: c.isSimulating ? c.exitSimulation : c.triggerEmulatorSimulation,
+                child: GestureDetector(
+                  onTap: c.isSimulating ? c.exitSimulation : c.triggerEmulatorSimulation,
+                  excludeFromSemantics: true,
+                  child: _hudPill(
+                    text: c.isSimulating ? 'Thoát giả lập' : 'Demo giả lập',
+                    color: c.isSimulating ? Tone.critical : Tone.warning,
+                    icon: c.isSimulating ? Icons.close_rounded : Icons.smart_toy_rounded,
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 
@@ -287,7 +407,11 @@ class _GuardScreenState extends State<GuardScreen> {
         ? Tone.critical
         : (c.isListeningVoice
               ? Tone.accent
-              : (topTier.rank >= 2 ? Tone.forTier(topTier) : Tone.border));
+              : (topTier.rank >= 2 ? Tone.forTier(topTier) : Tone.borderLight));
+    final hasLivePreview = _showCamera &&
+        c.source?.cameraController != null &&
+        c.source!.cameraController!.value.isInitialized;
+    final textScale = MediaQuery.textScalerOf(context).scale(100) / 100;
 
     // Phát hiện trạng thái cảnh phố (Street Scene) từ cảnh báo gần đây
     final recentLogs = c.log.take(4).toList();
@@ -323,21 +447,21 @@ class _GuardScreenState extends State<GuardScreen> {
         excludeFromSemantics: true,
         child: Container(
           decoration: BoxDecoration(
-            gradient: const RadialGradient(
-              center: Alignment(0, -0.2),
-              radius: 1.15,
-              colors: [Color(0xFF141C2E), Color(0xFF090D17)],
+            gradient: const LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Color(0xFF0A1426), Color(0xFF050912)],
             ),
             borderRadius: BorderRadius.circular(24),
             border: Border.all(
               color: borderColor,
-              width: topTier.rank >= 3 || c.isListeningVoice ? 3.0 : 2.0,
+              width: topTier.rank >= 3 || c.isListeningVoice ? 2.4 : 1.4,
             ),
             boxShadow: [
               BoxShadow(
                 color: (topTier.rank >= 2 ? Tone.forTier(topTier) : Tone.accent)
-                    .withValues(alpha: topTier.rank >= 3 ? 0.25 : 0.08),
-                blurRadius: 18,
+                    .withValues(alpha: topTier.rank >= 2 ? 0.14 : 0.06),
+                blurRadius: 20,
                 spreadRadius: 1,
               ),
             ],
@@ -347,11 +471,9 @@ class _GuardScreenState extends State<GuardScreen> {
             fit: StackFit.expand,
             children: [
               // 1. Live Camera Preview (khi có camera thật và người dùng bật xem camera)
-              if (_showCamera &&
-                  c.source?.cameraController != null &&
-                  c.source!.cameraController!.value.isInitialized) ...[
+              if (hasLivePreview) ...[
                 ClipRRect(
-                  borderRadius: BorderRadius.circular(24),
+                  borderRadius: BorderRadius.circular(23),
                   child: Center(
                     child: AspectRatio(
                       aspectRatio: c.lastAspect <= 0 ? (4 / 3) : c.lastAspect,
@@ -361,83 +483,131 @@ class _GuardScreenState extends State<GuardScreen> {
                 ),
                 Container(
                   decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(24),
-                    color: Colors.black.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(23),
+                    color: Colors.black.withValues(alpha: 0.14),
                   ),
                 ),
               ],
 
-              // 2. HUD Radar hành lang & Hộp vật thể AI vẽ đè lên hình ảnh
-              Center(
-                child: AspectRatio(
-                  aspectRatio: c.lastAspect <= 0 ? 1.0 : c.lastAspect,
-                  child: RepaintBoundary(
-                    child: CustomPaint(painter: _BoxOverlay(c.lastObjects)),
-                  ),
-                ),
-              ),
-
-              // 3. Banner cảnh báo rõ ràng khi đang bấm chạy kịch bản giả lập
-              if (c.isSimulating)
-                Positioned(
-                  top: 10,
-                  left: 12,
-                  right: 12,
-                  child: GestureDetector(
-                    onTap: c.exitSimulation,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                      decoration: BoxDecoration(
-                        color: Tone.critical,
-                        borderRadius: BorderRadius.circular(14),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.4),
-                            blurRadius: 8,
-                          ),
-                        ],
+              // 2. HUD Radar hành lang & Hộp vật thể AI tràn toàn khung nhận diện
+              if (hasLivePreview)
+                Center(
+                  child: AspectRatio(
+                    aspectRatio: c.lastAspect <= 0 ? (4 / 3) : c.lastAspect,
+                    child: RepaintBoundary(
+                      child: CustomPaint(
+                        painter: _BoxOverlay(
+                          c.lastObjects,
+                          depthHazards: c.lastDepthAnalysis?.hazards ?? const [],
+                        ),
                       ),
-                      child: Row(
-                        children: [
-                          const Icon(Icons.smart_toy_rounded, color: Colors.white, size: 20),
-                          const SizedBox(width: 8),
-                          const Expanded(
-                            child: Text(
-                              'ĐANG CHẠY KỊCH BẢN GIẢ LẬP MẪU',
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w900,
-                                color: Colors.white,
-                                letterSpacing: 0.3,
-                              ),
-                            ),
-                          ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: Colors.black,
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: const Text(
-                              'THOÁT RA',
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w800,
-                                color: Colors.white,
-                              ),
-                            ),
-                          ),
-                        ],
+                    ),
+                  ),
+                )
+              else
+                Positioned.fill(
+                  child: RepaintBoundary(
+                    child: CustomPaint(
+                      painter: _BoxOverlay(
+                        c.lastObjects,
+                        depthHazards: c.lastDepthAnalysis?.hazards ?? const [],
                       ),
                     ),
                   ),
                 ),
 
-              // 4. Các nút điều khiển camera: Đổi camera trước/sau & Bật/tắt kính ngắm
+              // 3. Banner cảnh báo rõ ràng + nút chuyển cảnh nhanh khi đang chạy giả lập
+              if (c.isSimulating)
+                Positioned(
+                  top: 10,
+                  left: 10,
+                  right: 10,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                    decoration: BoxDecoration(
+                      color: Tone.bg.withValues(alpha: 0.92),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: Tone.critical, width: 1.5),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.45),
+                          blurRadius: 10,
+                        ),
+                      ],
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.smart_toy_rounded, color: Tone.critical, size: 18),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            'GIẢ LẬP ${c.simStep}/${GuardController.kSimTotalSteps}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w800,
+                              color: Tone.fg,
+                              letterSpacing: 0.2,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Semantics(
+                          button: true,
+                          label: 'Chuyển sang cảnh giả lập tiếp theo',
+                          child: GestureDetector(
+                            onTap: c.triggerEmulatorSimulation,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                              decoration: BoxDecoration(
+                                color: Tone.accent,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: const Text(
+                                'CẢNH TIẾP ▸',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w900,
+                                  color: Colors.black,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Semantics(
+                          button: true,
+                          label: 'Thoát chế độ giả lập',
+                          child: GestureDetector(
+                            onTap: c.exitSimulation,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                              decoration: BoxDecoration(
+                                color: Tone.critical,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: const Text(
+                                'THOÁT',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w900,
+                                  color: Colors.black,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+
+              // 4. Các nút điều khiển camera: đặt phía trên thanh gợi ý đáy để không chồng chéo
               if (c.source?.cameraController != null &&
                   c.source!.cameraController!.value.isInitialized)
                 Positioned(
-                  bottom: 12,
+                  bottom: 54,
                   right: 12,
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -538,7 +708,8 @@ class _GuardScreenState extends State<GuardScreen> {
                 ),
 
               // Street Scene HUD: Đèn giao thông & Vạch qua đường
-              Positioned(
+              if (!c.isSimulating)
+                Positioned(
                 top: 10,
                 left: 12,
                 right: 12,
@@ -610,53 +781,73 @@ class _GuardScreenState extends State<GuardScreen> {
               if (c.phase == GuardPhase.running && c.lastObjects.isEmpty)
                 Center(
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-                      decoration: BoxDecoration(
-                        color: Tone.surface.withValues(alpha: 0.88),
-                        borderRadius: BorderRadius.circular(18),
-                        border: Border.all(color: Tone.borderLight, width: 1.5),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.3),
-                            blurRadius: 10,
+                    padding: const EdgeInsets.symmetric(horizontal: 18),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (textScale < 2.0) ...[
+                          Container(
+                            width: 58,
+                            height: 58,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: Tone.accent.withValues(alpha: 0.08),
+                              border: Border.all(
+                                color: Tone.accent.withValues(alpha: 0.35),
+                                width: 1.5,
+                              ),
+                            ),
+                            child: const Icon(
+                              Icons.radar_rounded,
+                              color: Tone.accent,
+                              size: 28,
+                            ),
                           ),
+                          const SizedBox(height: 10),
                         ],
-                      ),
-                      child: Text(
-                        'Không thấy vật nào trong tầm',
-                        textAlign: TextAlign.center,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: Tone.dim,
-                          fontWeight: FontWeight.w700,
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: Tone.surface.withValues(alpha: 0.72),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: Tone.borderLight.withValues(alpha: 0.65)),
+                          ),
+                          child: Text(
+                            'Không thấy vật nào trong tầm',
+                            textAlign: TextAlign.center,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: textScale >= 2.0 ? 15 : 14.5,
+                              color: Tone.dim,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
                         ),
-                      ),
+                      ],
                     ),
                   ),
                 ),
 
-              // Chỉ dẫn Blind Touchpad ở mép dưới khung
+              // Chỉ dẫn Blind Touchpad gọn nhẹ ở mép dưới khung
               Positioned(
-                left: 12,
-                right: 12,
-                bottom: 10,
+                left: 10,
+                right: 10,
+                bottom: 8,
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
                   decoration: BoxDecoration(
-                    color: Tone.bg.withValues(alpha: 0.82),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: Tone.borderLight),
+                    color: Tone.bg.withValues(alpha: 0.76),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: Tone.border.withValues(alpha: 0.85)),
                   ),
                   child: Text(
                     hint,
                     textAlign: TextAlign.center,
-                    maxLines: 2,
+                    maxLines: textScale >= 1.8 ? 1 : 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 16,
+                      fontSize: 13,
                       fontWeight: FontWeight.w600,
                       color: c.phase == GuardPhase.failed ? Tone.critical : Tone.dim,
                     ),
@@ -690,7 +881,7 @@ class _GuardScreenState extends State<GuardScreen> {
     );
   }
 
-  /// Dynamic Alert Banner tự động co giãn, chữ to đậm, viền phát sáng theo mức cảnh báo nguy cấp nhất.
+  /// Dynamic Alert Banner tự động co giãn, chữ to đậm, gọn tối đa để nhường diện tích cho khung nhận diện.
   Widget _alertPanel(BuildContext context, GuardController c) {
     final scale = MediaQuery.textScalerOf(context).scale(100) / 100;
     final lines = c.log.take(3).toList();
@@ -704,114 +895,255 @@ class _GuardScreenState extends State<GuardScreen> {
           : [for (final l in lines) l.text].join('. '),
       child: ExcludeSemantics(
         child: Container(
-        constraints: BoxConstraints(
-          minHeight: (86 / scale).clamp(44.0, 86.0),
-          maxHeight: (142 / scale).clamp(70.0, 142.0),
-        ),
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        decoration: BoxDecoration(
-          color: Tone.surface,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: latestTier.rank >= 2
-                ? tierColor.withValues(alpha: 0.85)
-                : Tone.border,
-            width: latestTier.rank >= 3 ? 2.5 : 1.8,
+          constraints: BoxConstraints(
+            minHeight: lines.isEmpty ? (46 / scale).clamp(36.0, 46.0) : (52 / scale).clamp(40.0, 52.0),
+            maxHeight: lines.isEmpty ? (58 / scale).clamp(44.0, 58.0) : (106 / scale).clamp(56.0, 106.0),
           ),
-          boxShadow: latestTier.rank >= 2
-              ? [
-                  BoxShadow(
-                    color: tierColor.withValues(alpha: latestTier.rank >= 3 ? 0.30 : 0.14),
-                    blurRadius: 16,
-                    offset: const Offset(0, 4),
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          decoration: BoxDecoration(
+            color: lines.isEmpty
+                ? Tone.surface.withValues(alpha: 0.72)
+                : Tone.surface,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: latestTier.rank >= 2
+                  ? tierColor.withValues(alpha: 0.75)
+                  : Tone.border,
+              width: latestTier.rank >= 3 ? 2.0 : 1.2,
+            ),
+          ),
+          child: lines.isEmpty
+              ? Center(
+                  child: Text(
+                    'App đang im = chưa thấy gì cần nói.',
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(fontSize: 14.5),
                   ),
-                ]
-              : null,
-        ),
-        child: lines.isEmpty
-            ? Center(
-                child: Text(
-                  'App đang im = chưa thấy gì cần nói.',
-                  textAlign: TextAlign.center,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              )
-            : SingleChildScrollView(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    for (final l in lines)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 6),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Padding(
-                              padding: const EdgeInsets.only(top: 3, right: 8),
-                              child: Icon(
-                                switch (l.tier) {
-                                  Tier.critical => Icons.warning_rounded,
-                                  Tier.warning => Icons.error_outline_rounded,
-                                  Tier.info => Icons.info_outline_rounded,
-                                  _ => Icons.circle,
-                                },
-                                color: Tone.forTier(l.tier),
-                                size: l.tier.rank >= 3 ? 22 : 18,
-                              ),
-                            ),
-                            Flexible(
-                              child: Text(
-                                l.text,
-                                style: TextStyle(
-                                  fontSize: l.tier.rank >= 3 ? 22 : 18,
-                                  fontWeight: l.tier.rank >= 3
-                                      ? FontWeight.w800
-                                      : FontWeight.w600,
-                                  color: Tone.forTier(l.tier),
+                )
+              : SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (var idx = 0; idx < lines.length; idx++)
+                        Padding(
+                          padding: EdgeInsets.only(bottom: idx == lines.length - 1 ? 0 : 4),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.only(top: 2, right: 8),
+                                child: Icon(
+                                  switch (lines[idx].tier) {
+                                    Tier.critical => Icons.warning_rounded,
+                                    Tier.warning => Icons.error_outline_rounded,
+                                    Tier.info => Icons.info_outline_rounded,
+                                    _ => Icons.circle,
+                                  },
+                                  color: Tone.forTier(lines[idx].tier).withValues(
+                                    alpha: idx == 0 ? 1.0 : 0.78,
+                                  ),
+                                  size: lines[idx].tier.rank >= 3 ? 20 : 17,
                                 ),
                               ),
-                            ),
-                          ],
+                              Flexible(
+                                child: Text(
+                                  lines[idx].text,
+                                  style: TextStyle(
+                                    fontSize: idx == 0
+                                        ? (lines[idx].tier.rank >= 3 ? 19 : 17)
+                                        : 14.5,
+                                    fontWeight: idx == 0 && lines[idx].tier.rank >= 3
+                                        ? FontWeight.w800
+                                        : FontWeight.w600,
+                                    color: Tone.forTier(lines[idx].tier).withValues(
+                                      alpha: idx == 0 ? 1.0 : 0.80,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
         ),
       ),
     );
   }
 
-  Widget _controls(GuardController c) {
-    final mute = BigButton(
-      label: c.speech.muted ? 'Bật tiếng' : 'Im lặng',
-      icon: c.speech.muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
-      color: c.speech.muted ? Tone.accent : Tone.surface,
-      filled: !c.speech.muted,
-      onTap: c.toggleMute,
+  Widget _dockAction({
+    required String label,
+    String? subLabel,
+    String? semanticHint,
+    required IconData icon,
+    required Color color,
+    required bool filled,
+    required VoidCallback onTap,
+    VoidCallback? onLongPress,
+    bool compactHeight = false,
+  }) {
+    final isSurface = color == Tone.surface;
+    final useFilled = filled && !isSurface;
+    final fg = useFilled ? Colors.black : Tone.fg;
+    final edge = useFilled ? color.withValues(alpha: 0.9) : Tone.borderLight;
+    final gradient = useFilled && color == Tone.critical
+        ? [color, const Color(0xFFFFA3B1)]
+        : (useFilled && color == Tone.accent ? [color, Tone.cyan] : null);
+
+    return Semantics(
+      button: true,
+      label: semanticHint == null ? label : '$label. $semanticHint',
+      child: Material(
+        color: useFilled && gradient == null ? color : (useFilled ? Colors.transparent : Tone.surface),
+        borderRadius: BorderRadius.circular(18),
+        child: InkWell(
+          onTap: () {
+            HapticFeedback.lightImpact();
+            onTap();
+          },
+          onLongPress: onLongPress == null
+              ? null
+              : () {
+                  HapticFeedback.heavyImpact();
+                  onLongPress();
+                },
+          borderRadius: BorderRadius.circular(18),
+          child: ExcludeSemantics(
+            child: Container(
+              constraints: BoxConstraints(minHeight: compactHeight ? 54 : 68),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(18),
+                gradient: gradient != null
+                    ? LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: gradient,
+                      )
+                    : null,
+                border: Border.all(color: edge, width: 1.3),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(icon, size: 22, color: fg),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: subLabel != null
+                          ? CrossAxisAlignment.start
+                          : CrossAxisAlignment.center,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w800,
+                            color: fg,
+                          ),
+                        ),
+                        if (subLabel != null)
+                          Text(
+                            subLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: fg.withValues(alpha: 0.78),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
-    final stop = BigButton(
-      label: 'Dừng',
-      hint: 'Nhấn giữ để dừng ngay hoặc chạm để xác nhận',
-      icon: Icons.stop_rounded,
-      color: Tone.critical,
-      isGlowing: true,
-      onTap: _showStopConfirmation,
-      onLongPress: _stop,
+  }
+
+  Widget _controls(BuildContext context, GuardController c) {
+    final scale = MediaQuery.textScalerOf(context).scale(100) / 100;
+    final width = MediaQuery.sizeOf(context).width;
+    final muteLabel = c.speech.muted ? 'Bật tiếng' : 'Im lặng';
+    final muteIcon = c.speech.muted ? Icons.volume_off_rounded : Icons.volume_up_rounded;
+
+    if (scale < 1.5 && width >= 340) {
+      return Row(
+        children: [
+          Expanded(
+            flex: 4,
+            child: _dockAction(
+              label: muteLabel,
+              icon: muteIcon,
+              color: c.speech.muted ? Tone.accent : Tone.surface,
+              filled: c.speech.muted,
+              onTap: c.toggleMute,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            flex: 6,
+            child: _dockAction(
+              label: 'Dừng',
+              subLabel: (width >= 360 && scale < 1.2) ? 'Giữ để dừng ngay' : null,
+              semanticHint: 'Nhấn giữ để dừng ngay hoặc chạm để xác nhận',
+              icon: Icons.stop_rounded,
+              color: Tone.critical,
+              filled: true,
+              onTap: _showStopConfirmation,
+              onLongPress: _stop,
+            ),
+          ),
+        ],
+      );
+    }
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _dockAction(
+          label: muteLabel,
+          icon: muteIcon,
+          color: c.speech.muted ? Tone.accent : Tone.surface,
+          filled: c.speech.muted,
+          compactHeight: true,
+          onTap: c.toggleMute,
+        ),
+        const SizedBox(height: 6),
+        _dockAction(
+          label: 'Dừng',
+          semanticHint: 'Nhấn giữ để dừng ngay hoặc chạm để xác nhận',
+          icon: Icons.stop_rounded,
+          color: Tone.critical,
+          filled: true,
+          compactHeight: true,
+          onTap: _showStopConfirmation,
+          onLongPress: _stop,
+        ),
+      ],
     );
-    return Column(children: [mute, const SizedBox(height: 10), stop]);
   }
 }
 
 /// Vẽ HUD radar 3 luồng không gian (Trái - Chính diện - Phải) + hộp phát hiện lên khung nhìn.
 class _BoxOverlay extends CustomPainter {
-  _BoxOverlay(this.objects);
+  _BoxOverlay(this.objects, {this.depthHazards = const []});
 
   final List<TrackedObject> objects;
+  final List<DepthHazard> depthHazards;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -830,6 +1162,16 @@ class _BoxOverlay extends CustomPainter {
           if (o.tier.rank > maxCenterTier.rank) maxCenterTier = o.tier;
         case Zone.right:
           if (o.tier.rank > maxRightTier.rank) maxRightTier = o.tier;
+      }
+    }
+    for (final h in depthHazards) {
+      switch (h.zone) {
+        case Zone.left:
+          if (h.tier.rank > maxLeftTier.rank) maxLeftTier = h.tier;
+        case Zone.center:
+          if (h.tier.rank > maxCenterTier.rank) maxCenterTier = h.tier;
+        case Zone.right:
+          if (h.tier.rank > maxRightTier.rank) maxRightTier = h.tier;
       }
     }
 
@@ -860,36 +1202,36 @@ class _BoxOverlay extends CustomPainter {
 
     // Vạch chia 3 luồng Trái / Chính diện / Phải kèm nhãn
     final guide = Paint()
-      ..color = Colors.white.withValues(alpha: 0.16)
-      ..strokeWidth = 1.2;
+      ..color = Colors.white.withValues(alpha: 0.14)
+      ..strokeWidth = 1.0;
     for (final fx in const [1 / 3, 2 / 3]) {
       final x = size.width * fx;
-      canvas.drawLine(Offset(x, 26), Offset(x, size.height), guide);
+      canvas.drawLine(Offset(x, 38), Offset(x, size.height - 46), guide);
     }
 
-    // Nhãn 3 luồng ở trên cùng của Radar
-    _drawLaneLabel(canvas, 'TRÁI', Offset(laneWidth * 0.5, 30), maxLeftTier);
-    _drawLaneLabel(canvas, 'CHÍNH DIỆN', Offset(laneWidth * 1.5, 30), maxCenterTier);
-    _drawLaneLabel(canvas, 'PHẢI', Offset(laneWidth * 2.5, 30), maxRightTier);
+    // Nhãn 3 luồng đặt gọn ở phần trên Radar
+    _drawLaneLabel(canvas, 'TRÁI', Offset(laneWidth * 0.5, 48), maxLeftTier);
+    _drawLaneLabel(canvas, 'CHÍNH DIỆN', Offset(laneWidth * 1.5, 48), maxCenterTier);
+    _drawLaneLabel(canvas, 'PHẢI', Offset(laneWidth * 2.5, 48), maxRightTier);
 
-    // Vạch khoảng cách (1.5m / 3.0m / 5.0m)
+    // Vạch khoảng cách (1.5m / 3.0m / 5.0m) - căn lề phải gọn trong khung, không bị cắt chữ
     final horizonPaint = Paint()
-      ..color = Colors.white.withValues(alpha: 0.10)
+      ..color = Colors.white.withValues(alpha: 0.09)
       ..strokeWidth = 1;
-    for (final (fy, distText) in const [(0.38, '5m'), (0.60, '3m'), (0.80, '1.5m')]) {
+    for (final (fy, distText) in const [(0.34, '5m'), (0.56, '3m'), (0.76, '1.5m')]) {
       final y = size.height * fy;
-      canvas.drawLine(Offset(size.width * 0.10, y), Offset(size.width * 0.90, y), horizonPaint);
-      _drawDistanceTag(canvas, distText, Offset(size.width * 0.92, y - 6));
+      canvas.drawLine(Offset(18, y), Offset(size.width - 52, y), horizonPaint);
+      _drawDistanceTag(canvas, distText, size.width - 12, y);
     }
 
     // 4 góc ngắm HUD (viewfinder brackets)
     final bracketPaint = Paint()
-      ..color = Tone.cyan.withValues(alpha: 0.6)
+      ..color = Tone.accent.withValues(alpha: 0.55)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.5
+      ..strokeWidth = 2.2
       ..strokeCap = StrokeCap.round;
-    const m = 14.0;
-    const len = 22.0;
+    const m = 12.0;
+    const len = 20.0;
     // Top-left
     canvas.drawLine(const Offset(m, m), const Offset(m + len, m), bracketPaint);
     canvas.drawLine(const Offset(m, m), const Offset(m, m + len), bracketPaint);
@@ -934,8 +1276,30 @@ class _BoxOverlay extends CustomPainter {
       final stroke = Paint()
         ..color = color
         ..style = PaintingStyle.stroke
-        ..strokeWidth = o.tier.rank >= 3 ? 4.0 : 2.5;
+        ..strokeWidth = o.tier.rank >= 3 ? 3.2 : 2.2;
       canvas.drawRRect(rrect, stroke);
+
+      // Nhấn 4 góc bounding box tạo cảm giác ống ngắm trực quan
+      final cornerLen = math.min(16.0, math.min(rect.width, rect.height) * 0.28);
+      if (cornerLen >= 4.0) {
+        final cornerPaint = Paint()
+          ..color = color
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = o.tier.rank >= 3 ? 4.5 : 3.2
+          ..strokeCap = StrokeCap.round;
+        // Top-left
+        canvas.drawLine(rect.topLeft, rect.topLeft + Offset(cornerLen, 0), cornerPaint);
+        canvas.drawLine(rect.topLeft, rect.topLeft + Offset(0, cornerLen), cornerPaint);
+        // Top-right
+        canvas.drawLine(rect.topRight, rect.topRight + Offset(-cornerLen, 0), cornerPaint);
+        canvas.drawLine(rect.topRight, rect.topRight + Offset(0, cornerLen), cornerPaint);
+        // Bottom-left
+        canvas.drawLine(rect.bottomLeft, rect.bottomLeft + Offset(cornerLen, 0), cornerPaint);
+        canvas.drawLine(rect.bottomLeft, rect.bottomLeft + Offset(0, -cornerLen), cornerPaint);
+        // Bottom-right
+        canvas.drawLine(rect.bottomRight, rect.bottomRight + Offset(-cornerLen, 0), cornerPaint);
+        canvas.drawLine(rect.bottomRight, rect.bottomRight + Offset(0, -cornerLen), cornerPaint);
+      }
 
       // Nhãn vật thể + khoảng cách mét + chiều xe tới
       final isApproaching = (o.closingSpeed ?? 0) > 0.3;
@@ -954,31 +1318,117 @@ class _BoxOverlay extends CustomPainter {
         textDirection: TextDirection.ltr,
       )..layout();
 
-      final ty = rect.top - label.height - 8 < 0
-          ? rect.top + 4
-          : rect.top - label.height - 8;
+      final pillWidth = label.width + 14;
+      final pillLeft = rect.left.clamp(8.0, math.max(8.0, size.width - pillWidth - 8.0)).toDouble();
+      final ty = (rect.top - label.height - 10 < 52.0
+              ? (rect.top + 6).clamp(52.0, math.max(52.0, size.height - label.height - 52.0))
+              : rect.top - label.height - 10)
+          .toDouble();
 
       canvas.drawRRect(
         RRect.fromRectAndRadius(
-          Rect.fromLTWH(rect.left, ty, label.width + 14, label.height + 6),
+          Rect.fromLTWH(pillLeft, ty, pillWidth, label.height + 6),
           const Radius.circular(6),
         ),
         Paint()..color = color,
       );
-      label.paint(canvas, Offset(rect.left + 7, ty + 3));
+      label.paint(canvas, Offset(pillLeft + 7, ty + 3));
+    }
+
+    // Vẽ thêm vùng cảnh báo vật cản lạ / bậc tụt từ Depth Anything V2 (nét đứt)
+    for (final h in depthHazards) {
+      if (h.regionNorm.length != 4 || h.regionNorm[2] <= 0 || h.regionNorm[3] <= 0) {
+        continue;
+      }
+      final rect = Rect.fromLTWH(
+        h.regionNorm[0] * size.width,
+        h.regionNorm[1] * size.height,
+        h.regionNorm[2] * size.width,
+        h.regionNorm[3] * size.height,
+      );
+      final color = h.tier == Tier.critical ? Tone.critical : Tone.cyan;
+      canvas.drawRect(rect, Paint()..color = color.withValues(alpha: 0.14));
+      _drawDashedRect(canvas, rect, color, strokeWidth: 2.6);
+
+      final tag = h.type == DepthHazardType.dropOff
+          ? 'BẬC XUỐNG / HỐ · ${h.meters.toStringAsFixed(1)}m (DEPTH)'
+          : 'VẬT CẢN LẠ · ${h.meters.toStringAsFixed(1)}m (DEPTH)';
+      final label = TextPainter(
+        text: TextSpan(
+          text: tag,
+          style: const TextStyle(
+            fontSize: 13.5,
+            fontWeight: FontWeight.w800,
+            color: Colors.black,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      final pillWidth = label.width + 12;
+      final pillLeft = rect.left.clamp(8.0, math.max(8.0, size.width - pillWidth - 8.0)).toDouble();
+      final ty = (rect.top - label.height - 8 < 52.0
+              ? (rect.top + 6).clamp(52.0, math.max(52.0, size.height - label.height - 52.0))
+              : rect.top - label.height - 8)
+          .toDouble();
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(pillLeft, ty, pillWidth, label.height + 6),
+          const Radius.circular(6),
+        ),
+        Paint()..color = color,
+      );
+      label.paint(canvas, Offset(pillLeft + 6, ty + 3));
     }
   }
 
+  void _drawDashedRect(
+    Canvas canvas,
+    Rect rect,
+    Color color, {
+    double strokeWidth = 2.4,
+    double dashLen = 9.0,
+    double gapLen = 6.0,
+  }) {
+    final p = Paint()
+      ..color = color
+      ..strokeWidth = strokeWidth
+      ..style = PaintingStyle.stroke;
+
+    void drawSeg(Offset a, Offset b) {
+      final dx = b.dx - a.dx;
+      final dy = b.dy - a.dy;
+      final dist = math.sqrt(dx * dx + dy * dy);
+      if (dist <= 0) return;
+      final ux = dx / dist;
+      final uy = dy / dist;
+      var pos = 0.0;
+      while (pos < dist) {
+        final end = math.min(pos + dashLen, dist);
+        canvas.drawLine(
+          Offset(a.dx + ux * pos, a.dy + uy * pos),
+          Offset(a.dx + ux * end, a.dy + uy * end),
+          p,
+        );
+        pos += dashLen + gapLen;
+      }
+    }
+
+    drawSeg(rect.topLeft, rect.topRight);
+    drawSeg(rect.topRight, rect.bottomRight);
+    drawSeg(rect.bottomRight, rect.bottomLeft);
+    drawSeg(rect.bottomLeft, rect.topLeft);
+  }
+
   void _drawLaneLabel(Canvas canvas, String text, Offset center, Tier tier) {
-    final color = tier.rank >= 2 ? Tone.forTier(tier) : Colors.white.withValues(alpha: 0.35);
+    final color = tier.rank >= 2 ? Tone.forTier(tier) : Colors.white.withValues(alpha: 0.38);
     final painter = TextPainter(
       text: TextSpan(
         text: text,
         style: TextStyle(
-          fontSize: 16,
+          fontSize: 13.5,
           fontWeight: FontWeight.w800,
           color: color,
-          letterSpacing: 0.5,
+          letterSpacing: 0.6,
         ),
       ),
       textDirection: TextDirection.ltr,
@@ -986,21 +1436,173 @@ class _BoxOverlay extends CustomPainter {
     painter.paint(canvas, Offset(center.dx - painter.width / 2, center.dy));
   }
 
-  void _drawDistanceTag(Canvas canvas, String text, Offset offset) {
+  void _drawDistanceTag(Canvas canvas, String text, double rightX, double centerY) {
     final painter = TextPainter(
       text: TextSpan(
         text: text,
         style: TextStyle(
-          fontSize: 16,
+          fontSize: 12.5,
           fontWeight: FontWeight.w700,
-          color: Colors.white.withValues(alpha: 0.35),
+          color: Colors.white.withValues(alpha: 0.42),
         ),
       ),
       textDirection: TextDirection.ltr,
     )..layout();
-    painter.paint(canvas, offset);
+    painter.paint(canvas, Offset(rightX - painter.width, centerY - painter.height / 2));
   }
 
   @override
-  bool shouldRepaint(_BoxOverlay old) => !identical(old.objects, objects);
+  bool shouldRepaint(_BoxOverlay old) =>
+      !identical(old.objects, objects) || !identical(old.depthHazards, depthHazards);
+}
+
+/// Màn hình đen thuần OLED (#000000) cho Chế độ Tiết Kiệm Pin / Bỏ Túi ("Pocket Mode").
+///
+/// Chặn toàn bộ chạm nhầm vào màn hình bên dưới, hạ sáng xuống mức tối thiểu
+/// (qua `MainActivity.kt` trên Android), nhưng vẫn giữ Camera + YOLO + giọng nói
+/// chạy liên tục. Chỉ mở lại khi nhấn giữ hoặc chạm 3 lần liên tiếp.
+class _PocketBlackOverlay extends StatefulWidget {
+  const _PocketBlackOverlay({
+    required this.controller,
+    required this.onUnlock,
+  });
+
+  final GuardController controller;
+  final VoidCallback onUnlock;
+
+  @override
+  State<_PocketBlackOverlay> createState() => _PocketBlackOverlayState();
+}
+
+class _PocketBlackOverlayState extends State<_PocketBlackOverlay> {
+  int _tapCount = 0;
+  Timer? _tapResetTimer;
+
+  @override
+  void dispose() {
+    _tapResetTimer?.cancel();
+    super.dispose();
+  }
+
+  void _handleTap() {
+    _tapResetTimer?.cancel();
+    setState(() => _tapCount++);
+    if (_tapCount >= 3) {
+      _tapCount = 0;
+      HapticFeedback.heavyImpact();
+      widget.onUnlock();
+      return;
+    }
+    HapticFeedback.selectionClick();
+    _tapResetTimer = Timer(const Duration(milliseconds: 900), () {
+      if (mounted) setState(() => _tapCount = 0);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.controller;
+    final latestAlert = c.log.isEmpty ? null : c.log.first;
+    return Semantics(
+      button: true,
+      label:
+          'Chế độ màn hình đen tiết kiệm pin đang bật. Camera vẫn đang quét. '
+          'Nhấn giữ hoặc chạm ba lần liên tiếp để mở lại màn hình.',
+      onLongPress: widget.onUnlock,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        excludeFromSemantics: true,
+        onTap: _handleTap,
+        onLongPress: () {
+          _tapResetTimer?.cancel();
+          _tapCount = 0;
+          HapticFeedback.heavyImpact();
+          widget.onUnlock();
+        },
+        onVerticalDragStart: (_) {},
+        onHorizontalDragStart: (_) {},
+        child: Container(
+          color: Colors.black,
+          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 32),
+          child: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 68,
+                  height: 68,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: const Color(0xFF283A52),
+                      width: 1.4,
+                    ),
+                  ),
+                  child: const Icon(
+                    Icons.dark_mode_rounded,
+                    size: 32,
+                    color: Color(0xFF4F7396),
+                  ),
+                ),
+                const SizedBox(height: 18),
+                const Text(
+                  'MÀN HÌNH ĐEN • TIẾT KIỆM PIN',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.9,
+                    color: Color(0xFF5D7FA3),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Camera & giọng nói vẫn đang quét',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF425872),
+                  ),
+                ),
+                if (latestAlert != null) ...[
+                  const SizedBox(height: 20),
+                  Text(
+                    latestAlert.text,
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: Tone.forTier(latestAlert.tier).withValues(alpha: 0.52),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 28),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: const Color(0xFF1B2738)),
+                  ),
+                  child: Text(
+                    _tapCount > 0
+                        ? 'Chạm thêm ${3 - _tapCount} lần để mở sáng'
+                        : 'Nhấn giữ hoặc chạm 3 lần để mở sáng',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF587391),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

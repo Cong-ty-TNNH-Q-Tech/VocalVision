@@ -632,30 +632,62 @@ void main() {
       expect(VoiceCommandMatcher.match('xoay cam'), VoiceIntent.switchCamera);
     });
 
-    test('triggerEmulatorSimulation phát tuần tự 5 kịch bản đường phố kèm hộp HUD và 3D Sonar', () async {
+    test('triggerEmulatorSimulation phát tuần tự 10 kịch bản đường phố VN + Depth kèm hộp HUD và 3D Sonar', () async {
       final store = await openStore();
       final out = FakeOut();
       final speech = readyService(out: out);
       final controller = GuardController(speech: speech, store: store);
 
+      // 1/10: Người bên trái + Chó nhỏ bên phải
       controller.triggerEmulatorSimulation();
       expect(controller.isSimulating, isTrue);
-      expect(controller.lastObjects, isNotEmpty);
+      expect(controller.simStep, 1);
+      expect(controller.lastObjects, hasLength(2));
       expect(controller.lastObjects.first.zone, Zone.left);
 
+      // 2/10: Xe máy lao tới chính diện + Người bên phải
       controller.triggerEmulatorSimulation();
       expect(controller.lastObjects.first.tier, Tier.critical);
       expect(controller.lastObjects.first.zone, Zone.center);
 
+      // 3/10: Ô tô áp sát phải + Xe buýt trái
       controller.triggerEmulatorSimulation();
       expect(controller.lastObjects.first.zone, Zone.right);
 
+      // 4/10: Đa vật cản (Người + Xe đạp)
       controller.triggerEmulatorSimulation();
       expect(controller.lastObjects.length, 2);
 
+      // 5/10: Đường phố VN — Ổ gà sâu + Cọc tiêu
+      controller.triggerEmulatorSimulation();
+      expect(controller.lastObjects.first.specKey, 'pothole');
+      expect(controller.lastObjects[1].specKey, 'traffic_cone');
+
+      // 6/10: Đường phố VN — Cầu thang + Cột điện
+      controller.triggerEmulatorSimulation();
+      expect(controller.lastObjects.first.specKey, 'stairs');
+      expect(controller.lastObjects[1].specKey, 'utility_pole');
+
+      // 7/10: Đường phố VN — Rào chắn + Cọc tiêu + Xe máy
+      controller.triggerEmulatorSimulation();
+      expect(controller.lastObjects, hasLength(3));
+      expect(controller.lastObjects.first.specKey, 'barrier');
+
+      // 8/10: Đường phố VN — Cửa kính trong suốt
+      controller.triggerEmulatorSimulation();
+      expect(controller.lastObjects.first.specKey, 'glass_door');
+      expect(controller.lastObjects.first.overhead, isTrue);
+
+      // 9/10: Depth Anything V2 — Bậc tụt xuống + Vật cản lạ
+      controller.triggerEmulatorSimulation();
+      expect(controller.lastObjects, isEmpty);
+      expect(controller.lastDepthAnalysis?.hazards, hasLength(2));
+
+      // 10/10: Đường thoáng
       controller.triggerEmulatorSimulation();
       expect(controller.isSimulating, isFalse);
       expect(controller.lastObjects, isEmpty);
+      expect(controller.lastDepthAnalysis, isNull);
 
       await waitUntil(() => speech.spokenCount >= 1);
       await speech.dispose();

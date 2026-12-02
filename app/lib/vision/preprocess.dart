@@ -10,6 +10,7 @@
 /// `test/fixtures/golden_detector.json` với tensor do Python tạo.
 library;
 
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'postprocess.dart';
@@ -89,7 +90,22 @@ class TensorBuffer {
   Letterbox? applied;
 }
 
+/// Bảng tra tăng sáng vùng tối (Gamma = 0.65) cho ảnh ban đêm (`meanLuma < 55`).
+final Float32List _lowLightGammaLut = (() {
+  final lut = Float32List(256);
+  for (var i = 0; i < 256; i++) {
+    lut[i] = math.pow(i / 255.0, 0.65).toDouble();
+  }
+  return lut;
+})();
+
 double _clamp(double v, double max) => v < 0 ? 0 : (v > max ? max : v);
+
+int _clampByte(double v) {
+  if (v <= 0) return 0;
+  if (v >= 255) return 255;
+  return v.round();
+}
 
 
 /// Tô pad 114/255 toàn bộ tensor trước khi dán ảnh vào.
@@ -163,9 +179,9 @@ void _sampleNv21(RawFrame f, double sx, double sy, Float64List rgb) {
 
   final cb = uu - 128.0;
   final cr = vv - 128.0;
-  rgb[0] = _clamp(y + 1.3707 * cr, 255.0);
-  rgb[1] = _clamp(y - 0.698 * cr - 0.339 * cb, 255.0);
-  rgb[2] = _clamp(y + 1.732 * cb, 255.0);
+  rgb[0] = _clamp(y + 1.402 * cr, 255.0);
+  rgb[1] = _clamp(y - 0.714136 * cr - 0.344136 * cb, 255.0);
+  rgb[2] = _clamp(y + 1.772 * cb, 255.0);
 }
 
 /// Đọc RGB (0..255) tại một điểm theo **tọa độ hiển thị** (đã xoay, gốc trên-trái).
@@ -214,6 +230,7 @@ Float32List fillTensor({
   required RawFrame frame,
   required Letterbox lb,
   required TensorBuffer buf,
+  double? meanLuma,
 }) {
   final size = buf.size;
   final dst = buf.data;
@@ -249,6 +266,11 @@ Float32List fillTensor({
   final p = frame.pixels;
   final rot = frame.rotation;
   const kInv255 = 1.0 / 255.0;
+  final boostLowLight = meanLuma != null && meanLuma < 55.0;
+  final double gammaBlend = boostLowLight
+      ? ((55.0 - meanLuma) / 30.0).clamp(0.0, 1.0)
+      : 0.0;
+  final double linearBlend = 1.0 - gammaBlend;
 
   // Nhánh chuyên biệt theo định dạng và góc xoay để triệt tiêu toàn bộ closure
   // dispatch và branch predictor overhead trong vòng lặp 307.200 điểm ảnh.
@@ -316,10 +338,22 @@ Float32List fillTensor({
 
         final cb = uVal - 128.0;
         final cr = vVal - 128.0;
+        final rRaw = _clamp(yVal + 1.402 * cr, 255.0);
+        final gRaw = _clamp(yVal - 0.714136 * cr - 0.344136 * cb, 255.0);
+        final bRaw = _clamp(yVal + 1.772 * cb, 255.0);
         final at = rowAt + dx;
-        dst[at] = _clamp(yVal + 1.3707 * cr, 255.0) * kInv255;
-        dst[plane + at] = _clamp(yVal - 0.698 * cr - 0.339 * cb, 255.0) * kInv255;
-        dst[2 * plane + at] = _clamp(yVal + 1.732 * cb, 255.0) * kInv255;
+        if (!boostLowLight) {
+          dst[at] = rRaw * kInv255;
+          dst[plane + at] = gRaw * kInv255;
+          dst[2 * plane + at] = bRaw * kInv255;
+        } else {
+          final rIdx = _clampByte(rRaw);
+          final gIdx = _clampByte(gRaw);
+          final bIdx = _clampByte(bRaw);
+          dst[at] = linearBlend * (rRaw * kInv255) + gammaBlend * _lowLightGammaLut[rIdx];
+          dst[plane + at] = linearBlend * (gRaw * kInv255) + gammaBlend * _lowLightGammaLut[gIdx];
+          dst[2 * plane + at] = linearBlend * (bRaw * kInv255) + gammaBlend * _lowLightGammaLut[bIdx];
+        }
       }
     }
   } else {
@@ -348,9 +382,18 @@ Float32List fillTensor({
         sy = _clamp(sy - 0.5, maxBy);
         _sampleRgba(frame, sx, sy, rgb);
         final at = rowAt + dx;
-        dst[at] = rgb[0] * kInv255;
-        dst[plane + at] = rgb[1] * kInv255;
-        dst[2 * plane + at] = rgb[2] * kInv255;
+        if (!boostLowLight) {
+          dst[at] = rgb[0] * kInv255;
+          dst[plane + at] = rgb[1] * kInv255;
+          dst[2 * plane + at] = rgb[2] * kInv255;
+        } else {
+          final rIdx = _clampByte(rgb[0]);
+          final gIdx = _clampByte(rgb[1]);
+          final bIdx = _clampByte(rgb[2]);
+          dst[at] = linearBlend * (rgb[0] * kInv255) + gammaBlend * _lowLightGammaLut[rIdx];
+          dst[plane + at] = linearBlend * (rgb[1] * kInv255) + gammaBlend * _lowLightGammaLut[gIdx];
+          dst[2 * plane + at] = linearBlend * (rgb[2] * kInv255) + gammaBlend * _lowLightGammaLut[bIdx];
+        }
       }
     }
   }

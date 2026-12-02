@@ -10,6 +10,7 @@ library;
 
 import 'classes_generated.dart';
 import 'classes_o365.dart';
+import 'classes_vn_street.dart';
 
 /// Nhóm hành vi của vật - quyết định có tính TTC và có bật mặc định hay không.
 /// `moving` là tên khác của "dynamic" vì `dynamic` là từ khoá của Dart.
@@ -82,10 +83,11 @@ const double maxRangeM = 6.0;
 /// Bỏ detection nhỏ hơn ngưỡng này (tỉ lệ chiều cao khung hình) - lọc nhiễu xa vô ích.
 const double minBoxHRatio = 0.02;
 
-/// Bộ dữ liệu nhận diện: COCO 80 lớp hoặc Objects365 365 lớp.
+/// Bộ dữ liệu nhận diện: COCO 80 lớp, Objects365 365 lớp hoặc Đường phố VN 86 lớp.
 enum DetectionDataset {
   coco,
   objects365,
+  vnStreet,
 }
 
 DetectionDataset _activeDataset = DetectionDataset.coco;
@@ -106,6 +108,7 @@ List<ClassSpec> get activeRegistry {
   return _cachedActiveRegistry ??= switch (_activeDataset) {
     DetectionDataset.coco => kClassRegistry,
     DetectionDataset.objects365 => kObjects365Registry,
+    DetectionDataset.vnStreet => kVnStreetRegistry,
   };
 }
 

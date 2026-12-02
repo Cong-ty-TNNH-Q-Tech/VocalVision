@@ -234,12 +234,12 @@ jobs:
           # nên thử create trước, nếu có rồi thì ghi đè file. Đánh dấu pre-release
           # vì đây là bản nghiệm thu, chưa phải bản phát hành chính thức.
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" app-*-release.apk --clobber
-            gh release edit "$GITHUB_REF_NAME" --title "VocalVision $GITHUB_REF_NAME (APK cài thử trên điện thoại)" --prerelease
+            gh release upload "$GITHUB_REF_NAME" app-*-release.apk "$RUNNER_TEMP/verify_apk.txt" --clobber
+            gh release edit "$GITHUB_REF_NAME" --title "VocalVision $GITHUB_REF_NAME (Bản phát hành đầy đủ)" --notes-file "$notes" --prerelease=false --latest
           else
             gh release create "$GITHUB_REF_NAME" \
-              --title "VocalVision $GITHUB_REF_NAME (APK cài thử trên điện thoại)" \
-              --notes-file "$notes" --prerelease \
+              --title "VocalVision $GITHUB_REF_NAME (Bản phát hành đầy đủ)" \
+              --notes-file "$notes" --latest \
               app-arm64-v8a-release.apk \
               app-armeabi-v7a-release.apk \
               app-x86_64-release.apk \

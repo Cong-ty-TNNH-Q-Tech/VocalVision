@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <!--
+    If you are serving your web app in a path other than the root, change the
+    href value below to reflect the base path you are serving from.
+
+    The path provided below has to start and end with a slash "/" in order for
+    it to work correctly.
+
+    For more details:
+    * https://developer.mozilla.org/en-US/docs/Web/HTML/Element/base
+
+    This is a placeholder for base href that will be replaced by the value of
+    the `--base-href` argument provided to `flutter build`.
+  -->
+  <base href="$FLUTTER_BASE_HREF">
+
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="description" content="A new Flutter project.">
+
+  <!-- iOS meta tags & icons -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="vocal_vision">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+
+  <!-- Favicon -->
+  <link rel="icon" type="image/png" href="favicon.png"/>
+
+  <title>VocalVision — Xem giao diện Mobile</title>
+  <link rel="manifest" href="manifest.json">
+</head>
+<body style="margin:0;background:#05070C;">
+  <script>
+    (function () {
+      var audioCtx = null;
+      var activeSource = null;
+      var activeAudioEl = null;
+      var activeFinishTimer = null;
+      var activeResolve = null;
+      var activeRecognition = null;
+
+      function ensureCtx() {
+        var Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return null;
+        if (!audioCtx) {
+          audioCtx = new Ctx();
+        }
+        if (audioCtx.state === 'suspended' && typeof audioCtx.resume === 'function') {
+          audioCtx.resume().catch(function () {});
+        }
+        return audioCtx;
+      }
+
+      ['pointerdown', 'keydown', 'touchstart'].forEach(function (ev) {
+        window.addEventListener(ev, ensureCtx, { passive: true });
+      });
+
+      function clearPlayback(result) {
+        if (activeFinishTimer) {
+          clearTimeout(activeFinishTimer);
+          activeFinishTimer = null;
+        }
+        if (activeSource) {
+          try {
+            activeSource.onended = null;
+            activeSource.stop();
+          } catch (_) {}
+          activeSource = null;
+        }
+        if (activeAudioEl) {
+          try {
+            activeAudioEl.onended = null;
+            activeAudioEl.onerror = null;
+            activeAudioEl.pause();
+          } catch (_) {}
+          activeAudioEl = null;
+        }
+        if (activeResolve) {
+          var r = activeResolve;
+          activeResolve = null;
+          r(Boolean(result));
+        }
+      }
+
+      function stopAudio() {
+        clearPlayback(true);
+        try {
+          if (window.speechSynthesis) {
+            window.speechSynthesis.cancel();
+          }
+        } catch (_) {}
+      }
+
+      function playWavBlobFallback(uint8, seconds) {
+        return new Promise(function (resolve) {
+          clearPlayback(true);
+          activeResolve = resolve;
+          var url = null;
+          try {
+            var blob = new Blob([uint8], { type: 'audio/wav' });
+            url = URL.createObjectURL(blob);
+            var el = new Audio(url);
+            activeAudioEl = el;
+            var done = function (ok) {
+              if (url) {
+                try { URL.revokeObjectURL(url); } catch (_) {}
+                url = null;
+              }
+              if (activeAudioEl === el) clearPlayback(ok);
+            };
+            el.onended = function () { done(true); };
+            el.onerror = function () { done(false); };
+            var waitMs = Math.max(600, Math.round((seconds || 1.0) * 1000) + 1500);
+            activeFinishTimer = setTimeout(function () { done(true); }, waitMs);
+            var p = el.play();
+            if (p && typeof p.catch === 'function') {
+              p.catch(function () { done(false); });
+            }
+          } catch (_) {
+            if (url) {
+              try { URL.revokeObjectURL(url); } catch (__) {}
+            }
+            clearPlayback(false);
+          }
+        });
+      }
+
+      function playWav(uint8, seconds) {
+        stopAudio();
+        var ctx = ensureCtx();
+        if (!ctx || typeof ctx.decodeAudioData !== 'function') {
+          return playWavBlobFallback(uint8, seconds);
+        }
+        return new Promise(function (resolve) {
+          activeResolve = resolve;
+          var done = function (ok) {
+            if (activeResolve === resolve) clearPlayback(ok);
+          };
+          var copy = uint8.slice().buffer;
+          var startPlay = function (buffer) {
+            if (activeResolve !== resolve) return;
+            try {
+              var src = ctx.createBufferSource();
+              src.buffer = buffer;
+              src.connect(ctx.destination);
+              activeSource = src;
+              src.onended = function () { done(true); };
+              var waitMs = Math.max(600, Math.round((buffer.duration || seconds || 1.0) * 1000) + 1500);
+              activeFinishTimer = setTimeout(function () { done(true); }, waitMs);
+              src.start(0);
+            } catch (_) {
+              playWavBlobFallback(uint8, seconds).then(resolve);
+            }
+          };
+          ctx.resume().catch(function () {}).then(function () {
+            if (activeResolve !== resolve) return;
+            try {
+              ctx.decodeAudioData(copy, startPlay, function () {
+                if (activeResolve === resolve) {
+                  activeResolve = null;
+                  playWavBlobFallback(uint8, seconds).then(resolve);
+                }
+              });
+            } catch (_) {
+              if (activeResolve === resolve) {
+                activeResolve = null;
+                playWavBlobFallback(uint8, seconds).then(resolve);
+              }
+            }
+          });
+        });
+      }
+
+      function speakText(text, rate, lang) {
+        stopAudio();
+        var synth = window.speechSynthesis;
+        if (!synth || typeof SpeechSynthesisUtterance === 'undefined') {
+          return Promise.resolve(false);
+        }
+        return new Promise(function (resolve) {
+          var finished = false;
+          var timer = null;
+          var finish = function (ok) {
+            if (finished) return;
+            finished = true;
+            if (timer) clearTimeout(timer);
+            resolve(Boolean(ok));
+          };
+          try {
+            var utter = new SpeechSynthesisUtterance(String(text || ''));
+            var targetLang = String(lang || 'vi-VN');
+            utter.lang = targetLang;
+            utter.rate = Math.max(0.5, Math.min(1.8, Number(rate) || 0.95));
+            utter.volume = 1.0;
+            var voices = synth.getVoices ? synth.getVoices() : [];
+            var prefix = targetLang.toLowerCase().slice(0, 2);
+            for (var i = 0; i < voices.length; i++) {
+              if ((voices[i].lang || '').toLowerCase().indexOf(prefix) === 0) {
+                utter.voice = voices[i];
+                break;
+              }
+            }
+            utter.onend = function () { finish(true); };
+            utter.onerror = function () { finish(false); };
+            var estMs = Math.max(2500, Math.min(12000, String(text || '').length * 95 + 1500));
+            timer = setTimeout(function () { finish(true); }, estMs);
+            synth.speak(utter);
+          } catch (_) {
+            finish(false);
+          }
+        });
+      }
+
+      function stopListening() {
+        if (activeRecognition) {
+          try { activeRecognition.stop(); } catch (_) {}
+          try { activeRecognition.abort(); } catch (_) {}
+          activeRecognition = null;
+        }
+      }
+
+      function startListening(lang, onStatus, onResult) {
+        var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SR) return false;
+        stopListening();
+        try {
+          var rec = new SR();
+          activeRecognition = rec;
+          rec.lang = String(lang || '').toLowerCase().indexOf('en') === 0 ? 'en-US' : 'vi-VN';
+          rec.interimResults = false;
+          rec.continuous = false;
+          rec.maxAlternatives = 4;
+
+          rec.onstart = function () { onStatus('listening', ''); };
+          rec.onaudioend = function () { onStatus('processing', ''); };
+          rec.onresult = function (ev) {
+            var out = [];
+            try {
+              if (ev && ev.results && ev.results[0]) {
+                for (var i = 0; i < ev.results[0].length; i++) {
+                  var t = (ev.results[0][i].transcript || '').trim();
+                  if (t) out.push(t);
+                }
+              }
+            } catch (_) {}
+            onStatus('stopped', '');
+            onResult(JSON.stringify(out));
+          };
+          rec.onerror = function (ev) {
+            var err = (ev && ev.error) ? String(ev.error) : 'unknown';
+            var msg = err === 'not-allowed'
+              ? 'Trình duyệt chưa cấp quyền micro'
+              : 'Lỗi nhận diện giọng nói trên trình duyệt: ' + err;
+            onStatus('error', msg);
+            if (activeRecognition === rec) activeRecognition = null;
+          };
+          rec.onend = function () {
+            if (activeRecognition === rec) activeRecognition = null;
+            onStatus('stopped', '');
+          };
+          rec.start();
+          return true;
+        } catch (_) {
+          activeRecognition = null;
+          return false;
+        }
+      }
+
+      window.vvWebVoice = {
+        playWav: playWav,
+        stopAudio: stopAudio,
+        speakText: speakText,
+        startListening: startListening,
+        stopListening: stopListening
+      };
+    })();
+  </script>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>

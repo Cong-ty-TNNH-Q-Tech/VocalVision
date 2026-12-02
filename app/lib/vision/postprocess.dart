@@ -126,6 +126,7 @@ List<RawDetection> nms(
   double thr = kIouThr,
   int keep = kMaxDet,
   double? crossClassThr,
+  bool Function(int classA, int classB)? canCrossSuppress,
 }) {
   final order = [for (var i = 0; i < input.length; i++) i];
   order.sort((a, b) {
@@ -144,9 +145,11 @@ List<RawDetection> nms(
       final overlap = iou(c.box, o.box);
       if (o.cocoId == c.cocoId) {
         if (overlap > thr) suppressed[j] = true;
-      } else if (crossClassThr != null && overlap > crossClassThr) {
-        // Khử trùng lặp liên lớp (Cross-Class NMS): cùng một vị trí vật thể,
-        // hộp có điểm số cao hơn sẽ triệt tiêu hộp điểm thấp hơn để chống nhầm nhãn.
+      } else if (crossClassThr != null &&
+          overlap > crossClassThr &&
+          (canCrossSuppress == null || canCrossSuppress(c.cocoId, o.cocoId))) {
+        // Khử trùng lặp liên lớp có chọn lọc: cùng một vị trí vật thể,
+        // hộp điểm cao hơn triệt tiêu hộp điểm thấp hơn (trừ cặp hợp lệ như người + xe máy).
         suppressed[j] = true;
       }
     }
@@ -164,6 +167,7 @@ List<RawDetection> decodeYolo(
   double conf = kConfThr,
   double iouThr = kIouThr,
   double? crossClassIouThr,
+  bool Function(int classA, int classB)? canCrossSuppress,
   int maxDet = kMaxDet,
   int anchors = kAnchors,
   int numClasses = kNumClasses,
@@ -202,5 +206,79 @@ List<RawDetection> decodeYolo(
       ),
     );
   }
-  return nms(candidates, thr: iouThr, keep: maxDet, crossClassThr: crossClassIouThr);
+  return nms(
+    candidates,
+    thr: iouThr,
+    keep: maxDet,
+    crossClassThr: crossClassIouThr,
+    canCrossSuppress: canCrossSuppress,
+  );
+}
+
+/// Giải mã tensor đầu ra End-to-End NMS-free `[1, N, 6]` của YOLO26.
+///
+/// Mỗi hàng gồm 6 giá trị `[x1, y1, x2, y2, score, class_id]` tính bằng pixel
+/// trong không gian letterbox 640×640. Quy đổi ngược letterbox về pixel ảnh gốc
+/// `imgW x imgH`, lọc theo `conf`, bỏ hộp lỗi/ngoài biên lớp, và chạy `nms`
+/// (chủ yếu để sắp xếp giảm dần theo `conf` và lọc chồng lấn chéo khác lớp).
+List<RawDetection> decodeYoloEnd2End(
+  Float32List out, {
+  required Letterbox lb,
+  required int imgW,
+  required int imgH,
+  double conf = kConfThr,
+  double iouThr = kIouThr,
+  double? crossClassIouThr,
+  bool Function(int classA, int classB)? canCrossSuppress,
+  int maxDet = kMaxDet,
+  int? numClasses,
+}) {
+  if (out.length < 6 || imgW <= 0 || imgH <= 0 || lb.ratio <= 0) {
+    return const [];
+  }
+  final n = out.length ~/ 6;
+  final r = lb.ratio;
+  final limW = imgW.toDouble();
+  final limH = imgH.toDouble();
+  final candidates = <RawDetection>[];
+
+  for (var i = 0; i < n; i++) {
+    final base = i * 6;
+    final rx1 = out[base];
+    final ry1 = out[base + 1];
+    final rx2 = out[base + 2];
+    final ry2 = out[base + 3];
+    final score = out[base + 4];
+    final rawCls = out[base + 5];
+
+    if (score.isNaN || !score.isFinite || score < conf) continue;
+    if (rawCls.isNaN || !rawCls.isFinite) continue;
+    if (rx1.isNaN || ry1.isNaN || rx2.isNaN || ry2.isNaN) continue;
+
+    final cls = rawCls.round();
+    if (cls < 0 || (numClasses != null && cls >= numClasses)) continue;
+
+    final x1 = _clip((rx1 - lb.padX) / r, limW);
+    final y1 = _clip((ry1 - lb.padY) / r, limH);
+    final x2 = _clip((rx2 - lb.padX) / r, limW);
+    final y2 = _clip((ry2 - lb.padY) / r, limH);
+    if (x2 <= x1 || y2 <= y1) continue;
+
+    candidates.add(
+      RawDetection(
+        trackId: null,
+        cocoId: cls,
+        conf: score,
+        box: Box(x1, y1, x2, y2),
+      ),
+    );
+  }
+
+  return nms(
+    candidates,
+    thr: iouThr,
+    keep: maxDet,
+    crossClassThr: crossClassIouThr,
+    canCrossSuppress: canCrossSuppress,
+  );
 }

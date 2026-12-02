@@ -17,6 +17,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import '../engine/alert_engine.dart';
+import '../engine/class_spec.dart';
 import '../engine/detection.dart';
 import '../engine/geometry.dart';
 import '../engine/risk.dart';
@@ -258,7 +259,7 @@ class StreetSceneTracker {
   Alert? _updateLight(RawFrame frame, List<RawDetection> detections, int tMs) {
     RawDetection? best;
     for (final d in detections) {
-      if (d.cocoId != kCocoTrafficLight || d.conf < 0.4) continue;
+      if (getSpec(d.cocoId).key != 'traffic_light' || d.conf < 0.4) continue;
       if (best == null || d.box.h > best.box.h) best = d;
     }
     if (best == null) {

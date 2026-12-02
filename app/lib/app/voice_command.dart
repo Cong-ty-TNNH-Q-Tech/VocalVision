@@ -13,6 +13,8 @@ library;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../tts/web_voice_bridge.dart';
+
 /// Các lệnh điều khiển hỗ trợ qua giọng nói và phím cứng.
 enum VoiceIntent {
   startGuard,
@@ -27,6 +29,11 @@ enum VoiceIntent {
   status,
   simulate,
   switchCamera,
+  pocketOn,
+  pocketOff,
+  torchOn,
+  torchOff,
+  torchAuto,
 }
 
 /// Khử dấu tiếng Việt về bảng chữ cái ASCII thường để so khớp bền vững trước
@@ -67,6 +74,59 @@ class VoiceCommandMatcher {
   static VoiceIntent? match(String raw) {
     final norm = stripViDiacritics(raw);
     if (norm.isEmpty) return null;
+
+    // 0. Chế độ Màn hình đen tiết kiệm pin (ưu tiên trước start/stop chung)
+    if (_hasAny(norm, const [
+      'mo man hinh',
+      'bat man hinh',
+      'sang man hinh',
+      'thoat che do tui',
+      'tat che do tui',
+      'wake screen',
+    ])) {
+      return VoiceIntent.pocketOff;
+    }
+    if (_hasAny(norm, const [
+      'tat man hinh',
+      'che do tui',
+      'man hinh den',
+      'tiet kiem pin',
+      'pocket mode',
+      'black screen',
+    ])) {
+      return VoiceIntent.pocketOn;
+    }
+
+    // 0b. Đèn Flash trợ sáng ban đêm (ưu tiên trước lệnh bắt đầu/dừng chung)
+    if (_hasAny(norm, const [
+      'den tu dong',
+      'flash tu dong',
+      'tu dong bat den',
+      'auto flash',
+      'auto torch',
+    ])) {
+      return VoiceIntent.torchAuto;
+    }
+    if (_hasAny(norm, const [
+      'bat den',
+      'mo den',
+      'bat flash',
+      'mo flash',
+      'den pin',
+      'torch on',
+      'flash on',
+    ])) {
+      return VoiceIntent.torchOn;
+    }
+    if (_hasAny(norm, const [
+      'tat den',
+      'tat flash',
+      'dong den',
+      'torch off',
+      'flash off',
+    ])) {
+      return VoiceIntent.torchOff;
+    }
 
     // 1. Mô tả cảnh phía trước ("trước mặt có gì", "có gì phía trước", "mô tả")
     if (_hasAny(norm, const [
@@ -233,6 +293,7 @@ class ControlBridge {
     required this.onHardwareShortcut,
     required this.onVoiceResult,
     required this.onVoiceStatus,
+    this.onAmbientLux,
   }) {
     _channel.setMethodCallHandler(_handleCall);
   }
@@ -242,6 +303,7 @@ class ControlBridge {
   final void Function(String shortcut) onHardwareShortcut;
   final void Function(List<String> candidates) onVoiceResult;
   final void Function(String status, String? detail) onVoiceStatus;
+  final void Function(double lux)? onAmbientLux;
 
   Future<dynamic> _handleCall(MethodCall call) async {
     switch (call.method) {
@@ -266,11 +328,23 @@ class ControlBridge {
           final detail = map['detail'] as String?;
           onVoiceStatus(status, detail);
         }
+      case 'onAmbientLux':
+        final arg = call.arguments;
+        if (arg is num) {
+          onAmbientLux?.call(arg.toDouble());
+        }
     }
   }
 
   Future<bool> startListening({String lang = 'vi'}) async {
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+    if (kIsWeb) {
+      return startWebSpeechRecognition(
+        lang: lang,
+        onStatus: onVoiceStatus,
+        onResult: onVoiceResult,
+      );
+    }
+    if (defaultTargetPlatform != TargetPlatform.android) {
       return false;
     }
     try {
@@ -285,10 +359,36 @@ class ControlBridge {
   }
 
   Future<void> stopListening() async {
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    if (kIsWeb) {
+      await stopWebSpeechRecognition();
+      return;
+    }
+    if (defaultTargetPlatform != TargetPlatform.android) return;
     try {
       await _channel.invokeMethod<void>('stopListening');
     } catch (_) {}
+  }
+
+  Future<void> setPocketScreen(bool enabled) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      await _channel.invokeMethod<void>('setPocketScreen', <String, Object>{
+        'enabled': enabled,
+      });
+    } catch (e) {
+      debugPrint('ControlBridge.setPocketScreen failed: $e');
+    }
+  }
+
+  Future<void> setLightSensor(bool enabled) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      await _channel.invokeMethod<void>('setLightSensor', <String, Object>{
+        'enabled': enabled,
+      });
+    } catch (e) {
+      debugPrint('ControlBridge.setLightSensor failed: $e');
+    }
   }
 
   void dispose() {

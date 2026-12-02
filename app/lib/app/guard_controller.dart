@@ -25,8 +25,10 @@ import '../engine/risk.dart';
 import '../engine/settings.dart';
 import '../tts/hybrid_synthesizer.dart';
 import '../tts/speech_service.dart';
+import '../vision/depth_estimator.dart';
 import '../vision/detector.dart';
 import '../vision/frame_source.dart';
+import '../vision/low_light.dart';
 import '../vision/preprocess.dart';
 import '../vision/detection_stabilizer.dart';
 import '../vision/street_scene.dart';
@@ -71,6 +73,7 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
       onHardwareShortcut: _onHardwareShortcut,
       onVoiceResult: _onVoiceResult,
       onVoiceStatus: _onVoiceStatus,
+      onAmbientLux: _onAmbientLux,
     );
     try {
       WidgetsBinding.instance.addObserver(this);
@@ -95,10 +98,37 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
   String? lastVoiceCommand;
 
   /// Trạng thái đang chạy kịch bản giả lập đường phố tương tác trên máy ảo.
+  static const int kSimTotalSteps = 10;
   bool isSimulating = false;
   int _simIndex = 0;
 
+  int get simStep => _simIndex == 0 ? 0 : ((_simIndex - 1) % kSimTotalSteps) + 1;
+
+  /// Chế độ Màn hình Đen Tiết Kiệm Pin ("Black Screen / Pocket Mode"):
+  /// phủ màn hình đen OLED + hạ độ sáng tối thiểu nhưng giữ camera/AI chạy liên tục.
+  bool isPocketMode = false;
+  Timer? _autoPocketTimer;
+  static const Duration kAutoPocketDelay = Duration(seconds: 20);
+
+  /// Điều khiển tự động bật đèn Flash trợ sáng ban đêm.
+  final AutoTorchController _autoTorch = AutoTorchController();
+  bool isTorchOn = false;
+  double? lastFrameLuma;
+  double? lastAmbientLux;
+  bool _torchBusy = false;
+
+  TorchMode get torchMode => store.torchMode;
+
   YoloDetector? detector;
+  DepthEstimator? depthEstimator;
+  final DepthScaleCalibrator _depthCal = DepthScaleCalibrator();
+  final DepthHazardTracker _depthTracker = DepthHazardTracker();
+  DepthMap? _lastDepthMap;
+  DepthAnalysis? lastDepthAnalysis;
+  int lastDepthMs = 0;
+  int _depthFrameSeq = 0;
+  bool vnModelAvailable = false;
+  bool depthModelAvailable = false;
   AlertEngine? engine;
   final DetectionStabilizer _stabilizer = DetectionStabilizer();
   StreetSceneTracker? _street;
@@ -198,8 +228,16 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
     statusMessage = 'Đang chuẩn bị...';
     notifyListeners();
     try {
-      final model = store.visionModel;
-      setActiveDataset(model == 'coco' ? DetectionDataset.coco : DetectionDataset.objects365);
+      vnModelAvailable = !kIsWeb && await YoloDetector.hasAsset(kYoloVnStreetAssetKey);
+      var model = store.visionModel;
+      if (model == 'vn' && !vnModelAvailable && !kIsWeb) {
+        model = 'coco';
+      }
+      setActiveDataset(switch (model) {
+        'o365' => DetectionDataset.objects365,
+        'vn' => DetectionDataset.vnStreet,
+        _ => DetectionDataset.coco,
+      });
       settings = store.loadGuardSettings();
       speech.speed = store.speechSpeed;
       speech.engineMode = store.ttsEngine;
@@ -208,14 +246,22 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
       speech.setMuted(store.muted);
       selfTrace('boot: cai dat xong, muted=${store.muted}');
 
-      if (detector == null) {
+      if (!kIsWeb && detector == null) {
         // `.timeout()` chỉ hoàn tất cái future derived, còn `YoloDetector.load()`
         // bên dưới vẫn chạy tới cùng và tạo một OrtSession native mà không ai gán
         // vào `detector` -> không ai close(). Bắt lại để đóng cái đến muộn, nếu
-        // không mỗi lần bấm thử là thêm một session (model 6 MB + plugin giải nén
+        // không mỗi lần bấm thử là thêm một session (model + plugin giải nén
         // asset ra tmp) cho tới khi Android giết app giữa đường.
-        final assetKey = model == 'coco' ? kYoloCocoAssetKey : kYoloAssetKey;
-        final loadFuture = YoloDetector.load(assetKey: assetKey, threads: 4);
+        final isO365 = model == 'o365';
+        final isVn = model == 'vn';
+        final assetKey = isO365
+            ? kYoloO365AssetKey
+            : (isVn ? kYoloVnStreetAssetKey : kYoloCocoAssetKey);
+        final loadFuture = YoloDetector.load(
+          assetKey: assetKey,
+          threads: 4,
+          numClasses: isO365 ? 365 : (isVn ? 86 : 80),
+        );
         try {
           detector = await loadFuture.timeout(const Duration(seconds: 60));
         } on TimeoutException {
@@ -223,7 +269,11 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
           rethrow;
         }
       }
-      selfTrace('boot: yolo nap xong');
+      if (!kIsWeb && depthEstimator == null) {
+        depthEstimator = await DepthEstimator.load(threads: 2);
+        depthModelAvailable = depthEstimator != null;
+      }
+      selfTrace('boot: yolo nap xong (depth=${depthModelAvailable ? 'on' : 'off'})');
       // TTS cất tiếng được thì mới nói lời từ chối - nên nạp giọng trước khi mở ca trực
       final bootFuture = speech.boot(
         onStageProgress: (done, total) {
@@ -237,7 +287,7 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
         rethrow;
       }
       selfTrace('boot: giong xong, phase=${speech.phase.name}');
-      statusMessage = 'Sẵn sàng';
+      statusMessage = kIsWeb ? 'Sẵn sàng (Xem giao diện Web)' : 'Sẵn sàng';
       phase = GuardPhase.stopped;
     } catch (e) {
       selfTrace('boot THAT BAI: $e');
@@ -257,6 +307,63 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
     }
     final shift = ++_shift;
     if (_disposed) return;
+    _autoPocketTimer?.cancel();
+    _autoPocketTimer = null;
+    if (isPocketMode) {
+      isPocketMode = false;
+      unawaited(_control.setPocketScreen(false));
+    }
+    _autoTorch.reset();
+    isTorchOn = false;
+    lastFrameLuma = null;
+    if (kIsWeb && detector == null) {
+      if (phase == GuardPhase.idle || phase == GuardPhase.failed) await boot();
+      if (_shift != shift || _disposed) return;
+      if (phase == GuardPhase.failed) {
+        await _failAndSay(statusMessage ?? 'không khởi tạo được ứng dụng');
+        return;
+      }
+      engine = AlertEngine(
+        _effectiveEngineSettings(),
+        cooldown: _effectiveCooldown(),
+      );
+      _resetVisionTrackers();
+      _street = StreetSceneTracker(language: settings.language);
+      isSimulating = false;
+      _simIndex = 0;
+      lastObjects = const [];
+      log.clear();
+      framesProcessed = 0;
+      framesSkipped = 0;
+      framesRejected = 0;
+      _consecutiveRejects = 0;
+      _rejectReported = false;
+      alertsSpoken = 0;
+      alertsDropped = 0;
+      boxesIgnored = 0;
+      alertsSuppressed = 0;
+
+      await _closeSource();
+      if (_shift != shift || _disposed) return;
+      source = WebPreviewFrameSource();
+      _liveSource = false;
+      _clock
+        ..reset()
+        ..start();
+      _fpsWindow
+        ..reset()
+        ..start();
+      _since = DateTime.now();
+      phase = GuardPhase.running;
+      statusMessage = 'Chế độ xem giao diện Web — bấm Demo giả lập để xem Radar';
+      _scheduleAutoPocket();
+      if (store.torchMode == TorchMode.on) {
+        unawaited(_applyTorch(true, announce: false));
+      }
+      notifyListeners();
+      return;
+    }
+
     // failed cũng phải cho nạp lại: `boot()` mở đường từ `failed` nên người dùng
     // sửa được lỗi (cấp quyền, bật tiếng) rồi bấm Bắt đầu là đi tiếp, không cần
     // thoát app.
@@ -274,6 +381,7 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
       _effectiveEngineSettings(),
       cooldown: _effectiveCooldown(),
     );
+    _resetVisionTrackers();
     _street = StreetSceneTracker(language: settings.language);
     isSimulating = false;
     _simIndex = 0;
@@ -378,6 +486,11 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
       }
       _startDescribeTimer();
       _startWatchdog();
+      _scheduleAutoPocket();
+      unawaited(_control.setLightSensor(true));
+      if (store.torchMode == TorchMode.on) {
+        unawaited(_applyTorch(true, announce: false));
+      }
       statusMessage = _liveSource
           ? 'Đang quét: ${source?.label ?? ''}'
           : 'Chế độ kiểm tra (ảnh mẫu): ${source?.label ?? ''}';
@@ -400,7 +513,20 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> stopGuard() async {
     if (_disposed) return;
-    _stabilizer.reset();
+    _resetVisionTrackers();
+    _autoPocketTimer?.cancel();
+    _autoPocketTimer = null;
+    if (isPocketMode) {
+      isPocketMode = false;
+      unawaited(_control.setPocketScreen(false));
+    }
+    unawaited(_control.setLightSensor(false));
+    _autoTorch.reset();
+    if (isTorchOn) {
+      isTorchOn = false;
+      final s = source;
+      if (s != null) unawaited(s.setTorch(false));
+    }
     final shift = ++_shift; // hủy mọi `startGuard` đang dở, nó sẽ tự dọn phần nó đã mở
     if (phase == GuardPhase.idle || phase == GuardPhase.stopped) return;
     final wasRunning = phase == GuardPhase.running;
@@ -548,6 +674,7 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
     isSimulating = false;
     _simIndex = 0;
     lastObjects = const [];
+    lastDepthAnalysis = null;
     statusMessage = 'Đã quay lại chế độ Camera thực tế';
     notifyListeners();
   }
@@ -558,18 +685,18 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
       speech.announce('Chế độ giả lập chỉ dùng cho máy ảo.');
       return;
     }
-    if (isSimulating && _simIndex >= 5) {
+    if (isSimulating && _simIndex >= kSimTotalSteps) {
       exitSimulation();
       return;
     }
     isSimulating = true;
     speech.clearQueue();
-    final step = _simIndex % 5;
+    final step = _simIndex % kSimTotalSteps;
     _simIndex++;
 
     switch (step) {
       case 0:
-        statusMessage = 'Giả lập [1/5]: Người đi bộ bên trái (2.0 m)';
+        statusMessage = 'Giả lập [1/$kSimTotalSteps]: Người bên trái (2.0m) + Chó nhỏ bên phải (2.6m)';
         lastObjects = const [
           TrackedObject(
             key: 'sim_person_left',
@@ -587,7 +714,29 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
             boxNorm: [0.06, 0.22, 0.24, 0.56],
             ageS: 1.2,
           ),
+          TrackedObject(
+            key: 'sim_dog_right',
+            cocoId: 16,
+            specKey: 'dog',
+            nameVi: 'con chó',
+            zone: Zone.right,
+            band: Band.mid,
+            tier: Tier.warning,
+            meters: 2.6,
+            risk: 0.48,
+            conf: 0.87,
+            closingSpeed: 0.2,
+            overhead: false,
+            boxNorm: [0.70, 0.56, 0.22, 0.26],
+            ageS: 0.9,
+          ),
         ];
+        lastDepthAnalysis = const DepthAnalysis(
+          corridorMeters: {Zone.left: 2.0, Zone.center: 4.5, Zone.right: 2.6},
+          hazards: [],
+          dropOffScore: 0.08,
+          inferenceMs: 118,
+        );
         emitAlerts([
           const Alert(
             key: 'sim_person_left',
@@ -603,7 +752,7 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
           ),
         ]);
       case 1:
-        statusMessage = 'Giả lập [2/5]: Xe máy lao tới chính diện (1.1 m)';
+        statusMessage = 'Giả lập [2/$kSimTotalSteps]: Xe máy lao tới chính diện (1.1m) + Người bên phải (2.8m)';
         lastObjects = const [
           TrackedObject(
             key: 'sim_moto_center',
@@ -621,7 +770,29 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
             boxNorm: [0.34, 0.20, 0.32, 0.68],
             ageS: 0.8,
           ),
+          TrackedObject(
+            key: 'sim_person_right',
+            cocoId: 0,
+            specKey: 'person',
+            nameVi: 'người',
+            zone: Zone.right,
+            band: Band.mid,
+            tier: Tier.warning,
+            meters: 2.8,
+            risk: 0.52,
+            conf: 0.89,
+            closingSpeed: 0.0,
+            overhead: false,
+            boxNorm: [0.72, 0.25, 0.22, 0.50],
+            ageS: 1.1,
+          ),
         ];
+        lastDepthAnalysis = const DepthAnalysis(
+          corridorMeters: {Zone.left: 4.2, Zone.center: 1.1, Zone.right: 2.8},
+          hazards: [],
+          dropOffScore: 0.05,
+          inferenceMs: 122,
+        );
         emitAlerts([
           const Alert(
             key: 'sim_moto_center',
@@ -637,7 +808,7 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
           ),
         ]);
       case 2:
-        statusMessage = 'Giả lập [3/5]: Ô tô áp sát bên phải (1.3 m)';
+        statusMessage = 'Giả lập [3/$kSimTotalSteps]: Ô tô áp sát bên phải (1.3m) + Xe buýt phía xa (3.8m)';
         lastObjects = const [
           TrackedObject(
             key: 'sim_car_right',
@@ -655,7 +826,29 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
             boxNorm: [0.64, 0.26, 0.32, 0.58],
             ageS: 1.5,
           ),
+          TrackedObject(
+            key: 'sim_bus_left',
+            cocoId: 5,
+            specKey: 'bus',
+            nameVi: 'xe buýt',
+            zone: Zone.left,
+            band: Band.far,
+            tier: Tier.info,
+            meters: 3.8,
+            risk: 0.42,
+            conf: 0.91,
+            closingSpeed: 0.3,
+            overhead: false,
+            boxNorm: [0.04, 0.18, 0.26, 0.46],
+            ageS: 1.8,
+          ),
         ];
+        lastDepthAnalysis = const DepthAnalysis(
+          corridorMeters: {Zone.left: 3.8, Zone.center: 4.6, Zone.right: 1.3},
+          hazards: [],
+          dropOffScore: 0.06,
+          inferenceMs: 120,
+        );
         emitAlerts([
           const Alert(
             key: 'sim_car_right',
@@ -671,7 +864,7 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
           ),
         ]);
       case 3:
-        statusMessage = 'Giả lập [4/5]: Đa vật cản (Người chính diện + Xe đạp trái)';
+        statusMessage = 'Giả lập [4/$kSimTotalSteps]: Đa vật cản (Người chính diện + Xe đạp bên trái)';
         lastObjects = const [
           TrackedObject(
             key: 'sim_person_center',
@@ -706,6 +899,12 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
             ageS: 1.1,
           ),
         ];
+        lastDepthAnalysis = const DepthAnalysis(
+          corridorMeters: {Zone.left: 2.3, Zone.center: 1.9, Zone.right: 4.4},
+          hazards: [],
+          dropOffScore: 0.09,
+          inferenceMs: 124,
+        );
         emitAlerts([
           const Alert(
             key: 'sim_multi',
@@ -720,10 +919,278 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
             tMs: 0,
           ),
         ]);
-      default:
-        statusMessage = 'Giả lập [5/5]: Đường phía trước đã thoáng';
-        isSimulating = false;
+      case 4:
+        statusMessage = 'Giả lập [5/$kSimTotalSteps]: Đường phố VN — Ổ gà sâu chính diện (1.4m) + Cọc tiêu (1.9m)';
+        lastObjects = const [
+          TrackedObject(
+            key: 'sim_pothole_center',
+            cocoId: 81,
+            specKey: 'pothole',
+            nameVi: 'ổ gà',
+            zone: Zone.center,
+            band: Band.near,
+            tier: Tier.critical,
+            meters: 1.4,
+            risk: 0.91,
+            conf: 0.90,
+            closingSpeed: 0.0,
+            overhead: false,
+            boxNorm: [0.34, 0.62, 0.32, 0.20],
+            ageS: 0.9,
+          ),
+          TrackedObject(
+            key: 'sim_cone_right',
+            cocoId: 83,
+            specKey: 'traffic_cone',
+            nameVi: 'cọc tiêu',
+            zone: Zone.right,
+            band: Band.mid,
+            tier: Tier.warning,
+            meters: 1.9,
+            risk: 0.61,
+            conf: 0.93,
+            closingSpeed: 0.0,
+            overhead: false,
+            boxNorm: [0.71, 0.44, 0.16, 0.34],
+            ageS: 1.2,
+          ),
+        ];
+        lastDepthAnalysis = const DepthAnalysis(
+          corridorMeters: {Zone.left: 3.9, Zone.center: 1.4, Zone.right: 1.9},
+          hazards: [],
+          dropOffScore: 0.42,
+          inferenceMs: 121,
+        );
+        emitAlerts([
+          const Alert(
+            key: 'sim_pothole_center',
+            kind: kindAlert,
+            text: 'Dừng lại. Ổ gà phía trước, rất gần.',
+            tier: Tier.critical,
+            zone: Zone.center,
+            band: Band.near,
+            meters: 1.4,
+            risk: 0.91,
+            preempt: true,
+            tMs: 0,
+          ),
+        ]);
+      case 5:
+        statusMessage = 'Giả lập [6/$kSimTotalSteps]: Đường phố VN — Cầu thang chính diện (1.6m) + Cột điện trái (2.1m)';
+        lastObjects = const [
+          TrackedObject(
+            key: 'sim_stairs_center',
+            cocoId: 80,
+            specKey: 'stairs',
+            nameVi: 'cầu thang',
+            zone: Zone.center,
+            band: Band.mid,
+            tier: Tier.warning,
+            meters: 1.6,
+            risk: 0.78,
+            conf: 0.92,
+            closingSpeed: 0.0,
+            overhead: false,
+            boxNorm: [0.32, 0.40, 0.36, 0.42],
+            ageS: 1.3,
+          ),
+          TrackedObject(
+            key: 'sim_pole_left',
+            cocoId: 82,
+            specKey: 'utility_pole',
+            nameVi: 'cột điện',
+            zone: Zone.left,
+            band: Band.mid,
+            tier: Tier.warning,
+            meters: 2.1,
+            risk: 0.64,
+            conf: 0.89,
+            closingSpeed: 0.0,
+            overhead: false,
+            boxNorm: [0.10, 0.08, 0.12, 0.78],
+            ageS: 1.5,
+          ),
+        ];
+        lastDepthAnalysis = const DepthAnalysis(
+          corridorMeters: {Zone.left: 2.1, Zone.center: 1.6, Zone.right: 4.1},
+          hazards: [],
+          dropOffScore: 0.22,
+          inferenceMs: 119,
+        );
+        emitAlerts([
+          const Alert(
+            key: 'sim_stairs_center',
+            kind: kindAlert,
+            text: 'Cẩn thận. Cầu thang phía trước, cách hai bước.',
+            tier: Tier.warning,
+            zone: Zone.center,
+            band: Band.mid,
+            meters: 1.6,
+            risk: 0.78,
+            preempt: true,
+            tMs: 0,
+          ),
+        ]);
+      case 6:
+        statusMessage = 'Giả lập [7/$kSimTotalSteps]: Đường phố VN — Rào chắn công trình (1.2m) + Cọc tiêu + Xe máy';
+        lastObjects = const [
+          TrackedObject(
+            key: 'sim_barrier_center',
+            cocoId: 84,
+            specKey: 'barrier',
+            nameVi: 'rào chắn',
+            zone: Zone.center,
+            band: Band.near,
+            tier: Tier.critical,
+            meters: 1.2,
+            risk: 0.90,
+            conf: 0.94,
+            closingSpeed: 0.0,
+            overhead: false,
+            boxNorm: [0.30, 0.34, 0.40, 0.46],
+            ageS: 1.0,
+          ),
+          TrackedObject(
+            key: 'sim_cone_left',
+            cocoId: 83,
+            specKey: 'traffic_cone',
+            nameVi: 'cọc tiêu',
+            zone: Zone.left,
+            band: Band.mid,
+            tier: Tier.warning,
+            meters: 1.8,
+            risk: 0.59,
+            conf: 0.88,
+            closingSpeed: 0.0,
+            overhead: false,
+            boxNorm: [0.08, 0.46, 0.16, 0.32],
+            ageS: 1.1,
+          ),
+          TrackedObject(
+            key: 'sim_moto_right',
+            cocoId: 3,
+            specKey: 'motorcycle',
+            nameVi: 'xe máy',
+            zone: Zone.right,
+            band: Band.mid,
+            tier: Tier.warning,
+            meters: 2.4,
+            risk: 0.66,
+            conf: 0.91,
+            closingSpeed: 0.7,
+            overhead: false,
+            boxNorm: [0.72, 0.30, 0.22, 0.46],
+            ageS: 0.8,
+          ),
+        ];
+        lastDepthAnalysis = const DepthAnalysis(
+          corridorMeters: {Zone.left: 1.8, Zone.center: 1.2, Zone.right: 2.4},
+          hazards: [],
+          dropOffScore: 0.10,
+          inferenceMs: 125,
+        );
+        emitAlerts([
+          const Alert(
+            key: 'sim_barrier_center',
+            kind: kindAlert,
+            text: 'Dừng lại. Rào chắn phía trước, rất gần.',
+            tier: Tier.critical,
+            zone: Zone.center,
+            band: Band.near,
+            meters: 1.2,
+            risk: 0.90,
+            preempt: true,
+            tMs: 0,
+          ),
+        ]);
+      case 7:
+        statusMessage = 'Giả lập [8/$kSimTotalSteps]: Đường phố VN — Cửa kính trong suốt phía trước (1.3m)';
+        lastObjects = const [
+          TrackedObject(
+            key: 'sim_glass_center',
+            cocoId: 85,
+            specKey: 'glass_door',
+            nameVi: 'cửa kính',
+            zone: Zone.center,
+            band: Band.near,
+            tier: Tier.critical,
+            meters: 1.3,
+            risk: 0.92,
+            conf: 0.87,
+            closingSpeed: 0.0,
+            overhead: true,
+            boxNorm: [0.28, 0.14, 0.44, 0.72],
+            ageS: 1.2,
+          ),
+        ];
+        lastDepthAnalysis = const DepthAnalysis(
+          corridorMeters: {Zone.left: 2.9, Zone.center: 1.3, Zone.right: 3.1},
+          hazards: [],
+          dropOffScore: 0.04,
+          inferenceMs: 117,
+        );
+        emitAlerts([
+          const Alert(
+            key: 'sim_glass_center',
+            kind: kindAlert,
+            text: 'Dừng lại. Cửa kính phía trước, rất gần.',
+            tier: Tier.critical,
+            zone: Zone.center,
+            band: Band.near,
+            meters: 1.3,
+            risk: 0.92,
+            preempt: true,
+            tMs: 0,
+          ),
+        ]);
+      case 8:
+        statusMessage = 'Giả lập [9/$kSimTotalSteps]: Depth V2 — Bậc tụt xuống chính diện + Vật cản lạ bên phải';
         lastObjects = const [];
+        lastDepthAnalysis = const DepthAnalysis(
+          corridorMeters: {Zone.left: 3.6, Zone.center: 1.2, Zone.right: 1.5},
+          hazards: [
+            DepthHazard(
+              type: DepthHazardType.dropOff,
+              zone: Zone.center,
+              meters: 1.2,
+              tier: Tier.warning,
+              closeness: 0.84,
+              confidence: 0.88,
+              regionNorm: [0.28, 0.66, 0.44, 0.26],
+            ),
+            DepthHazard(
+              type: DepthHazardType.unknownObstacle,
+              zone: Zone.right,
+              meters: 1.5,
+              tier: Tier.warning,
+              closeness: 0.82,
+              confidence: 0.83,
+              regionNorm: [0.68, 0.24, 0.24, 0.46],
+            ),
+          ],
+          dropOffScore: 0.48,
+          inferenceMs: 121,
+        );
+        emitAlerts([
+          const Alert(
+            key: 'sim_depth_dropoff',
+            kind: kindDepth,
+            text: 'Cẩn thận. Có bậc xuống hoặc hố sâu phía trước.',
+            tier: Tier.warning,
+            zone: Zone.center,
+            band: Band.near,
+            meters: 1.2,
+            risk: 0.80,
+            preempt: true,
+            tMs: 0,
+          ),
+        ]);
+      default:
+        statusMessage = 'Giả lập [10/$kSimTotalSteps]: Đường phía trước đã thoáng';
+        isSimulating = false;
+        _simIndex = 0;
+        lastObjects = const [];
+        lastDepthAnalysis = null;
         emitAlerts([
           const Alert(
             key: 'sim_clear',
@@ -896,6 +1363,16 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
         triggerEmulatorSimulation();
       case VoiceIntent.switchCamera:
         unawaited(switchCamera());
+      case VoiceIntent.pocketOn:
+        unawaited(setPocketMode(true));
+      case VoiceIntent.pocketOff:
+        unawaited(setPocketMode(false));
+      case VoiceIntent.torchOn:
+        unawaited(setTorchMode(TorchMode.on));
+      case VoiceIntent.torchOff:
+        unawaited(setTorchMode(TorchMode.off));
+      case VoiceIntent.torchAuto:
+        unawaited(setTorchMode(TorchMode.auto));
     }
     notifyListeners();
   }
@@ -920,6 +1397,12 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
     if (ok) {
       HapticFeedback.mediumImpact();
       final isFront = s.label.contains('trước');
+      if (isFront) {
+        isTorchOn = false;
+        _autoTorch.reset();
+      } else if (store.torchMode == TorchMode.on && s.supportsTorch) {
+        unawaited(_applyTorch(true, announce: false));
+      }
       statusMessage = 'Đang quét: ';
       speech.announce(isFront ? 'Đã chuyển sang camera trước' : 'Đã chuyển sang camera sau');
     } else {
@@ -974,19 +1457,57 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
   }
 
+  void _resetVisionTrackers() {
+    _stabilizer.reset();
+    _depthCal.reset();
+    _depthTracker.reset();
+    _lastDepthMap = null;
+    lastDepthAnalysis = null;
+    _depthFrameSeq = 0;
+  }
+
+  Future<void> setDepthAssist(bool enabled) async {
+    await store.setDepthAssist(enabled);
+    _depthTracker.reset();
+    if (!enabled) {
+      _lastDepthMap = null;
+      lastDepthAnalysis = null;
+    }
+    notifyListeners();
+  }
+
   Future<void> setVisionModel(String model) async {
     await store.setVisionModel(model);
-    setActiveDataset(model == 'coco' ? DetectionDataset.coco : DetectionDataset.objects365);
+    if (!kIsWeb && model == 'vn') {
+      vnModelAvailable = await YoloDetector.hasAsset(kYoloVnStreetAssetKey);
+    }
+    final useVn = model == 'vn' && (kIsWeb || vnModelAvailable);
+    final isO365 = model == 'o365';
+    setActiveDataset(
+      isO365
+          ? DetectionDataset.objects365
+          : (useVn ? DetectionDataset.vnStreet : DetectionDataset.coco),
+    );
     settings = store.loadGuardSettings();
-    if (detector != null) {
+    _resetVisionTrackers();
+    if (!kIsWeb && detector != null) {
       final old = detector;
       detector = null;
       try {
         await old?.dispose();
       } catch (_) {}
-      final assetKey = model == 'coco' ? kYoloCocoAssetKey : kYoloAssetKey;
-      detector = await YoloDetector.load(assetKey: assetKey, threads: 4);
+      final assetKey = isO365
+          ? kYoloO365AssetKey
+          : (useVn ? kYoloVnStreetAssetKey : kYoloCocoAssetKey);
+      detector = await YoloDetector.load(
+        assetKey: assetKey,
+        threads: 4,
+        numClasses: isO365 ? 365 : (useVn ? 86 : 80),
+      );
       _syncEnginePace();
+      if (model == 'vn' && !vnModelAvailable) {
+        statusMessage = 'Chưa có file yolo26m_vn.onnx — đang chạy tạm YOLO26m (80 lớp COCO).';
+      }
     }
     notifyListeners();
   }
@@ -1011,6 +1532,159 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> setAutoStart(bool enabled) async {
     await store.setAutoStart(enabled);
     notifyListeners();
+  }
+
+  /// Đổi chế độ đèn Flash ban đêm (`auto` / `on` / `off`).
+  Future<void> setTorchMode(TorchMode mode, {bool announce = true}) async {
+    await store.setTorchMode(mode);
+    if (isRunning && (source?.supportsTorch ?? false)) {
+      switch (mode) {
+        case TorchMode.on:
+          _autoTorch.syncManualState(true, _clock.elapsedMilliseconds);
+          await _applyTorch(true, announce: announce);
+        case TorchMode.off:
+          _autoTorch.syncManualState(false, _clock.elapsedMilliseconds);
+          await _applyTorch(false, announce: announce);
+        case TorchMode.auto:
+          _autoTorch.reset();
+          if (isTorchOn) {
+            await _applyTorch(false, announce: false);
+          }
+          if (announce) {
+            speech.announce('Đã chuyển đèn trợ sáng sang tự động ban đêm.');
+          }
+      }
+    } else if (announce) {
+      speech.announce(switch (mode) {
+        TorchMode.auto => 'Đã đặt đèn trợ sáng tự động ban đêm.',
+        TorchMode.on => 'Đã bật luôn mở đèn flash.',
+        TorchMode.off => 'Đã tắt đèn flash.',
+      });
+    }
+    notifyListeners();
+  }
+
+  Future<void> cycleTorchMode() {
+    final next = switch (store.torchMode) {
+      TorchMode.auto => TorchMode.on,
+      TorchMode.on => TorchMode.off,
+      TorchMode.off => TorchMode.auto,
+    };
+    return setTorchMode(next);
+  }
+
+  void _onAmbientLux(double lux) {
+    if (_disposed) return;
+    lastAmbientLux = lux;
+    if (isRunning && _liveSource && (source?.supportsTorch ?? false) && store.torchMode == TorchMode.auto) {
+      _evaluateAutoTorch(luma: lastFrameLuma ?? 128.0, tMs: _clock.elapsedMilliseconds);
+    }
+  }
+
+  void _evaluateAutoTorch({required double luma, required int tMs}) {
+    final desired = _autoTorch.update(
+      luma: luma,
+      ambientLux: lastAmbientLux,
+      tMs: tMs,
+      mode: store.torchMode,
+    );
+    if (desired != null && desired != isTorchOn) {
+      unawaited(_applyTorch(desired, announce: true, automatic: true));
+    }
+  }
+
+  Future<void> _applyTorch(
+    bool enabled, {
+    required bool announce,
+    bool automatic = false,
+  }) async {
+    if (_disposed || _torchBusy) return;
+    final s = source;
+    if (s == null || !s.supportsTorch) return;
+    _torchBusy = true;
+    try {
+      final ok = await s.setTorch(enabled);
+      if (_disposed) return;
+      if (ok) {
+        isTorchOn = enabled;
+        _autoTorch.syncManualState(enabled, _clock.elapsedMilliseconds);
+        if (announce) {
+          if (automatic) {
+            speech.announce(enabled ? 'Trời tối, đã bật đèn trợ sáng.' : 'Đủ sáng, đã tắt đèn trợ sáng.');
+          } else {
+            speech.announce(enabled ? 'Đã bật đèn flash.' : 'Đã tắt đèn flash.');
+          }
+        }
+        notifyListeners();
+      }
+    } finally {
+      _torchBusy = false;
+    }
+  }
+
+  /// Bật / tắt chế độ Màn hình Đen Tiết Kiệm Pin (Black Screen / Pocket Mode).
+  Future<void> setPocketMode(bool enabled, {bool announce = true}) async {
+    if (_disposed || isPocketMode == enabled) return;
+    isPocketMode = enabled;
+    if (enabled) {
+      _autoPocketTimer?.cancel();
+      _autoPocketTimer = null;
+      await _control.setPocketScreen(true);
+      try {
+        HapticFeedback.mediumImpact();
+      } catch (_) {}
+      statusMessage = 'Chế độ Màn hình đen tiết kiệm pin (Đang quét)';
+      if (announce) {
+        speech.announce(
+          'Đã bật màn hình đen tiết kiệm pin. Camera vẫn đang quét. Nhấn giữ hoặc chạm ba lần để mở lại màn hình.',
+        );
+      }
+    } else {
+      await _control.setPocketScreen(false);
+      try {
+        HapticFeedback.lightImpact();
+      } catch (_) {}
+      statusMessage = _liveSource
+          ? 'Đang quét: ${source?.label ?? ''}'
+          : (kIsWeb ? 'Chế độ xem giao diện Web — bấm Demo giả lập để xem Radar' : 'Đang quét');
+      if (isRunning && store.autoPocketMode) {
+        _scheduleAutoPocket();
+      }
+      if (announce) {
+        speech.announce('Đã bật lại màn hình.');
+      }
+    }
+    notifyListeners();
+  }
+
+  Future<void> togglePocketMode() => setPocketMode(!isPocketMode);
+
+  Future<void> setAutoPocketMode(bool enabled) async {
+    await store.setAutoPocketMode(enabled);
+    if (enabled && isRunning && !isPocketMode) {
+      _scheduleAutoPocket();
+    } else if (!enabled) {
+      _autoPocketTimer?.cancel();
+      _autoPocketTimer = null;
+    }
+    notifyListeners();
+  }
+
+  void bumpPocketActivity() {
+    if (isRunning && store.autoPocketMode && !isPocketMode) {
+      _scheduleAutoPocket();
+    }
+  }
+
+  void _scheduleAutoPocket() {
+    _autoPocketTimer?.cancel();
+    _autoPocketTimer = null;
+    if (!store.autoPocketMode || _disposed || !isRunning || isPocketMode) return;
+    _autoPocketTimer = Timer(kAutoPocketDelay, () {
+      if (!_disposed && isRunning && !isPocketMode) {
+        unawaited(setPocketMode(true));
+      }
+    });
   }
 
   Future<void> setStreetScene(bool enabled) async {
@@ -1124,22 +1798,50 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
     }
     final shift = _shift;
     try {
+      final baseConf = store.confThreshold;
+      final minDecodeConf = (baseConf - 0.05).clamp(0.20, 0.85);
       final result = await det.detect(
         frame,
-        conf: store.confThreshold,
-        crossClassIouThr: 0.60,
+        conf: minDecodeConf,
+        crossClassIouThr: 0.65,
+        canCrossSuppress: (a, b) => shouldSuppressCrossClassPair(a, b, det.numClasses),
       );
       if (result.numClasses == 365 && activeDataset != DetectionDataset.objects365) {
         setActiveDataset(DetectionDataset.objects365);
+      } else if (result.numClasses == 86 && activeDataset != DetectionDataset.vnStreet) {
+        setActiveDataset(DetectionDataset.vnStreet);
       } else if (result.numClasses == 80 && activeDataset != DetectionDataset.coco) {
         setActiveDataset(DetectionDataset.coco);
       }
       if (_shift != shift || _disposed || phase != GuardPhase.running) {
         return;
       }
+      final depthEst = depthEstimator;
+      if (store.depthAssist && depthEst != null) {
+        if (_depthFrameSeq++ % 2 == 0 || _lastDepthMap == null) {
+          final tDepth = Stopwatch()..start();
+          try {
+            final dMap = await depthEst.estimate(frame);
+            tDepth.stop();
+            if (_shift != shift || _disposed || phase != GuardPhase.running) {
+              return;
+            }
+            _lastDepthMap = dMap;
+            lastDepthMs = tDepth.elapsedMilliseconds;
+          } catch (e) {
+            tDepth.stop();
+            debugPrint('depth estimate failed: $e');
+          }
+        }
+      }
       // engine dùng mốc của ca trực: đồng hồ tường thuật có thể nhảy khi
       // người ta đổi giờ/ngắt mạng, làm lệch mọi ngưỡng cooldown
       final tMs = _clock.elapsedMilliseconds;
+      final luma = result.frameLuma;
+      lastFrameLuma = luma;
+      if (_liveSource && (source?.supportsTorch ?? false)) {
+        _evaluateAutoTorch(luma: luma, tMs: tMs);
+      }
       if (_liveSource && speech.speaking) {
         // Loa còn đang đọc câu trước: lùi mốc `lastAnySpokenMs` để câu thường
         // phải chờ loa đọc xong + 600 ms nghỉ lấy hơi, tránh dồn hàng đọc liên thanh.
@@ -1149,13 +1851,42 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
       final describe = _describePending;
       _describePending = false;
       final cameraHealthy = _consecutiveRejects == 0 && framesProcessed >= 2;
-      final stabilizedDets = _stabilizer.filter(
+      var stabilizedDets = _stabilizer.filter(
         result.detections,
         result.frameWidth,
         result.frameHeight,
         tMs,
         result.numClasses,
+        baseConf: baseConf,
       );
+      var depthAlerts = const <Alert>[];
+      final activeDepthMap = store.depthAssist ? _lastDepthMap : null;
+      if (activeDepthMap != null) {
+        stabilizedDets = _depthCal.attachDepthToDetections(
+          activeDepthMap,
+          stabilizedDets,
+          result.frameWidth,
+          result.frameHeight,
+          eng.s.camera,
+        );
+        final analysis = analyzeDepthMap(
+          activeDepthMap,
+          _depthCal,
+          stabilizedDets,
+          result.frameWidth,
+          result.frameHeight,
+          inferenceMs: lastDepthMs,
+        );
+        lastDepthAnalysis = analysis;
+        depthAlerts = _depthTracker.update(
+          analysis,
+          tMs,
+          language: settings.language,
+          minTier: eng.s.minTier(),
+        );
+      } else {
+        lastDepthAnalysis = null;
+      }
       final frameResult = eng.process(
         stabilizedDets,
         result.frameWidth,
@@ -1182,8 +1913,9 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
         // Nguồn không phải live (ảnh mẫu, ReplayFrameSource): chỉ hiển thị HUD
         // và lưu nhật ký, TUYỆT ĐỐI không phát lời cảnh báo vật cản vào hàng đợi
         // để tránh cảnh báo giả nguy hiểm cho người khiếm thị.
-        alertsSuppressed += frameResult.alerts.length;
-        for (final a in frameResult.alerts) {
+        final suppressed = [...frameResult.alerts, ...depthAlerts];
+        alertsSuppressed += suppressed.length;
+        for (final a in suppressed) {
           log.insert(
             0,
             AlertLine(text: a.text, tier: a.tier, kind: 'demo', at: DateTime.now()),
@@ -1200,7 +1932,10 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
       }
 
       if (!isSimulating) {
-        emitAlerts(_withStreet(frame, result.detections, frameResult, tMs));
+        emitAlerts([
+          ..._withStreet(frame, result.detections, frameResult, tMs),
+          ...depthAlerts,
+        ]);
       }
       if (frameResult.heartbeat) {
         // nhịp "vẫn đang quét": chạm nhẹ, không tốn ngân sách lời nói
@@ -1277,7 +2012,9 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
           a.text,
           preempt: a.preempt,
           tag: a.kind,
-          zone: (a.kind == kindAlert || a.kind == kindStreet) ? a.zone : null,
+          zone: (a.kind == kindAlert || a.kind == kindStreet || a.kind == kindDepth)
+              ? a.zone
+              : null,
           tier: a.tier,
           meters: a.meters,
         ),
@@ -1426,6 +2163,15 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
       WidgetsBinding.instance.removeObserver(this);
     } catch (_) {}
     _shift++; // mọi await đang dở trong startGuard/_process sẽ tự hủy
+    _autoPocketTimer?.cancel();
+    _autoPocketTimer = null;
+    unawaited(_control.setLightSensor(false));
+    _autoTorch.reset();
+    isTorchOn = false;
+    if (isPocketMode) {
+      isPocketMode = false;
+      unawaited(_control.setPocketScreen(false));
+    }
     _describeTimer?.cancel();
     _watchdog?.cancel();
     _control.dispose();
@@ -1435,6 +2181,8 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
     unawaited(_shutSource(s));
     unawaited(detector?.dispose());
     detector = null;
+    unawaited(depthEstimator?.dispose());
+    depthEstimator = null;
     // SpeechService giữ isolate sherpa (~63 MB) + AudioPlayer: không đóng là
     // isolate còn sống mãi sau khi widget bị hủy.
     unawaited(speech.dispose());

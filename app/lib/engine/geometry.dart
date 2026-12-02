@@ -268,3 +268,25 @@ bool isOverhead(Box box, CameraModel cam, int imgH, {double margin = 0.06}) {
       cam.cy(imgH) - cam.fy(imgH) * math.tan(radians(cam.pitchDeg));
   return box.top < horizon + margin * imgH;
 }
+
+/// Hợp nhất khoảng cách hình học [est] với ước lượng từ bản đồ độ sâu [depthMeters].
+///
+/// Chỉ gọi khi đã có giá trị độ sâu hợp lệ (>= 0.2m), giữ nguyên hoàn toàn hành
+/// vi cũ của `estimateDistance` khi không bật Depth.
+DistanceEstimate fuseWithDepth(DistanceEstimate est, double depthMeters) {
+  if (!depthMeters.isFinite || depthMeters < 0.2 || depthMeters > maxRangeM + 0.5) {
+    return est;
+  }
+  if (est.method == Method.none || est.meters <= 0.0) {
+    return _finish(depthMeters, Method.fused, 0.72);
+  }
+  final blended = 0.55 * depthMeters + 0.45 * est.meters;
+  final bandD = bandOf(depthMeters);
+  if (bandD != est.band) {
+    // Thiên về an toàn khi 2 ước lượng lệch dải: kéo về giá trị gần hơn.
+    final closer = math.min(depthMeters, est.meters);
+    final safe = math.min(blended, 0.45 * closer + 0.55 * blended);
+    return _finish(safe, Method.fused, 0.72);
+  }
+  return _finish(blended, Method.fused, 0.90);
+}

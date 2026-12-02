@@ -15,8 +15,11 @@ import '../app/settings_store.dart';
 import '../engine/class_spec.dart';
 import '../engine/settings.dart';
 import '../tts/hybrid_synthesizer.dart';
+import '../vision/low_light.dart';
 import 'copy.dart';
 import 'kit.dart';
+
+enum _SettingsTab { all, audio, vision, controls }
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key, required this.controller});
@@ -31,6 +34,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late double _speed = widget.controller.speech.speed.clamp(0.5, 1.4);
   bool _classesOpen = false;
   bool _isDraggingSlider = false;
+  _SettingsTab _tab = _SettingsTab.all;
 
   GuardController get c => widget.controller;
 
@@ -111,12 +115,38 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (!_isDraggingSlider) {
         _speed = c.speech.speed.clamp(0.5, 1.4);
       }
+      final showAudio = _tab == _SettingsTab.all || _tab == _SettingsTab.audio;
+      final showVision = _tab == _SettingsTab.all || _tab == _SettingsTab.vision;
+      final showControls = _tab == _SettingsTab.all || _tab == _SettingsTab.controls;
       return Scaffold(
       appBar: const TopBar(title: 'Cài đặt'),
       body: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
+          padding: const EdgeInsets.fromLTRB(20, 6, 20, 32),
           children: [
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (final (tab, label, icon) in const [
+                    (_SettingsTab.all, 'Tất cả', Icons.apps_rounded),
+                    (_SettingsTab.audio, 'Âm thanh', Icons.volume_up_rounded),
+                    (_SettingsTab.vision, 'Thị giác', Icons.visibility_rounded),
+                    (_SettingsTab.controls, 'Tiện ích', Icons.tune_rounded),
+                  ])
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: _FilterTabChip(
+                        label: label,
+                        icon: icon,
+                        selected: _tab == tab,
+                        onTap: () => setState(() => _tab = tab),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            if (showAudio) ...[
             // ==========================================
             // NHÓM 1: ÂM THANH & GIỌNG NÓI
             // ==========================================
@@ -199,29 +229,59 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   visual: 'Ngôn ngữ: ${e.value}',
                 ),
               ),
-
+            ],
+            if (showVision) ...[
             // ==========================================
             // NHÓM 2: THỊ GIÁC & CẢNH PHỐ
             // ==========================================
             const SectionTitle('Thị giác & Cảnh phố', icon: Icons.traffic_rounded),
             ChoiceRow(
-              label: 'Objects365 v2 (365 lớp - Khuyến nghị)',
-              hint: 'Nhận diện đầy đủ vật dụng hằng ngày: điện thoại, con chuột, bàn phím, laptop, cốc chén, chìa khoá...',
-              selected: c.store.visionModel == 'o365',
-              onTap: () async {
-                await c.setVisionModel('o365');
-                _say('Đã chọn mô hình ba trăm sáu mươi lăm lớp.');
-                _notify('Đã chọn: Objects365 v2 (365 lớp)');
-              },
-            ),
-            ChoiceRow(
-              label: 'COCO (80 lớp)',
-              hint: 'Mô hình 80 lớp cơ bản, nhẹ và nhanh cho máy cấu hình rất yếu',
+              label: 'YOLO26m — Chuẩn xác cao (80 lớp COCO - Khuyến nghị)',
+              hint: 'Mô hình thế hệ mới độ chính xác vượt trội cho người, xe cộ, chướng ngại vật ngoài đường',
               selected: c.store.visionModel == 'coco',
               onTap: () async {
                 await c.setVisionModel('coco');
-                _say('Đã chọn mô hình COCO tám mươi lớp.');
-                _notify('Đã chọn: COCO (80 lớp)');
+                _say('Đã chọn mô hình chuẩn xác cao tám mươi lớp.');
+                _notify('Đã chọn: YOLO26m (80 lớp COCO)');
+              },
+            ),
+            ChoiceRow(
+              label: 'YOLO26s — Mở rộng (365 lớp Objects365)',
+              hint: 'Nhận diện thêm nhiều đồ dùng hằng ngày: điện thoại, laptop, bàn phím, cốc chén, chìa khoá...',
+              selected: c.store.visionModel == 'o365',
+              onTap: () async {
+                await c.setVisionModel('o365');
+                _say('Đã chọn mô hình mở rộng ba trăm sáu mươi lăm lớp.');
+                _notify('Đã chọn: YOLO26s (365 lớp Objects365)');
+              },
+            ),
+            ChoiceRow(
+              label: 'YOLO26m-VN — Đường phố Việt Nam (86 lớp)',
+              hint: c.vnModelAvailable
+                  ? 'Bổ sung 6 vật cản VN: cầu thang, ổ gà, cột điện, cọc tiêu, rào chắn, cửa kính'
+                  : 'Bổ sung cầu thang, ổ gà, cột điện, cọc tiêu, rào chắn, cửa kính (dùng tạm COCO 80 nếu chưa chép yolo26m_vn.onnx)',
+              selected: c.store.visionModel == 'vn',
+              onTap: () async {
+                await c.setVisionModel('vn');
+                _say('Đã chọn mô hình đường phố Việt Nam tám mươi sáu lớp.');
+                _notify(
+                  c.vnModelAvailable
+                      ? 'Đã chọn: YOLO26m-VN (86 lớp)'
+                      : 'Đã bật hồ sơ 86 lớp VN (chờ file yolo26m_vn.onnx)',
+                );
+              },
+            ),
+            BigSwitchRow(
+              label: 'Ước lượng độ sâu (Depth Anything V2)',
+              hint: 'Phát hiện tường, hố sâu, bậc xuống, cửa kính và đo khoảng cách chuẩn hơn',
+              value: c.store.depthAssist,
+              onChanged: (v) async {
+                await c.setDepthAssist(v);
+                final spoken = v
+                    ? 'Đã bật ước lượng độ sâu Depth Anything V2.'
+                    : 'Đã tắt ước lượng độ sâu.';
+                _say(spoken);
+                _notify(spoken);
               },
             ),
             BigSwitchRow(
@@ -234,6 +294,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 _notify(v ? 'Đã bật báo đèn giao thông.' : 'Đã tắt báo đèn giao thông.');
               },
             ),
+            const SectionTitle('Đèn Flash trợ sáng ban đêm', icon: Icons.flash_auto_rounded),
+            for (final m in TorchMode.values)
+              ChoiceRow(
+                label: _torchModeLabel(m),
+                hint: _torchModeHint(m),
+                selected: c.store.torchMode == m,
+                onTap: () async {
+                  await c.setTorchMode(m, announce: false);
+                  final spoken = switch (m) {
+                    TorchMode.auto => 'Đã đặt đèn trợ sáng tự động ban đêm.',
+                    TorchMode.on => 'Đã bật luôn mở đèn flash.',
+                    TorchMode.off => 'Đã tắt đèn flash.',
+                  };
+                  _say(spoken);
+                  _notify(spoken);
+                },
+              ),
             const SectionTitle('Độ chi tiết', icon: Icons.layers_rounded),
             for (final e in verbosityLabel.entries)
               ChoiceRow(
@@ -314,7 +391,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   _notify('Nguồn: ${_sourceLabel(m)} (có hiệu lực từ ca sau).');
                 },
               ),
-
+            ],
+            if (showControls) ...[
             // ==========================================
             // NHÓM 3: PHÍM CỨNG & TIỆN ÍCH
             // ==========================================
@@ -337,6 +415,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 await c.setVolumeShortcuts(v);
                 _say(v ? 'Đã bật phím tắt âm lượng.' : 'Đã tắt phím tắt âm lượng.');
                 _notify(v ? 'Đã bật phím tắt âm lượng.' : 'Đã tắt phím tắt âm lượng.');
+              },
+            ),
+            BigSwitchRow(
+              label: 'Tự động tối màn hình tiết kiệm pin',
+              hint: 'Tự phủ màn hình đen sau 20 giây khi đang quét để tiết kiệm pin OLED và tránh chạm nhầm',
+              value: c.store.autoPocketMode,
+              onChanged: (v) async {
+                await c.setAutoPocketMode(v);
+                _say(
+                  v
+                      ? 'Đã bật tự động tối màn hình tiết kiệm pin.'
+                      : 'Đã tắt tự động tối màn hình tiết kiệm pin.',
+                );
+                _notify(
+                  v ? 'Đã bật tự động tối màn hình sau 20 giây.' : 'Đã tắt tự động tối màn hình.',
+                );
               },
             ),
             const SizedBox(height: 8),
@@ -391,8 +485,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             const SizedBox(height: 16),
             const SectionTitle('Tác giả đề tài KHKT', icon: Icons.school_rounded),
-            const AuthorsCard(),
+            const AuthorsCard(compact: true),
             const SizedBox(height: 16),
+            ],
           ],
         ),
       ),
@@ -519,7 +614,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     await c.setSpatialAudio(c.store.spatialAudio);
     await c.setVolumeShortcuts(c.store.volumeShortcuts);
     await c.setAutoStart(c.store.autoStart);
+    await c.setAutoPocketMode(c.store.autoPocketMode);
     await c.setStreetScene(c.store.streetScene);
+    await c.setTorchMode(c.store.torchMode, announce: false);
     final defSpeed = c.store.speechSpeed;
     await c.setSpeechSpeed(defSpeed);
     c.speech.setMuted(c.store.muted);
@@ -553,6 +650,84 @@ class _SettingsScreenState extends State<SettingsScreen> {
     SourceMode.camera => 'Ép dùng camera',
     SourceMode.replay => 'Ảnh mẫu (phát lại)',
   };
+
+  static String _torchModeLabel(TorchMode m) => switch (m) {
+    TorchMode.auto => 'Tự động bật khi trời tối (Khuyến nghị)',
+    TorchMode.on => 'Luôn bật đèn Flash khi đang quét',
+    TorchMode.off => 'Tắt hoàn toàn',
+  };
+
+  static String _torchModeHint(TorchMode m) => switch (m) {
+    TorchMode.auto => 'Đo độ sáng khung hình + cảm biến máy để tự bật đèn và chống nhấp nháy',
+    TorchMode.on => 'Duy trì đèn pin camera sau suốt ca đi ban đêm',
+    TorchMode.off => 'Không tự bật đèn trợ sáng',
+  };
+}
+
+class _FilterTabChip extends StatelessWidget {
+  const _FilterTabChip({
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: 'Nhóm cài đặt $label',
+      child: Material(
+        color: selected ? Tone.accent : Tone.surface,
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          onTap: () {
+            HapticFeedback.selectionClick();
+            onTap();
+          },
+          borderRadius: BorderRadius.circular(14),
+          child: ExcludeSemantics(
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 48),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: selected ? Tone.accent : Tone.border,
+                  width: 1.2,
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    icon,
+                    size: 18,
+                    color: selected ? Colors.black : Tone.dim,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: selected ? Colors.black : Tone.fg,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _SpeedPresetButton extends StatelessWidget {

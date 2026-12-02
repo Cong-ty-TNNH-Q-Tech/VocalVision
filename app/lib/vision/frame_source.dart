@@ -46,6 +46,15 @@ abstract class FrameSource {
 
   /// Đổi giữa camera sau và camera trước nếu thiết bị có nhiều camera.
   Future<bool> switchCamera() async => false;
+
+  /// Thiết bị hiện tại có hỗ trợ đèn Flash trợ sáng (torch) không.
+  bool get supportsTorch => false;
+
+  /// Đèn Flash trợ sáng có đang bật không.
+  bool get isTorchOn => false;
+
+  /// Bật/tắt đèn Flash trợ sáng liên tục (`FlashMode.torch` / `FlashMode.off`).
+  Future<bool> setTorch(bool enabled) async => false;
 }
 
 /// Giải mã một ảnh (JPEG/PNG) thành `RawFrame` RGBA.
@@ -70,6 +79,51 @@ Future<RawFrame> decodeImageToFrame(Uint8List bytes, {int? tMs}) async {
   );
 }
 
+/// Nguồn giả lập nhẹ trên Flutter Web để xem giao diện Radar và tương tác Demo giả lập.
+class WebPreviewFrameSource implements FrameSource {
+  bool _torchOn = false;
+
+  @override
+  String get label => 'Xem giao diện Web';
+
+  @override
+  bool get isLive => false;
+
+  @override
+  CameraController? get cameraController => null;
+
+  @override
+  bool get canSwitchCamera => false;
+
+  @override
+  Future<bool> switchCamera() async => false;
+
+  @override
+  bool get supportsTorch => true;
+
+  @override
+  bool get isTorchOn => _torchOn;
+
+  @override
+  Future<bool> setTorch(bool enabled) async {
+    _torchOn = enabled;
+    return true;
+  }
+
+  @override
+  Future<void> start(void Function(RawFrame frame) onFrame, {bool Function()? isBusy}) async {}
+
+  @override
+  Future<void> stop() async {
+    _torchOn = false;
+  }
+
+  @override
+  Future<void> dispose() async {
+    _torchOn = false;
+  }
+}
+
 /// Phát lại một loạt ảnh, quay vòng. Dùng trên desktop và trong test.
 class ReplayFrameSource implements FrameSource {
   @override
@@ -80,6 +134,15 @@ class ReplayFrameSource implements FrameSource {
 
   @override
   Future<bool> switchCamera() async => false;
+
+  @override
+  bool get supportsTorch => false;
+
+  @override
+  bool get isTorchOn => false;
+
+  @override
+  Future<bool> setTorch(bool enabled) async => false;
 
   ReplayFrameSource(this.assetKeys, {this.interval = const Duration(milliseconds: 400)});
 
@@ -171,7 +234,7 @@ class ReplayFrameSource implements FrameSource {
 /// ngay lập tức khi mở camera. Để null để CameraX tự chọn dải tối ưu của phần cứng.
 class CameraFrameSource implements FrameSource {
   CameraFrameSource({
-    this.preset = ResolutionPreset.medium,
+    this.preset = ResolutionPreset.high,
     this.targetFps,
     CameraLensDirection initialLensDirection = CameraLensDirection.back,
   }) : _currentLens = initialLensDirection;
@@ -203,6 +266,7 @@ class CameraFrameSource implements FrameSource {
   int _rotation = 0;
   String _label = 'camera';
   Uint8List? _cachedNv21Buffer;
+  bool _torchOn = false;
 
   @override
   String get label => _label;
@@ -215,6 +279,32 @@ class CameraFrameSource implements FrameSource {
 
   @override
   bool get canSwitchCamera => _cachedCameras.length > 1 || _cachedCameras.isEmpty;
+
+  @override
+  bool get supportsTorch =>
+      _currentLens == CameraLensDirection.back &&
+      _controller?.value.isInitialized == true;
+
+  @override
+  bool get isTorchOn => _torchOn;
+
+  @override
+  Future<bool> setTorch(bool enabled) async {
+    final c = _controller;
+    if (c == null || !supportsTorch) {
+      _torchOn = false;
+      return false;
+    }
+    try {
+      await c.setFlashMode(enabled ? FlashMode.torch : FlashMode.off);
+      _torchOn = enabled;
+      return true;
+    } catch (e) {
+      debugPrint('CameraFrameSource.setTorch($enabled) error: $e');
+      if (!enabled) _torchOn = false;
+      return false;
+    }
+  }
 
   CameraLensDirection get currentLens => _currentLens;
 
@@ -404,7 +494,11 @@ class CameraFrameSource implements FrameSource {
 
       final oldController = _controller;
       _controller = null;
+      _torchOn = false;
       if (oldController != null) {
+        try {
+          await oldController.setFlashMode(FlashMode.off);
+        } catch (_) {}
         try {
           if (oldController.value.isStreamingImages) {
             await oldController.stopImageStream();
@@ -483,9 +577,13 @@ class CameraFrameSource implements FrameSource {
     _running = false;
     _stopRequested = true;
     _cachedNv21Buffer = null;
+    _torchOn = false;
     final controller = _controller;
     _controller = null;
     if (controller == null) return;
+    try {
+      await controller.setFlashMode(FlashMode.off);
+    } catch (_) {}
     try {
       if (controller.value.isStreamingImages) {
         await controller.stopImageStream();
@@ -506,12 +604,16 @@ class CameraFrameSource implements FrameSource {
     _running = false;
     _stopRequested = true; // chặn start() mở lại sau khi đã dispose
     _cachedNv21Buffer = null;
+    _torchOn = false;
     _onFrameCallback = null;
     _isBusyCallback = null;
     _cachedCameras = const [];
     final controller = _controller;
     _controller = null;
     if (controller != null) {
+      try {
+        await controller.setFlashMode(FlashMode.off);
+      } catch (_) {}
       try {
         if (controller.value.isStreamingImages) {
           await controller.stopImageStream();

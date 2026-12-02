@@ -93,20 +93,31 @@ def _missing(name: str, hint: str) -> None:
 
 
 def stage_yolo() -> None:
-    """YOLOv8n: nguồn là bản export ONNX, nếu không có thì dùng luôn bản đã staging."""
-    src = SRC / "yolov8n.onnx"
+    """YOLO26m (COCO) + YOLO26s (Objects365) + YOLO26m-VN + Depth Anything V2 Small."""
     dst_dir = APP / "assets" / "models"
-    dst = dst_dir / "yolov8n.onnx"
     dst_dir.mkdir(parents=True, exist_ok=True)
-    if not src.exists():
-        if dst.exists():
-            print(f"yolo   : giu nguyen ban da staging ({size_mb(dst):.1f} MB)")
-            return
-        _missing("yolov8n.onnx", "dat no ở model_sources/ (export bang ultralytics)")
-        return
-    if _fresh(src, dst):
-        shutil.copyfile(src, dst)
-    print(f"yolo   : {size_mb(dst):6.1f} MB -> {rel(dst)}")
+    for name in (
+        "yolo26m.onnx",
+        "yolo26s_o365.onnx",
+        "yolo26m_vn.onnx",
+        "depth_anything_v2_small.onnx",
+    ):
+        src = SRC / name
+        dst = dst_dir / name
+        if not src.exists():
+            if dst.exists():
+                print(f"model  : giu nguyen {name} ({size_mb(dst):.1f} MB)")
+                continue
+            if name == "depth_anything_v2_small.onnx":
+                _missing(name, "chay python tool/export_depth_anything_v2.py de tao model ONNX")
+            elif name == "yolo26m_vn.onnx":
+                _missing(name, "fine-tune bang tool/vn_street_finetune/train_yolo26m_vn.py (tuy chon)")
+            else:
+                _missing(name, "chay python tool/export_yolo26.py de tao model ONNX")
+            continue
+        if _fresh(src, dst):
+            shutil.copyfile(src, dst)
+        print(f"model  : {size_mb(dst):6.1f} MB -> {rel(dst)}")
 
 
 def find_espeak_data() -> Path | None:

@@ -7,12 +7,12 @@
 /// khỏi ghi đĩa cho mỗi câu cảnh báo - CRITICAL cần lên tiếng càng sớm càng tốt.
 library;
 
-import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
 import '../engine/geometry.dart';
 import '../engine/risk.dart';
+import 'compute_runner.dart';
 
 /// Dung lượng header WAV theo chuẩn RIFF PCM.
 const int _headerBytes = 44;
@@ -552,5 +552,5 @@ Future<Float32List> stretchAudioAsync(Float32List input, int sampleRate, double 
   if ((rate - 1.0).abs() < 0.05 || input.length < 512) {
     return input;
   }
-  return Isolate.run(() => stretchAudio(input, sampleRate, speed));
+  return runInBackground(() => stretchAudio(input, sampleRate, speed));
 }

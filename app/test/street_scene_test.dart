@@ -174,6 +174,38 @@ void main() {
         expect(t.update(frame: zebra, detections: const [], tMs: ms), isEmpty);
       }
     });
+
+    test('nhận đúng đèn giao thông trong Objects365 và bỏ qua ID 9 không phải đèn', () {
+      setActiveDataset(DetectionDataset.objects365);
+      addTearDown(() => setActiveDataset(DetectionDataset.coco));
+
+      final tlId = getSpecByKey('traffic_light')!.cocoId;
+      expect(tlId, isNot(9));
+
+      final red = lightFrame((255, 40, 30));
+      final t = StreetSceneTracker();
+
+      // Detection ID 9 trong Objects365 (glasses/desk) không được nhận nhầm thành đèn
+      const wrongId9 = RawDetection(
+        trackId: null,
+        cocoId: 9,
+        conf: 0.9,
+        box: Box(0, 0, 120, 240),
+      );
+      expect(t.update(frame: red, detections: [wrongId9], tMs: 0), isEmpty);
+      expect(t.update(frame: red, detections: [wrongId9], tMs: 300), isEmpty);
+
+      // Detection đúng ID traffic_light trong Objects365 -> báo đèn đỏ sau 2 khung
+      final o365Tl = RawDetection(
+        trackId: null,
+        cocoId: tlId,
+        conf: 0.85,
+        box: const Box(0, 0, 120, 240),
+      );
+      expect(t.update(frame: red, detections: [o365Tl], tMs: 600), isEmpty);
+      final res = t.update(frame: red, detections: [o365Tl], tMs: 900);
+      expect(res.single.text, kRedLightVi);
+    });
   });
 
   group('cảnh báo theo hướng đi', () {

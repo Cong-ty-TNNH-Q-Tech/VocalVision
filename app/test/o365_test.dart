@@ -27,101 +27,104 @@ void main() {
     });
 
     test('Điện thoại và Chuột có đúng mã lớp và tên tiếng Việt chuẩn', () {
-      final phone = getSpec(61);
-      expect(phone.key, 'cell_phone');
+      final phone = getSpecByKey('cell_phone');
+      expect(phone, isNotNull);
+      expect(phone!.cocoId, greaterThanOrEqualTo(0));
       expect(phone.vi, 'điện thoại');
-      expect(phone.en, 'Cell Phone');
       expect(phone.enabled, isTrue);
       expect(phone.group, MotionGroup.stationary);
+      expect(getSpec(phone.cocoId).key, 'cell_phone');
 
-      final mouse = getSpec(115);
-      expect(mouse.key, 'mouse');
+      final mouse = getSpecByKey('mouse');
+      expect(mouse, isNotNull);
+      expect(mouse!.cocoId, greaterThanOrEqualTo(0));
       expect(mouse.vi, 'con chuột');
-      expect(mouse.en, 'Mouse');
       expect(mouse.enabled, isTrue);
       expect(mouse.group, MotionGroup.stationary);
+      expect(getSpec(mouse.cocoId).key, 'mouse');
     });
 
     test('Tủ lạnh và Chậu cây phân biệt rõ ràng không bị nhầm lẫn', () {
-      final fridge = getSpec(133);
-      expect(fridge.key, 'refrigerator');
-      expect(fridge.vi, 'tủ lạnh');
+      final fridge = getSpecByKey('refrigerator');
+      expect(fridge, isNotNull);
+      expect(fridge!.vi, 'tủ lạnh');
       expect(fridge.heightM, 1.8);
+      expect(fridge.enabled, isTrue);
 
-      final plant = getSpec(25);
-      expect(plant.key, 'potted_plant');
-      expect(plant.vi, 'chậu cây');
+      final plant = getSpecByKey('potted_plant');
+      expect(plant, isNotNull);
+      expect(plant!.vi, 'chậu cây');
       expect(plant.heightM, 0.8);
       expect(plant.lowObstacle, isTrue);
+      expect(plant.enabled, isTrue);
     });
 
-    test('Các vật dụng bàn làm việc phổ biến được hỗ trợ đầy đủ', () {
-      expect(getSpec(10).vi, 'cái cốc'); // Cup
-      expect(getSpec(73).vi, 'laptop'); // Laptop
-      expect(getSpec(106).vi, 'bàn phím'); // Keyboard
-      expect(getSpec(251).vi, 'chìa khoá'); // Key
-      expect(getSpec(8).vi, 'cái chai'); // Bottle
-      expect(getSpec(9).vi, 'bàn làm việc'); // Desk
-      expect(getSpec(2).vi, 'cái ghế'); // Chair
+    test('Các vật dụng bàn làm việc và giao thông phổ biến được hỗ trợ đầy đủ', () {
+      expect(getSpecByKey('cup')?.vi, 'cái cốc');
+      expect(getSpecByKey('laptop')?.vi, 'laptop');
+      expect(getSpecByKey('keyboard')?.vi, 'bàn phím');
+      expect(getSpecByKey('key')?.vi, 'chìa khoá');
+      expect(getSpecByKey('bottle')?.vi, 'cái chai');
+      expect(getSpecByKey('desk')?.vi, 'bàn làm việc');
+      expect(getSpecByKey('chair')?.vi, 'cái ghế');
+      expect(getSpecByKey('traffic_light')?.vi, 'đèn tín hiệu');
     });
 
     test('getSpecByKey tìm đúng lớp Objects365', () {
       final s = getSpecByKey('cell_phone');
       expect(s, isNotNull);
-      expect(s!.cocoId, 61);
-      expect(s.vi, 'điện thoại');
+      expect(getSpec(s!.cocoId).vi, 'điện thoại');
 
       final m = getSpecByKey('mouse');
       expect(m, isNotNull);
-      expect(m!.cocoId, 115);
-      expect(m.vi, 'con chuột');
+      expect(getSpec(m!.cocoId).vi, 'con chuột');
     });
   });
 
   group('Objects365 Postprocess & Decode Tests', () {
-    test('decodeYolo hỗ trợ 365 lớp và phát hiện chính xác vật thể', () {
-      const anchors = 8400;
+    test('decodeYoloEnd2End hỗ trợ 365 lớp và phát hiện chính xác vật thể', () {
+      final phoneId = getSpecByKey('cell_phone')!.cocoId;
+      final mouseId = getSpecByKey('mouse')!.cocoId;
       const numClasses = 365;
-      final tensor = Float32List((4 + numClasses) * anchors);
+      final tensor = Float32List(2 * 6);
 
-      // Giả lập anchor 100: phát hiện Cell Phone (lớp 61) ở chính giữa
-      const aPhone = 100;
-      tensor[0 * anchors + aPhone] = 320.0; // cx
-      tensor[1 * anchors + aPhone] = 320.0; // cy
-      tensor[2 * anchors + aPhone] = 120.0; // w
-      tensor[3 * anchors + aPhone] = 200.0; // h
-      tensor[(4 + 61) * anchors + aPhone] = 0.88; // Điểm lớp 61 = 88%
+      // Hàng 0: Cell Phone ở giữa
+      tensor[0] = 260.0;
+      tensor[1] = 220.0;
+      tensor[2] = 380.0;
+      tensor[3] = 420.0;
+      tensor[4] = 0.88;
+      tensor[5] = phoneId.toDouble();
 
-      // Giả lập anchor 200: phát hiện Mouse (lớp 115) ở bên phải
-      const aMouse = 200;
-      tensor[0 * anchors + aMouse] = 480.0; // cx
-      tensor[1 * anchors + aMouse] = 360.0; // cy
-      tensor[2 * anchors + aMouse] = 80.0; // w
-      tensor[3 * anchors + aMouse] = 80.0; // h
-      tensor[(4 + 115) * anchors + aMouse] = 0.82; // Điểm lớp 115 = 82%
+      // Hàng 1: Mouse ở bên phải
+      tensor[6] = 440.0;
+      tensor[7] = 320.0;
+      tensor[8] = 520.0;
+      tensor[9] = 400.0;
+      tensor[10] = 0.82;
+      tensor[11] = mouseId.toDouble();
 
       final lb = letterboxParams(640, 480);
-      final dets = decodeYolo(
+      final dets = decodeYoloEnd2End(
         tensor,
         lb: lb,
         imgW: 640,
         imgH: 480,
         conf: 0.25,
-        anchors: anchors,
         numClasses: numClasses,
       );
 
       expect(dets.length, 2);
-      expect(dets[0].cocoId, 61); // Cell phone
+      expect(dets[0].cocoId, phoneId);
       expect(dets[0].conf, closeTo(0.88, 0.01));
-      expect(dets[1].cocoId, 115); // Mouse
+      expect(dets[1].cocoId, mouseId);
       expect(dets[1].conf, closeTo(0.82, 0.01));
     });
   });
 
   group('Objects365 Phrasing & Engine Integration Tests', () {
     test('Subject tạo từ Objects365 ClassSpec sinh câu cảnh báo tự nhiên', () {
-      final phoneSpec = getSpec(61);
+      final phoneSpec = getSpecByKey('cell_phone')!;
       final subj = Subject(
         key: phoneSpec.key,
         nameVi: phoneSpec.vi,
@@ -137,6 +140,7 @@ void main() {
     });
 
     test('AlertEngine xử lý detection Objects365 và sinh cảnh báo chuẩn', () {
+      final phoneId = getSpecByKey('cell_phone')!.cocoId;
       final settings = GuardSettings(
         language: 'vi',
         verbosity: 'detailed',
@@ -145,24 +149,20 @@ void main() {
       final engine = AlertEngine(settings);
 
       final lb = letterboxParams(640, 480);
-      const anchors = 8400;
       const numClasses = 365;
-      final tensor = Float32List((4 + numClasses) * anchors);
+      final tensor = Float32List(6);
+      tensor[0] = 240.0;
+      tensor[1] = 200.0;
+      tensor[2] = 400.0;
+      tensor[3] = 440.0;
+      tensor[4] = 0.90;
+      tensor[5] = phoneId.toDouble();
 
-      // Detection lớp 61 (cell phone)
-      const a = 50;
-      tensor[0 * anchors + a] = 320.0;
-      tensor[1 * anchors + a] = 320.0;
-      tensor[2 * anchors + a] = 160.0;
-      tensor[3 * anchors + a] = 240.0;
-      tensor[(4 + 61) * anchors + a] = 0.90;
-
-      final dets = decodeYolo(
+      final dets = decodeYoloEnd2End(
         tensor,
         lb: lb,
         imgW: 640,
         imgH: 480,
-        anchors: anchors,
         numClasses: numClasses,
       );
 

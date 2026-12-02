@@ -2,9 +2,9 @@
 ///
 /// Ba quy tắc dẫn tới mọi quyết định dưới đây:
 ///  1. Chạm phải dễ: nút cao >= 88-96 dp, cách nhau rõ, không có vùng chết gần mép.
-///  2. Nhìn phải thấy: nền tối sâu OLED (#0B0F19), thẻ bề mặt (#151B2B), viền tinh tế (#222D42),
-///     chữ vàng/trắng tương phản cao (WCAG AAA), cỡ chữ gốc đã lớn (không bắt người dùng tìm
-///     hệ số phóng đại), phân cấp thị giác rõ.
+///  2. Nhìn phải thấy: nền tối sâu Obsidian Midnight (#060911), thẻ Midnight Slate (#101726),
+///     viền thép xanh mảnh (#23304A), điểm nhấn Electric Sky (#38BDF8) + trắng sáng
+///     tương phản cao (WCAG AAA >= 7.0:1), phân cấp thị giác rõ.
 ///  3. Nghe phải đủ: mọi nút có `Semantics` tự mô tả (TalkBack đọc được), và mọi
 ///     thao tác quan trọng đều được xác nhận bằng lời chứ không bằng hình.
 library;
@@ -20,21 +20,21 @@ import '../engine/risk.dart';
 class Tone {
   Tone._();
 
-  static const bg = Color(0xFF0B0F19); // Nền tối sâu OLED
-  static const surface = Color(0xFF151B2B); // Thẻ bề mặt cao cấp
-  static const surfaceRaised = Color(0xFF1E2638); // Thẻ nổi / nâng
-  static const border = Color(0xFF222D42); // Viền tinh tế
-  static const borderLight = Color(0xFF334155); // Viền sáng phụ
+  static const bg = Color(0xFF060911); // Deep Obsidian Midnight
+  static const surface = Color(0xFF101726); // Midnight Slate
+  static const surfaceRaised = Color(0xFF182238); // Elevated Midnight Glass
+  static const border = Color(0xFF23304A); // Subtle Steel Blue hairline
+  static const borderLight = Color(0xFF33476B); // Active hairline
 
-  static const fg = Color(0xFFFFFFFF); // Trắng thuần tương phản cực đại
-  static const dim = Color(0xFFC4C9D4); // Chữ phụ xám sáng dễ đọc
+  static const fg = Color(0xFFF8FAFC); // Crisp Snow White
+  static const dim = Color(0xFFB8C7E0); // Cool Mist Silver (10.4:1+ trên surface)
 
-  // Điểm nhấn rực rỡ và dễ thấy (WCAG AAA)
-  static const accent = Color(0xFFFFD60A); // Vàng kim Electric Gold - hành động chính
-  static const cyan = Color(0xFF00E5FF); // Electric Cyan hiện đại
-  static const info = Color(0xFF32D74B); // Emerald Green
-  static const warning = Color(0xFFFF9F0A); // Amber Warning
-  static const critical = Color(0xFFFF8288); // Crimson Critical (WCAG AAA >= 7.0:1)
+  // Bảng nhấn Arctic Sky hiện đại nhưng vẫn giữ chuẩn WCAG AAA >= 7.0:1
+  static const accent = Color(0xFF38BDF8); // Electric Sky Blue
+  static const cyan = Color(0xFF67E8F9); // Luminous Ice Cyan
+  static const info = Color(0xFF34D399); // Emerald Mint
+  static const warning = Color(0xFFFBBF24); // Warm Solar Gold
+  static const critical = Color(0xFFFF8296); // Vivid Rose Coral (7.6:1+ trên surface)
 
   /// Tỷ số tương phản WCAG 2.1 giữa hai màu (công thức của W3C).
   ///
@@ -89,6 +89,8 @@ ThemeData buildTheme() {
     useMaterial3: true,
     brightness: Brightness.dark,
     scaffoldBackgroundColor: Tone.bg,
+    dividerColor: Tone.border,
+    cardColor: Tone.surface,
     colorScheme: const ColorScheme.dark(
       primary: Tone.accent,
       onPrimary: Colors.black,
@@ -139,6 +141,7 @@ class BigButton extends StatelessWidget {
     required this.onTap,
     this.onLongPress,
     this.icon,
+    this.iconAccent,
     this.hint,
     this.color = Tone.accent,
     this.filled = true,
@@ -150,6 +153,7 @@ class BigButton extends StatelessWidget {
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
   final IconData? icon;
+  final Color? iconAccent;
   final String? hint;
   final Color color;
   final bool filled;
@@ -158,15 +162,14 @@ class BigButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Lưới an toàn tương phản. Caller hay truyền `color: Tone.surface` với ý "nút
-    // này không tô nền"; công thức `fg = color` bên dưới biến CHỮ + ICON + VIỀN
-    // thành đúng màu nền của nút (tức vô hình). Nút outline không được phép lấy
-    // màu chữ trùng màu nền.
-    final onSurfaceBg = !filled && color == Tone.surface;
-    final fg = filled ? Colors.black : (onSurfaceBg ? Tone.fg : color);
-    final edge = filled
-        ? (isGlowing ? color : color.withValues(alpha: 0.9))
-        : (onSurfaceBg ? Tone.border : color.withValues(alpha: 0.75));
+    // Lưới an toàn tương phản: nền surface luôn dùng chữ Tone.fg bất kể filled.
+    final isSurfaceCard = color == Tone.surface;
+    final useFilledStyle = filled && !isSurfaceCard;
+    final fg = useFilledStyle ? Colors.black : (isSurfaceCard ? Tone.fg : color);
+    final edge = useFilledStyle
+        ? color.withValues(alpha: 0.9)
+        : (isSurfaceCard ? Tone.borderLight.withValues(alpha: 0.75) : color.withValues(alpha: 0.65));
+    final badgeTint = iconAccent ?? fg;
 
     final scale = MediaQuery.textScalerOf(context).scale(100) / 100;
     final screenH = MediaQuery.sizeOf(context).height;
@@ -174,14 +177,23 @@ class BigButton extends StatelessWidget {
     final showHint = hint != null && scale < 1.5 && screenH >= 700;
     final labelMaxLines = scale >= 2.5 ? 1 : 2;
     final showBadgeBox = icon != null && scale < 1.35;
+    final gradientColors = useFilledStyle && isGlowing && enabled
+        ? (color == Tone.critical
+            ? [color, const Color(0xFFFFA3B1)]
+            : [color, Tone.cyan])
+        : null;
 
     return Semantics(
       button: true,
       enabled: enabled,
       label: hint == null ? label : '$label. $hint',
       child: Material(
-        color: filled ? (enabled ? color : color.withValues(alpha: 0.55)) : Tone.surface,
-        borderRadius: BorderRadius.circular(22),
+        color: useFilledStyle
+            ? (gradientColors != null
+                ? Colors.transparent
+                : (enabled ? color : color.withValues(alpha: 0.55)))
+            : Tone.surface,
+        borderRadius: BorderRadius.circular(20),
         child: InkWell(
           onTap: enabled && onTap != null
               ? () {
@@ -195,122 +207,130 @@ class BigButton extends StatelessWidget {
                   onLongPress!();
                 }
               : null,
-          borderRadius: BorderRadius.circular(22),
+          borderRadius: BorderRadius.circular(20),
           child: ExcludeSemantics(
             child: Container(
               constraints: BoxConstraints(
-              minHeight: compact ? 96 : (isGlowing ? 104 : 98),
-              minWidth: double.infinity,
-            ),
-            padding: EdgeInsets.symmetric(
-              horizontal: scale >= 1.8 ? 14 : 18,
-              vertical: compact ? 12 : 15,
-            ),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(22),
-              border: Border.all(
-                color: edge,
-                width: filled ? (isGlowing ? 3.0 : 2.5) : 2.0,
+                minHeight: compact ? 74 : (isGlowing ? 88 : 80),
+                minWidth: double.infinity,
               ),
-              boxShadow: filled && enabled
-                  ? [
-                      BoxShadow(
-                        color: color.withValues(alpha: isGlowing ? 0.35 : 0.22),
-                        blurRadius: isGlowing ? 22 : 16,
-                        offset: const Offset(0, 6),
-                        spreadRadius: isGlowing ? 1.5 : 0,
-                      ),
-                    ]
-                  : null,
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                if (icon != null) ...[
-                  if (showBadgeBox)
-                    Container(
-                      width: 50,
-                      height: 50,
-                      decoration: BoxDecoration(
-                        color: filled
-                            ? Colors.black.withValues(alpha: 0.16)
-                            : (onSurfaceBg
-                                ? Tone.surfaceRaised
-                                : color.withValues(alpha: 0.16)),
-                        borderRadius: BorderRadius.circular(15),
-                        border: Border.all(
-                          color: filled
-                              ? Colors.black.withValues(alpha: 0.22)
-                              : color.withValues(alpha: 0.35),
-                          width: 1.2,
+              padding: EdgeInsets.symmetric(
+                horizontal: scale >= 1.8 ? 14 : 18,
+                vertical: compact ? 10 : 13,
+              ),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(20),
+                gradient: gradientColors != null
+                    ? LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: gradientColors,
+                      )
+                    : null,
+                border: Border.all(
+                  color: edge,
+                  width: useFilledStyle ? (isGlowing ? 1.5 : 1.4) : 1.2,
+                ),
+                boxShadow: useFilledStyle && enabled && isGlowing
+                    ? [
+                        BoxShadow(
+                          color: color.withValues(alpha: 0.22),
+                          blurRadius: 20,
+                          offset: const Offset(0, 6),
                         ),
-                      ),
-                      child: Icon(
+                      ]
+                    : null,
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  if (icon != null) ...[
+                    if (showBadgeBox)
+                      Container(
+                        width: 44,
+                        height: 44,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(14),
+                          color: useFilledStyle
+                              ? Colors.black.withValues(alpha: 0.14)
+                              : (isSurfaceCard
+                                  ? badgeTint.withValues(alpha: 0.14)
+                                  : color.withValues(alpha: 0.14)),
+                          border: useFilledStyle
+                              ? null
+                              : Border.all(
+                                  color: badgeTint.withValues(alpha: 0.30),
+                                  width: 1,
+                                ),
+                        ),
+                        child: Icon(
+                          icon,
+                          size: 23,
+                          color: enabled
+                              ? (useFilledStyle ? Colors.black : badgeTint)
+                              : fg.withValues(alpha: 0.4),
+                        ),
+                      )
+                    else
+                      Icon(
                         icon,
                         size: 28,
                         color: enabled ? fg : fg.withValues(alpha: 0.4),
                       ),
-                    )
-                  else
-                    Icon(
-                      icon,
-                      size: 30,
-                      color: enabled ? fg : fg.withValues(alpha: 0.4),
-                    ),
-                  const SizedBox(width: 14),
-                ],
-                Flexible(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: icon != null && showBadgeBox
-                        ? CrossAxisAlignment.start
-                        : CrossAxisAlignment.center,
-                    children: [
-                      Text(
-                        label,
-                        maxLines: labelMaxLines,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: icon != null && showBadgeBox
-                            ? TextAlign.left
-                            : TextAlign.center,
-                        style: TextStyle(
-                          fontSize: compact ? 23 : 24,
-                          fontWeight: FontWeight.w800,
-                          height: 1.18,
-                          color: enabled ? fg : fg.withValues(alpha: 0.4),
-                        ),
-                      ),
-                      if (showHint) ...[
-                        const SizedBox(height: 3),
+                    const SizedBox(width: 14),
+                  ],
+                  Flexible(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: icon != null && showBadgeBox
+                          ? CrossAxisAlignment.start
+                          : CrossAxisAlignment.center,
+                      children: [
                         Text(
-                          hint!,
-                          maxLines: 2,
+                          label,
+                          maxLines: labelMaxLines,
                           overflow: TextOverflow.ellipsis,
                           textAlign: icon != null && showBadgeBox
                               ? TextAlign.left
                               : TextAlign.center,
                           style: TextStyle(
-                            fontSize: 16,
-                            height: 1.25,
-                            color: (enabled ? fg : fg.withValues(alpha: 0.4))
-                                .withValues(alpha: 0.78),
+                            fontSize: compact ? 20 : 21,
+                            fontWeight: FontWeight.w800,
+                            height: 1.18,
+                            color: enabled ? fg : fg.withValues(alpha: 0.4),
                           ),
                         ),
+                        if (showHint) ...[
+                          const SizedBox(height: 3),
+                          Text(
+                            hint!,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: icon != null && showBadgeBox
+                                ? TextAlign.left
+                                : TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 16,
+                              height: 1.25,
+                              color: (enabled ? fg : fg.withValues(alpha: 0.4))
+                                  .withValues(alpha: 0.80),
+                            ),
+                          ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
-                ),
-                if (!filled && showBadgeBox) ...[
-                  const SizedBox(width: 8),
-                  Icon(
-                    Icons.chevron_right_rounded,
-                    size: 26,
-                    color: Tone.dim.withValues(alpha: 0.75),
-                  ),
+                  if (!useFilledStyle && showBadgeBox) ...[
+                    const SizedBox(width: 8),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 22,
+                      color: Tone.dim.withValues(alpha: 0.72),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
-          ),
           ),
         ),
       ),
@@ -328,32 +348,28 @@ class SectionTitle extends StatelessWidget {
   Widget build(BuildContext context) => Semantics(
     header: true,
     child: Padding(
-      padding: const EdgeInsets.only(top: 22, bottom: 10),
+      padding: const EdgeInsets.only(top: 20, bottom: 10),
       child: Row(
         children: [
           Container(
-            width: 5,
-            height: 24,
+            width: 4,
+            height: 20,
             decoration: BoxDecoration(
               color: Tone.accent,
-              borderRadius: BorderRadius.circular(4),
-              boxShadow: [
-                BoxShadow(
-                  color: Tone.accent.withValues(alpha: 0.45),
-                  blurRadius: 8,
-                ),
-              ],
+              borderRadius: BorderRadius.circular(3),
             ),
           ),
           const SizedBox(width: 10),
           if (icon != null) ...[
-            Icon(icon, size: 22, color: Tone.accent),
+            Icon(icon, size: 20, color: Tone.accent),
             const SizedBox(width: 8),
           ],
           Expanded(
             child: Text(
               text,
-              style: Theme.of(context).textTheme.headlineMedium,
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                fontWeight: FontWeight.w800,
+              ),
             ),
           ),
         ],
@@ -401,80 +417,61 @@ class ChoiceRow extends StatelessWidget {
       selected: selected,
       label: hint == null ? label : '$label. $hint',
       child: Material(
-        color: selected ? Tone.accent.withValues(alpha: 0.14) : Tone.surface,
-        borderRadius: BorderRadius.circular(20),
+        color: selected ? Tone.surfaceRaised : Tone.surface,
+        borderRadius: BorderRadius.circular(18),
         child: InkWell(
           onTap: () {
             HapticFeedback.selectionClick();
             onTap();
           },
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(18),
           child: ExcludeSemantics(
             child: Container(
-              constraints: const BoxConstraints(minHeight: 96),
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(
-                color: selected ? Tone.accent : Tone.border,
-                width: selected ? 2.5 : 1.5,
+              constraints: const BoxConstraints(minHeight: 84),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(
+                  color: selected ? Tone.accent : Tone.border,
+                  width: selected ? 1.8 : 1.2,
+                ),
               ),
-              boxShadow: selected
-                  ? [
-                      BoxShadow(
-                        color: Tone.accent.withValues(alpha: 0.08),
-                        blurRadius: 10,
-                        offset: const Offset(0, 3),
-                      ),
-                    ]
-                  : null,
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 32,
-                  height: 32,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: selected
-                        ? Tone.accent.withValues(alpha: 0.2)
-                        : Tone.surfaceRaised,
-                  ),
-                  child: Icon(
+              child: Row(
+                children: [
+                  Icon(
                     selected
                         ? Icons.radio_button_checked_rounded
                         : Icons.radio_button_off_rounded,
                     size: 24,
                     color: selected ? Tone.accent : Tone.dim,
                   ),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        label,
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w700,
-                          color: selected ? Tone.accent : Tone.fg,
-                        ),
-                      ),
-                      if (hint != null) ...[
-                        const SizedBox(height: 3),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
                         Text(
-                          hint!,
-                          style: const TextStyle(fontSize: 16, color: Tone.dim),
+                          label,
+                          style: TextStyle(
+                            fontSize: 19,
+                            fontWeight: FontWeight.w700,
+                            color: selected ? Tone.accent : Tone.fg,
+                          ),
                         ),
+                        if (hint != null) ...[
+                          const SizedBox(height: 3),
+                          Text(
+                            hint!,
+                            style: const TextStyle(fontSize: 16, color: Tone.dim, height: 1.3),
+                          ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
           ),
         ),
       ),
@@ -507,94 +504,83 @@ class BigSwitchRow extends StatelessWidget {
         label: hint == null ? label : '$label. $hint',
         child: Material(
           color: value ? Tone.surfaceRaised : Tone.surface,
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(18),
           child: InkWell(
             onTap: () {
               HapticFeedback.selectionClick();
               onChanged(!value);
             },
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: BorderRadius.circular(18),
             child: ExcludeSemantics(
               child: Container(
-                constraints: const BoxConstraints(minHeight: 96),
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(
-                  color: value ? Tone.accent.withValues(alpha: 0.75) : Tone.border,
-                  width: value ? 2.0 : 1.5,
+                constraints: const BoxConstraints(minHeight: 84),
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(
+                    color: value ? Tone.accent.withValues(alpha: 0.7) : Tone.border,
+                    width: value ? 1.8 : 1.2,
+                  ),
                 ),
-                boxShadow: value
-                    ? [
-                        BoxShadow(
-                          color: Tone.accent.withValues(alpha: 0.10),
-                          blurRadius: 12,
-                          offset: const Offset(0, 3),
-                        ),
-                      ]
-                    : null,
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          label,
-                          style: const TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.w700,
-                            color: Tone.fg,
-                          ),
-                        ),
-                        if (hint != null) ...[
-                          const SizedBox(height: 3),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
                           Text(
-                            hint!,
-                            style: const TextStyle(fontSize: 16, color: Tone.dim),
+                            label,
+                            style: const TextStyle(
+                              fontSize: 19,
+                              fontWeight: FontWeight.w700,
+                              color: Tone.fg,
+                            ),
                           ),
+                          if (hint != null) ...[
+                            const SizedBox(height: 3),
+                            Text(
+                              hint!,
+                              style: const TextStyle(fontSize: 16, color: Tone.dim, height: 1.3),
+                            ),
+                          ],
                         ],
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  // Huy hiệu trạng thái chữ nổi bật BẬT / TẮT
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                    decoration: BoxDecoration(
-                      color: value ? Tone.accent.withValues(alpha: 0.20) : Tone.surfaceRaised,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: value ? Tone.accent.withValues(alpha: 0.6) : Tone.border,
-                        width: 1,
                       ),
                     ),
-                    child: Text(
-                      value ? 'BẬT' : 'TẮT',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w800,
-                        color: value ? Tone.accent : Tone.dim,
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: value ? Tone.accent.withValues(alpha: 0.18) : Tone.bg,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: value ? Tone.accent.withValues(alpha: 0.55) : Tone.border,
+                        ),
+                      ),
+                      child: Text(
+                        value ? 'BẬT' : 'TẮT',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                          color: value ? Tone.accent : Tone.dim,
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 6),
-                  // ExcludeSemantics để TalkBack chỉ đọc 1 node cho cả hàng
-                  ExcludeSemantics(
-                    child: IgnorePointer(
-                      child: Switch(
-                        value: value,
-                        onChanged: null,
-                        activeThumbColor: Tone.accent,
-                        activeTrackColor: Tone.accent.withValues(alpha: 0.35),
+                    const SizedBox(width: 6),
+                    // ExcludeSemantics để TalkBack chỉ đọc 1 node cho cả hàng
+                    ExcludeSemantics(
+                      child: IgnorePointer(
+                        child: Switch(
+                          value: value,
+                          onChanged: null,
+                          activeThumbColor: Tone.accent,
+                          activeTrackColor: Tone.accent.withValues(alpha: 0.35),
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
             ),
           ),
         ),
@@ -603,7 +589,7 @@ class BigSwitchRow extends StatelessWidget {
   }
 }
 
-/// Dòng trạng thái hiện đại kèm chấm phát sáng (pulsing/glow indicator).
+/// Dòng trạng thái gọn nhẹ kèm icon hoặc chấm chỉ báo.
 class StatusChip extends StatelessWidget {
   const StatusChip({
     super.key,
@@ -621,43 +607,26 @@ class StatusChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      margin: const EdgeInsets.only(right: 8, bottom: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+      margin: const EdgeInsets.only(right: 6, bottom: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: Tone.surface,
-        borderRadius: BorderRadius.circular(30),
-        border: Border.all(color: color.withValues(alpha: 0.75), width: 1.8),
-        boxShadow: [
-          BoxShadow(
-            color: color.withValues(alpha: 0.14),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        color: color.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: color.withValues(alpha: 0.28), width: 1.0),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (icon != null) ...[
-            Icon(icon, size: 17, color: color),
-            const SizedBox(width: 7),
+            Icon(icon, size: 16, color: color),
+            const SizedBox(width: 6),
           ] else if (showDot) ...[
             Container(
-              width: 8,
-              height: 8,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: color,
-                boxShadow: [
-                  BoxShadow(
-                    color: color.withValues(alpha: 0.8),
-                    blurRadius: 6,
-                    spreadRadius: 1,
-                  ),
-                ],
-              ),
+              width: 7,
+              height: 7,
+              decoration: BoxDecoration(shape: BoxShape.circle, color: color),
             ),
-            const SizedBox(width: 7),
+            const SizedBox(width: 6),
           ],
           Flexible(
             child: Text(
@@ -838,29 +807,12 @@ class AuthorsCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      margin: const EdgeInsets.symmetric(vertical: 8),
-      padding: EdgeInsets.all(compact ? 14 : 18),
+      margin: const EdgeInsets.symmetric(vertical: 6),
+      padding: EdgeInsets.all(compact ? 14 : 16),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Tone.surfaceRaised,
-            Tone.surface,
-          ],
-        ),
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(
-          color: Tone.cyan.withValues(alpha: 0.4),
-          width: 1.6,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Tone.cyan.withValues(alpha: 0.06),
-            blurRadius: 16,
-            offset: const Offset(0, 4),
-          ),
-        ],
+        color: Tone.surface,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: Tone.border, width: 1.2),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -870,17 +822,13 @@ class AuthorsCard extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: Tone.cyan.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: Tone.cyan.withValues(alpha: 0.4),
-                    width: 1.2,
-                  ),
+                  color: Tone.cyan.withValues(alpha: 0.14),
+                  shape: BoxShape.circle,
                 ),
                 child: const Icon(
                   Icons.school_rounded,
                   color: Tone.cyan,
-                  size: 24,
+                  size: 20,
                 ),
               ),
               const SizedBox(width: 12),
@@ -889,21 +837,20 @@ class AuthorsCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'TÁC GIẢ ĐỀ TÀI',
+                      'Nhóm tác giả đề tài KHKT',
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w800,
                         color: Tone.cyan,
-                        letterSpacing: 0.8,
                       ),
                     ),
                     SizedBox(height: 2),
                     Text(
                       'Lớp 12A1 • THPT Chu Văn An - Thái Nguyên',
                       style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                        color: Tone.fg,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: Tone.dim,
                       ),
                     ),
                   ],
@@ -911,12 +858,12 @@ class AuthorsCard extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(
-              color: Tone.bg.withValues(alpha: 0.6),
-              borderRadius: BorderRadius.circular(16),
+              color: Tone.bg.withValues(alpha: 0.5),
+              borderRadius: BorderRadius.circular(14),
               border: Border.all(color: Tone.border),
             ),
             child: const Column(

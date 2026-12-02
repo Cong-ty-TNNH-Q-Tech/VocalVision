@@ -11,7 +11,6 @@
 library;
 
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
@@ -160,6 +159,6 @@ class SelfCheck {
   /// In báo cáo rồi thoát. `exit` chấp nhận được ở đây vì self-test là chế độ chạy
   /// một lần từ dòng lệnh, không phải đường đi của người dùng.
   void finish() {
-    exit(ok ? 0 : 1);
+    exitSelfTest(ok ? 0 : 1);
   }
 }

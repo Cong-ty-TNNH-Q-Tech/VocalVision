@@ -88,10 +88,124 @@ class _VocalVisionAppState extends State<VocalVisionApp> {
     builder: (context, child) {
       final controller = _controller;
       if (child == null) return const SizedBox.shrink();
-      if (controller == null) return child;
-      return GuardScope(controller: controller, child: child);
+      final wrapped = controller == null ? child : GuardScope(controller: controller, child: child);
+      if (!kIsWeb) return wrapped;
+      return _WebMobilePreviewFrame(child: wrapped);
     },
     home: _shell,
+  );
+}
+
+/// Khung mô phỏng điện thoại cho bản Flutter Web trên màn hình máy tính rộng,
+/// giữ đúng tỉ lệ 412px mobile nhưng vẫn cho phép chuyển sang toàn màn hình.
+class _WebMobilePreviewFrame extends StatefulWidget {
+  const _WebMobilePreviewFrame({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_WebMobilePreviewFrame> createState() => _WebMobilePreviewFrameState();
+}
+
+class _WebMobilePreviewFrameState extends State<_WebMobilePreviewFrame> {
+  bool _fullWidth = false;
+
+  Widget _toggleChip() => Positioned(
+    top: 14,
+    right: 16,
+    child: Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(999),
+        onTap: () => setState(() => _fullWidth = !_fullWidth),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          decoration: BoxDecoration(
+            color: Tone.surfaceRaised.withValues(alpha: 0.92),
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: Tone.border),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                _fullWidth ? Icons.smartphone_rounded : Icons.fullscreen_rounded,
+                size: 16,
+                color: Tone.accent,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                _fullWidth ? 'Khung điện thoại' : 'Toàn màn hình',
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: Tone.fg,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      if (constraints.maxWidth <= 500) {
+        return widget.child;
+      }
+      if (_fullWidth) {
+        return Stack(
+          children: [
+            Positioned.fill(child: widget.child),
+            _toggleChip(),
+          ],
+        );
+      }
+      const double frameWidth = 412;
+      final double frameHeight = (constraints.maxHeight - 44).clamp(620.0, 860.0);
+      final baseMedia = MediaQuery.of(context);
+      return ColoredBox(
+        color: const Color(0xFF03060C),
+        child: Stack(
+          children: [
+            Center(
+              child: Container(
+                width: frameWidth,
+                height: frameHeight,
+                decoration: BoxDecoration(
+                  color: Tone.bg,
+                  borderRadius: BorderRadius.circular(36),
+                  border: Border.all(color: const Color(0xFF1E2E4A), width: 3),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Tone.accent.withValues(alpha: 0.10),
+                      blurRadius: 40,
+                      spreadRadius: 2,
+                    ),
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.72),
+                      blurRadius: 36,
+                      spreadRadius: 4,
+                      offset: const Offset(0, 14),
+                    ),
+                  ],
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(32),
+                  child: MediaQuery(
+                    data: baseMedia.copyWith(size: Size(frameWidth, frameHeight)),
+                    child: widget.child,
+                  ),
+                ),
+              ),
+            ),
+            _toggleChip(),
+          ],
+        ),
+      );
+    },
   );
 }
 

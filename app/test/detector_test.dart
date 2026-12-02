@@ -193,4 +193,115 @@ void main() {
     expect(got.length, 1);
     expect(got.single.cocoId, 7);
   });
+
+  group('decodeYoloEnd2End ([1, N, 6] NMS-free)', () {
+    test('giải mã xyxy ngược letterbox trên ảnh không vuông 810x1080', () {
+      // 810x1080 -> ratio = 640/1080 = 16/27, padLeft = 80, padTop = 0
+      final lb = letterboxParams(810, 1080);
+      final out = Float32List(18); // 3 rows x 6 cols
+      // Hàng 0: hộp ở giữa [200, 100, 400, 500] (letterbox) -> lớp 0, score 0.92
+      out[0] = 200;
+      out[1] = 100;
+      out[2] = 400;
+      out[3] = 500;
+      out[4] = 0.92;
+      out[5] = 0.0;
+      // Hàng 1: score thấp hơn -> lớp 5, score 0.85
+      out[6] = 80;
+      out[7] = 0;
+      out[8] = 560;
+      out[9] = 640;
+      out[10] = 0.85;
+      out[11] = 5.0;
+      // Hàng 2: dưới ngưỡng conf -> bị lọc
+      out[12] = 100;
+      out[13] = 100;
+      out[14] = 200;
+      out[15] = 200;
+      out[16] = 0.20;
+      out[17] = 2.0;
+
+      final got = decodeYoloEnd2End(
+        out,
+        lb: lb,
+        imgW: 810,
+        imgH: 1080,
+        conf: 0.35,
+        numClasses: 80,
+      );
+      expect(got.length, 2);
+      expect(got[0].cocoId, 0);
+      expect(got[0].conf, closeTo(0.92, 1e-6));
+      expect(got[0].box.x1, closeTo((200 - 80) / lb.ratio, pxTol));
+      expect(got[0].box.y1, closeTo(100 / lb.ratio, pxTol));
+      expect(got[0].box.x2, closeTo((400 - 80) / lb.ratio, pxTol));
+      expect(got[0].box.y2, closeTo(500 / lb.ratio, pxTol));
+
+      expect(got[1].cocoId, 5);
+      expect(got[1].box.x1, closeTo(0.0, pxTol));
+      expect(got[1].box.x2, closeTo(810.0, pxTol));
+      expect(got[1].box.y2, closeTo(1080.0, pxTol));
+    });
+
+    test('bỏ qua NaN, classId ngoài biên, hộp thoái hóa và lọc cross-class overlap', () {
+      final lb = letterboxParams(640, 640);
+      final out = Float32List(6 * 6);
+      void setRow(int i, List<double> row) {
+        for (var j = 0; j < 6; j++) {
+          out[i * 6 + j] = row[j];
+        }
+      }
+
+      // 0: NaN score -> bỏ
+      setRow(0, [10, 10, 100, 100, double.nan, 0]);
+      // 1: classId >= numClasses -> bỏ
+      setRow(1, [10, 10, 100, 100, 0.9, 80]);
+      // 2: classId < 0 -> bỏ
+      setRow(2, [10, 10, 100, 100, 0.9, -1]);
+      // 3: hộp thoái hóa x2 <= x1 -> bỏ
+      setRow(3, [120, 10, 100, 100, 0.9, 1]);
+      // 4 & 5: hai lớp khác nhau trùng khít vị trí -> giữ lớp score cao hơn
+      setRow(4, [100, 100, 200, 300, 0.65, 2]);
+      setRow(5, [102, 102, 198, 298, 0.88, 7]);
+
+      final got = decodeYoloEnd2End(
+        out,
+        lb: lb,
+        imgW: 640,
+        imgH: 640,
+        conf: 0.35,
+        crossClassIouThr: 0.65,
+        numClasses: 80,
+      );
+      expect(got.length, 1);
+      expect(got.single.cocoId, 7);
+      expect(got.single.conf, closeTo(0.88, 1e-6));
+    });
+
+    test('tôn trọng maxDet và sắp xếp giảm dần theo conf', () {
+      final lb = letterboxParams(640, 640);
+      final out = Float32List(4 * 6);
+      final scores = [0.40, 0.95, 0.60, 0.80];
+      for (var i = 0; i < 4; i++) {
+        out[i * 6 + 0] = i * 50.0;
+        out[i * 6 + 1] = 10.0;
+        out[i * 6 + 2] = i * 50.0 + 40.0;
+        out[i * 6 + 3] = 90.0;
+        out[i * 6 + 4] = scores[i];
+        out[i * 6 + 5] = 0.0;
+      }
+      final got = decodeYoloEnd2End(
+        out,
+        lb: lb,
+        imgW: 640,
+        imgH: 640,
+        conf: 0.35,
+        maxDet: 2,
+        numClasses: 80,
+      );
+      expect(got.length, 2);
+      expect(got[0].conf, closeTo(0.95, 1e-6));
+      expect(got[1].conf, closeTo(0.80, 1e-6));
+    });
+  });
 }

@@ -13,8 +13,7 @@
 ///    `VieNeuComposer` / `SpeechWorker` (Piper VITS).
 library;
 
-import 'dart:io' show Platform;
-
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/services.dart';
 
 import 'speech_worker.dart';
@@ -83,11 +82,6 @@ class SystemTtsClient {
     }
   }
 
-  static bool get _isAndroidPlatform {
-    try {
-      return Platform.isAndroid;
-    } catch (_) {
-      return false;
-    }
-  }
+  static bool get _isAndroidPlatform =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 }

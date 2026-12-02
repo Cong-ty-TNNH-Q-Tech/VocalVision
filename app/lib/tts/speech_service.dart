@@ -13,7 +13,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:audioplayers/audioplayers.dart';
-import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
+import 'package:flutter/foundation.dart' show debugPrint, kIsWeb, visibleForTesting;
 import 'package:flutter/services.dart' show HapticFeedback;
 
 import '../engine/geometry.dart';
@@ -23,6 +23,7 @@ import 'speech_worker.dart';
 import 'tts_assets.dart';
 import 'vieneu_composer.dart';
 import 'wav.dart';
+import 'web_voice_bridge.dart';
 
 /// Một câu cần đọc.
 class Utterance {
@@ -106,8 +107,10 @@ class PlayerAudioOut implements AudioOut {
     _player.setReleaseMode(ReleaseMode.stop);
     try {
       _player.setVolume(1.0);
-      AudioPlayer.global.setAudioContext(_audioContext);
-      _player.setAudioContext(_audioContext);
+      if (!kIsWeb) {
+        AudioPlayer.global.setAudioContext(_audioContext);
+        _player.setAudioContext(_audioContext);
+      }
     } catch (_) {
       // Bỏ qua trên các nền tảng không hỗ trợ AudioContext (Windows/Linux/Web)
     }
@@ -126,7 +129,7 @@ class PlayerAudioOut implements AudioOut {
     final done = Completer<void>();
     _done = done;
     try {
-      await _player.play(BytesSource(wav));
+      await _player.play(BytesSource(wav, mimeType: 'audio/wav'));
       // Tối ưu hóa độ trễ: dùng completer khi phát xong; nếu driver trễ khởi động
       // cho phép biên độ an toàn (+1500ms) để không bị ngắt cụt câu trên thiết bị thật.
       final maxWaitMs = math.max(500, (seconds * 1000).round() + 1500);
@@ -156,6 +159,20 @@ class PlayerAudioOut implements AudioOut {
     _subState = null;
     await _player.dispose();
   }
+}
+
+/// Loa trình duyệt dùng Web Audio API / Blob URL thay cho URI %encoded của `audioplayers_web`.
+class WebAudioOut implements AudioOut {
+  @override
+  Future<void> play(Uint8List wav, double seconds) async {
+    await playWebWav(wav, seconds);
+  }
+
+  @override
+  Future<void> stop() => stopWebAudio();
+
+  @override
+  Future<void> dispose() => stopWebAudio();
 }
 
 /// Bộ tổng hợp dự phòng thuần Dart (dùng kho giọng VieNeu) trong trường hợp hiếm
@@ -200,7 +217,7 @@ class SpeechService {
     this.threads = 2,
     this.synthTimeout = const Duration(seconds: 8),
   })  : _speed = speed,
-        _out = out ?? PlayerAudioOut();
+        _out = out ?? (kIsWeb ? WebAudioOut() : PlayerAudioOut());
 
   double _speed;
 
@@ -546,6 +563,15 @@ class SpeechService {
           // vào `'$e'.contains('hủy')` thì sửa một dấu câu cũng biến mỗi lần cancel
           // thành một "lỗi loa", đủ 3 lần là app tự báo mất giọng giữa ca.
           if (e is UtteranceCancelled) continue;
+          if (kIsWeb) {
+            final webLang = _language.startsWith('en') ? 'en-US' : 'vi-VN';
+            final spokenWeb = await speakWebText(u.text, speed: speed, lang: webLang);
+            if (spokenWeb && generation == _generation) {
+              _voiceFailures = 0;
+              spokenCount++;
+              continue;
+            }
+          }
           if (!worker.healthy) {
             _phase = SpeechPhase.broken;
             _error = '$e';
