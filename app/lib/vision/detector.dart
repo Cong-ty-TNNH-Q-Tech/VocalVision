@@ -7,8 +7,7 @@ library;
 
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart'
-    show TargetPlatform, debugPrint, defaultTargetPlatform, kIsWeb;
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_onnxruntime/flutter_onnxruntime.dart';
 
@@ -77,28 +76,11 @@ class YoloDetector {
 
   bool _disposed = false;
 
-  static Future<List<OrtProvider>> _pickPreferredProviders(OnnxRuntime ort) async {
-    var availableUpper = <String>{};
-    try {
-      final raw = await ort.getAvailableProviders();
-      availableUpper = raw.map((e) => e.name.toUpperCase()).toSet();
-    } catch (_) {}
-
-    bool has(String needle) =>
-        availableUpper.isEmpty || availableUpper.any((p) => p.contains(needle));
-
-    final chosen = <OrtProvider>[];
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-      if (has('XNNPACK')) chosen.add(OrtProvider.XNNPACK);
-      if (has('NNAPI')) chosen.add(OrtProvider.NNAPI);
-    } else if (!kIsWeb) {
-      if (has('XNNPACK')) chosen.add(OrtProvider.XNNPACK);
-    }
-    if (!chosen.contains(OrtProvider.CPU)) {
-      chosen.add(OrtProvider.CPU);
-    }
-    return chosen;
-  }
+  /// Dùng CPU EP chuẩn của ONNX Runtime (ARM64 NEON + KleidiAI trên Android):
+  /// tránh NNAPI/XNNPACK xung đột với op TopK/Mod của YOLO26 End-to-End trên
+  /// nhiều dòng chip Android thực tế.
+  static Future<List<OrtProvider>> _pickPreferredProviders(OnnxRuntime ort) async =>
+      const [OrtProvider.CPU];
 
   /// Kiểm tra một asset ONNX có tồn tại trong bundle hay chưa mà không ném lỗi.
   static Future<bool> hasAsset(String assetKey) async {

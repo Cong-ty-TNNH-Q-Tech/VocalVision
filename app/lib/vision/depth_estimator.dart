@@ -11,8 +11,7 @@ library;
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart'
-    show TargetPlatform, debugPrint, defaultTargetPlatform, kIsWeb;
+import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:flutter_onnxruntime/flutter_onnxruntime.dart';
 
 import '../engine/alert_engine.dart';
@@ -677,26 +676,10 @@ class DepthEstimator {
   final Float32List _buf;
   bool _disposed = false;
 
-  static Future<List<OrtProvider>> _pickProviders(OnnxRuntime ort) async {
-    var availableUpper = <String>{};
-    try {
-      final raw = await ort.getAvailableProviders();
-      availableUpper = raw.map((e) => e.name.toUpperCase()).toSet();
-    } catch (_) {}
-    bool has(String needle) =>
-        availableUpper.isEmpty || availableUpper.any((p) => p.contains(needle));
-
-    final chosen = <OrtProvider>[];
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-      if (has('XNNPACK')) chosen.add(OrtProvider.XNNPACK);
-    } else if (!kIsWeb) {
-      if (has('XNNPACK')) chosen.add(OrtProvider.XNNPACK);
-    }
-    if (!chosen.contains(OrtProvider.CPU)) {
-      chosen.add(OrtProvider.CPU);
-    }
-    return chosen;
-  }
+  /// Dùng CPU EP ổn định với mô hình Depth đã lượng tử hóa (`ConvInteger` / `MatMulInteger`),
+  /// đồng thời tắt arena (`useArena: false`) để tránh giữ RAM lớn dài hạn trên Android.
+  static Future<List<OrtProvider>> _pickProviders(OnnxRuntime ort) async =>
+      const [OrtProvider.CPU];
 
   /// Nạp model từ asset. Trả về `null` an toàn nếu thiếu file hoặc thiết bị không hỗ trợ.
   static Future<DepthEstimator?> load({
@@ -717,7 +700,7 @@ class DepthEstimator {
             intraOpNumThreads: threads,
             interOpNumThreads: 1,
             providers: providers,
-            useArena: true,
+            useArena: false,
           ),
         );
         activeProv = providers.map((p) => p.name).join(',');
@@ -732,7 +715,7 @@ class DepthEstimator {
             intraOpNumThreads: threads,
             interOpNumThreads: 1,
             providers: const [OrtProvider.CPU],
-            useArena: true,
+            useArena: false,
           ),
         );
         activeProv = 'CPU';

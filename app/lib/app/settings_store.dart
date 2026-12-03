@@ -83,8 +83,9 @@ class SettingsStore {
   String get visionModel => _prefs.getString(_kVisionModel) ?? 'coco';
   Future<void> setVisionModel(String m) => _prefs.setString(_kVisionModel, m);
 
-  /// Kết hợp Depth Anything V2 Small ONNX để đo khoảng cách & phát hiện vật cản lạ. Mặc định bật.
-  bool get depthAssist => _prefs.getBool(_kDepthAssist) ?? true;
+  /// Kết hợp Depth Anything V2 Small ONNX để đo khoảng cách & phát hiện vật cản lạ.
+  /// Mặc định tắt để tối ưu RAM/FPS trên điện thoại tầm trung (nạp lười khi người dùng bật).
+  bool get depthAssist => _prefs.getBool(_kDepthAssist) ?? false;
   Future<void> setDepthAssist(bool v) => _prefs.setBool(_kDepthAssist, v);
 
   bool get muted => _prefs.getBool(_kMuted) ?? false;

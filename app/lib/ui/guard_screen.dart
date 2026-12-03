@@ -173,19 +173,7 @@ class _GuardScreenState extends State<GuardScreen> {
                   ),
                   child: Column(
                     children: [
-                      GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        excludeFromSemantics: true,
-                        onTap: _handleBlindTap,
-                        onLongPress: () {
-                          HapticFeedback.heavyImpact();
-                          c.toggleVoiceCommand();
-                        },
-                        onVerticalDragStart: _onVerticalDragStart,
-                        onVerticalDragUpdate: _onVerticalDragUpdate,
-                        onVerticalDragEnd: _onVerticalDragEnd,
-                        child: _statusRow(c),
-                      ),
+                      _statusRow(c),
                       SizedBox(height: gap),
                       Expanded(child: _frameView(context, c)),
                       SizedBox(height: gap),
@@ -393,6 +381,17 @@ class _GuardScreenState extends State<GuardScreen> {
     );
   }
 
+  static double _previewAspect(GuardController c) {
+    final cam = c.source?.cameraController;
+    if (cam != null && cam.value.isInitialized) {
+      final raw = cam.value.aspectRatio;
+      if (raw.isFinite && raw > 0) {
+        return raw > 1.0 ? (1.0 / raw) : raw;
+      }
+    }
+    return c.lastAspect > 0 ? c.lastAspect : (3 / 4);
+  }
+
   Widget _frameView(BuildContext context, GuardController c) {
     final hint = c.isListeningVoice
         ? 'Đang nghe lệnh giọng nói...'
@@ -470,36 +469,27 @@ class _GuardScreenState extends State<GuardScreen> {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              // 1. Live Camera Preview (khi có camera thật và người dùng bật xem camera)
-              if (hasLivePreview) ...[
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(23),
-                  child: Center(
-                    child: AspectRatio(
-                      aspectRatio: c.lastAspect <= 0 ? (4 / 3) : c.lastAspect,
-                      child: CameraPreview(c.source!.cameraController!),
-                    ),
-                  ),
-                ),
-                Container(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(23),
-                    color: Colors.black.withValues(alpha: 0.14),
-                  ),
-                ),
-              ],
-
-              // 2. HUD Radar hành lang & Hộp vật thể AI tràn toàn khung nhận diện
+              // 1 & 2. Camera Preview thật (khóa đúng tỉ lệ dọc) + HUD Radar / hộp AI đồng trục
               if (hasLivePreview)
                 Center(
-                  child: AspectRatio(
-                    aspectRatio: c.lastAspect <= 0 ? (4 / 3) : c.lastAspect,
-                    child: RepaintBoundary(
-                      child: CustomPaint(
-                        painter: _BoxOverlay(
-                          c.lastObjects,
-                          depthHazards: c.lastDepthAnalysis?.hazards ?? const [],
-                        ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(23),
+                    child: AspectRatio(
+                      aspectRatio: _previewAspect(c),
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          CameraPreview(c.source!.cameraController!),
+                          ColoredBox(color: Colors.black.withValues(alpha: 0.14)),
+                          RepaintBoundary(
+                            child: CustomPaint(
+                              painter: _BoxOverlay(
+                                c.lastObjects,
+                                depthHazards: c.lastDepthAnalysis?.hazards ?? const [],
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),

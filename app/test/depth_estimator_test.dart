@@ -1,6 +1,8 @@
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:vocal_vision/app/settings_store.dart';
 import 'package:vocal_vision/engine/alert_engine.dart';
 import 'package:vocal_vision/engine/class_spec.dart';
 import 'package:vocal_vision/engine/classes_generated.dart';
@@ -218,5 +220,18 @@ void main() {
     expect(shouldSuppressCrossClassPair(85, 0, 86), isFalse);
     // Confidence uu tien -0.05 cho vat can VN
     expect(effectiveConfForClass(81, 0.35, 86), closeTo(0.30, 1e-6));
+  });
+
+  test('SettingsStore.depthAssist mac dinh tat de toi uu RAM mobile va luu khi bat', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final store = SettingsStore(prefs);
+    expect(store.depthAssist, isFalse);
+
+    await store.setDepthAssist(true);
+    expect(store.depthAssist, isTrue);
+
+    await store.setDepthAssist(false);
+    expect(store.depthAssist, isFalse);
   });
 }

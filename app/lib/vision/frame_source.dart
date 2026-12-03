@@ -234,7 +234,7 @@ class ReplayFrameSource implements FrameSource {
 /// ngay lập tức khi mở camera. Để null để CameraX tự chọn dải tối ưu của phần cứng.
 class CameraFrameSource implements FrameSource {
   CameraFrameSource({
-    this.preset = ResolutionPreset.high,
+    this.preset = ResolutionPreset.medium,
     this.targetFps,
     CameraLensDirection initialLensDirection = CameraLensDirection.back,
   }) : _currentLens = initialLensDirection;

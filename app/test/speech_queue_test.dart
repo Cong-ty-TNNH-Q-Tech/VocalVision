@@ -725,7 +725,7 @@ void main() {
       expect(res2.alerts.first.key, equals(alert.key));
     });
 
-    test('GuardController xử lý vòng đời ứng dụng: vào nền thì tạm dừng và phát thông báo', () async {
+    test('GuardController xử lý vòng đời ứng dụng: inactive không tắt camera, paused mới tạm dừng', () async {
       SharedPreferences.setMockInitialValues({});
       final pref = await SharedPreferences.getInstance();
       final store = SettingsStore(pref);
@@ -733,6 +733,11 @@ void main() {
       final controller = GuardController(speech: speech, store: store);
 
       controller.phase = GuardPhase.running;
+      // Khi hiện hộp thoại xin quyền Camera/Micro hoặc kéo thanh thông báo, Android phát inactive
+      controller.didChangeAppLifecycleState(AppLifecycleState.inactive);
+      expect(controller.phase, GuardPhase.running);
+
+      // Khi thực sự chuyển ứng dụng sang nền, Android phát paused
       controller.didChangeAppLifecycleState(AppLifecycleState.paused);
 
       expect(controller.phase, isNot(GuardPhase.running));

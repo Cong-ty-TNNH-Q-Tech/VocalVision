@@ -171,9 +171,8 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
   List<TrackedObject> lastObjects = const [];
   final List<AlertLine> log = [];
 
-  /// Tỉ lệ ngang/dọc của khung hình gần nhất - overlay vẽ hộp phải dùng đúng tỉ lệ
-  /// này thì hộp mới nằm trúng chỗ người dùng cảm nhận được.
-  double lastAspect = 4 / 3;
+  /// Tỉ lệ ngang/dọc của khung hình gần nhất - mặc định 3/4 (dọc) khớp màn hình dọc Android.
+  double lastAspect = 3 / 4;
 
   bool _busy = false;
   bool _describePending = false;
@@ -269,7 +268,7 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
           rethrow;
         }
       }
-      if (!kIsWeb && depthEstimator == null) {
+      if (!kIsWeb && store.depthAssist && depthEstimator == null) {
         depthEstimator = await DepthEstimator.load(threads: 2);
         depthModelAvailable = depthEstimator != null;
       }
@@ -616,7 +615,7 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
     _watchdog?.cancel();
     _watchdogFrames = framesProcessed;
     _watchdogStalls = 0;
-    _watchdog = Timer.periodic(const Duration(seconds: 3), (_) {
+    _watchdog = Timer.periodic(const Duration(seconds: 4), (_) {
       if (_disposed || phase != GuardPhase.running) return;
       if (framesProcessed > _watchdogFrames) {
         _watchdogFrames = framesProcessed;
@@ -624,20 +623,16 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
         return;
       }
       _watchdogStalls++;
-      // Nhịp ĐẦU TIÊN (3 s): chưa nói gì cả. `framesProcessed` chỉ tăng khi
-      // `_process` XONG, nên một lần suy luận đầu chậm (mmap model, máy nóng,
-      // khung trước đang bận) là đủ vượt 3 s. Báo động sớm thì người mù đứng
-      // khựng giữa đường vì một lời kêu oan - mà `announce` còn cắt mất cảnh báo
-      // vật cản thật đang xếp hàng sau nó.
-      if (_watchdogStalls == 2) {
-        // 6 s: cảnh báo NHẸ, vào hàng đợi thường (không preempt) để câu nào quan
-        // trọng hơn vẫn được nói trước.
+      // Nhịp 4 s: nới ngưỡng để máy Android tầm trung chạy YOLO26m trên CPU
+      // không bị hiểu nhầm là treo camera khi một khung suy luận mất > 2-3 giây.
+      if (_watchdogStalls == 4) {
+        // 16 s: cảnh báo nhẹ vào hàng đợi thường
         HapticFeedback.mediumImpact();
         statusMessage = 'Chậm: chưa nhận được khung hình mới.';
         speech.enqueue(const Utterance('Chưa nhận được khung hình mới.', tag: 'watchdog'));
         notifyListeners();
-      } else if (_watchdogStalls >= 4) {
-        // 12 s: im lặng kéo dài thì không còn là "chậm" nữa, app mất mắt.
+      } else if (_watchdogStalls >= 8) {
+        // 32 s: camera kẹt thật mới ngắt ca trực
         unawaited(_failAndSay('camera ngừng gửi khung hình'));
       }
     });
@@ -1472,6 +1467,15 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
     if (!enabled) {
       _lastDepthMap = null;
       lastDepthAnalysis = null;
+      final old = depthEstimator;
+      depthEstimator = null;
+      depthModelAvailable = false;
+      if (old != null) {
+        unawaited(old.dispose());
+      }
+    } else if (!kIsWeb && depthEstimator == null) {
+      depthEstimator = await DepthEstimator.load(threads: 2);
+      depthModelAvailable = depthEstimator != null;
     }
     notifyListeners();
   }
@@ -1818,7 +1822,7 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
       }
       final depthEst = depthEstimator;
       if (store.depthAssist && depthEst != null) {
-        if (_depthFrameSeq++ % 2 == 0 || _lastDepthMap == null) {
+        if (_depthFrameSeq++ % 3 == 0 || _lastDepthMap == null) {
           final tDepth = Stopwatch()..start();
           try {
             final dMap = await depthEst.estimate(frame);
@@ -1839,7 +1843,7 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
       final tMs = _clock.elapsedMilliseconds;
       final luma = result.frameLuma;
       lastFrameLuma = luma;
-      if (_liveSource && (source?.supportsTorch ?? false)) {
+      if (_liveSource && framesProcessed >= 4 && (source?.supportsTorch ?? false)) {
         _evaluateAutoTorch(luma: luma, tMs: tMs);
       }
       if (_liveSource && speech.speaking) {
@@ -2121,7 +2125,6 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
     if (_disposed) return;
     switch (state) {
       case AppLifecycleState.paused:
-      case AppLifecycleState.inactive:
         if (phase == GuardPhase.running) {
           _pausedByLifecycle = true;
           speech.announce('Ứng dụng vào nền, tạm dừng canh đường.');
@@ -2143,8 +2146,11 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
           unawaited(startGuard());
         }
         break;
+      case AppLifecycleState.inactive:
       case AppLifecycleState.detached:
       case AppLifecycleState.hidden:
+        // Không tắt camera khi hiện dialog xin quyền Camera/Micro, bảng âm lượng
+        // hay thanh thông báo (những sự kiện này chỉ phát `inactive`).
         break;
     }
   }

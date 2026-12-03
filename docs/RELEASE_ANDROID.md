@@ -1,4 +1,10 @@
-# VocalVision v0.2.0 — Hướng dẫn cài APK & Release Notes
+# VocalVision v0.2.1 — Hướng dẫn cài APK & Release Notes
+
+## Bản vá ổn định di động v0.2.1 (Hotfix Android thực tế)
+- **ONNX Runtime CPU thuần (ARM64 NEON + KleidiAI)**: gỡ `NNAPI` và `XNNPACK` để tránh treo/crash với các op `TopK`/`Mod` của YOLO26 và op `ConvInteger`/`MatMulInteger` của Depth trên nhiều chip MediaTek/Exynos/Snapdragon.
+- **Giảm RAM khởi động & Nạp lười Depth**: mặc định tắt `Depth Anything V2` lúc khởi động (bật/nạp ngay trong *Cài đặt -> Thị giác* khi cần và tự giải phóng bộ nhớ khi tắt).
+- **Không tắt camera khi hiện hộp thoại hệ thống**: phân biệt `AppLifecycleState.inactive` (popup xin quyền Camera/Micro, thanh âm lượng) với `AppLifecycleState.paused`.
+- **Camera nhẹ mượt & đúng tỉ lệ**: hạ `ResolutionPreset.medium` (giảm 3–4× tải chuyển đổi YUV→NV21), khóa `CameraPreview` chung `AspectRatio` dọc với lớp vẽ hộp AI, tách vùng bấm thanh HUD khỏi Blind Touchpad, và nới nhịp Watchdog (16s/32s).
 
 ## 1. Tải file nào
 
