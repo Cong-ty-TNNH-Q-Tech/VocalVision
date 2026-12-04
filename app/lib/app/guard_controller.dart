@@ -130,7 +130,11 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
   bool vnModelAvailable = false;
   bool depthModelAvailable = false;
   AlertEngine? engine;
-  final DetectionStabilizer _stabilizer = DetectionStabilizer();
+  final DetectionStabilizer _stabilizer = DetectionStabilizer(
+    minConfirmedFrames: 2,
+    instantConfidence: 0.62,
+    emaAlpha: 0.55,
+  );
   StreetSceneTracker? _street;
   FrameSource? source;
 
@@ -1413,16 +1417,16 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
   /// engine phải chờ lâu hơn tương ứng, tránh bắn câu mới khi câu cũ chưa dứt.
   GuardSettings _effectiveEngineSettings() {
     final scale = (1.0 / speech.speed.clamp(0.5, 1.4)).clamp(0.8, 2.2);
-    final interval = (2200 * scale).round();
-    return settings.copyWith(minIntervalMs: interval);
+    final interval = (2600 * scale).round();
+    return settings.copyWith(minIntervalMs: interval, maxAlertsPerFrame: 1);
   }
 
   Map<Tier, int> _effectiveCooldown() {
     final scale = (1.0 / speech.speed.clamp(0.5, 1.4)).clamp(0.8, 2.2);
     return <Tier, int>{
-      Tier.info: (8500 * scale).round(),
-      Tier.warning: (5500 * scale).round(),
-      Tier.critical: (3200 * scale).round(),
+      Tier.info: (9500 * scale).round(),
+      Tier.warning: (6500 * scale).round(),
+      Tier.critical: (4000 * scale).round(),
     };
   }
 
@@ -1807,7 +1811,7 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
       final result = await det.detect(
         frame,
         conf: minDecodeConf,
-        crossClassIouThr: 0.65,
+        crossClassIouThr: 0.55,
         canCrossSuppress: (a, b) => shouldSuppressCrossClassPair(a, b, det.numClasses),
       );
       if (result.numClasses == 365 && activeDataset != DetectionDataset.objects365) {
@@ -1848,8 +1852,8 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
       }
       if (_liveSource && speech.speaking) {
         // Loa còn đang đọc câu trước: lùi mốc `lastAnySpokenMs` để câu thường
-        // phải chờ loa đọc xong + 600 ms nghỉ lấy hơi, tránh dồn hàng đọc liên thanh.
-        final holdMs = tMs - eng.s.minIntervalMs + 600;
+        // phải chờ loa đọc xong + 900 ms nghỉ lấy hơi, tránh dồn hàng đọc liên thanh.
+        final holdMs = tMs - eng.s.minIntervalMs + 900;
         if (holdMs > eng.lastAnySpokenMs) eng.lastAnySpokenMs = holdMs;
       }
       final describe = _describePending;
@@ -1936,7 +1940,7 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
       }
 
       if (!isSimulating) {
-        emitAlerts([
+        emitLiveAlerts([
           ..._withStreet(frame, result.detections, frameResult, tMs),
           ...depthAlerts,
         ]);
@@ -1996,6 +2000,118 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
       debugPrint('street scene: $e');
       return alerts;
     }
+  }
+
+  static int _kindPriority(String kind) => switch (kind) {
+    kindAlert => 3,
+    kindDepth => 2,
+    kindStreet => 1,
+    _ => 0,
+  };
+
+  static int _compareObstacleAlert(Alert a, Alert b) {
+    final byTier = b.tier.rank.compareTo(a.tier.rank);
+    if (byTier != 0) return byTier;
+    final byKind = _kindPriority(b.kind).compareTo(_kindPriority(a.kind));
+    if (byKind != 0) return byKind;
+    return a.meters.compareTo(b.meters);
+  }
+
+  /// Điều phối cảnh báo khi quét camera thật: chọn tối đa 1 cảnh báo quan trọng
+  /// nhất mỗi khung hình và không tự cắt ngang khi loa đang đọc dở cảnh báo khác.
+  @visibleForTesting
+  void emitLiveAlerts(List<Alert> alerts) {
+    if (alerts.isEmpty) return;
+
+    final special = <Alert>[];
+    final obstacles = <Alert>[];
+    for (final a in alerts) {
+      if (a.kind == kindSummary || a.kind == kindDisclaimer) {
+        special.add(a);
+      } else {
+        obstacles.add(a);
+      }
+    }
+
+    if (special.isNotEmpty) {
+      emitAlerts(special);
+      for (final dropped in obstacles) {
+        if (dropped.kind == kindAlert) {
+          engine?.onAlertRejected(dropped, wasAnySpoken: true);
+        }
+      }
+      return;
+    }
+
+    if (obstacles.isEmpty) return;
+
+    var chosen = obstacles.first;
+    for (var i = 1; i < obstacles.length; i++) {
+      if (_compareObstacleAlert(obstacles[i], chosen) < 0) {
+        chosen = obstacles[i];
+      }
+    }
+    final a = chosen;
+    final activeTag = speech.activeTag;
+    final speakingObstacle =
+        speech.speaking &&
+        (activeTag == kindAlert || activeTag == kindDepth || activeTag == kindStreet);
+
+    void rejectAllFrameAlerts({required bool wasAnySpoken}) {
+      for (final o in obstacles) {
+        if (o.kind == kindAlert) {
+          engine?.onAlertRejected(o, wasAnySpoken: wasAnySpoken);
+        }
+      }
+    }
+
+    if (speakingObstacle) {
+      if (a.tier == Tier.critical) {
+        _hapticFor(a.tier);
+        final accepted = speech.enqueueOrReplacePendingAlert(
+          Utterance(
+            a.text,
+            preempt: false,
+            tag: a.kind,
+            zone: (a.kind == kindAlert || a.kind == kindStreet || a.kind == kindDepth)
+                ? a.zone
+                : null,
+            tier: a.tier,
+            meters: a.meters,
+          ),
+        );
+        if (accepted) {
+          alertsSpoken++;
+          log.insert(0, AlertLine(text: a.text, tier: a.tier, kind: a.kind, at: DateTime.now()));
+          if (log.length > 8) log.removeLast();
+          for (final dropped in obstacles) {
+            if (!identical(dropped, a) && dropped.kind == kindAlert) {
+              engine?.onAlertRejected(dropped, wasAnySpoken: true);
+            }
+          }
+        } else {
+          alertsDropped++;
+          if (speech.activeText != a.text) {
+            rejectAllFrameAlerts(wasAnySpoken: false);
+          }
+        }
+      } else {
+        rejectAllFrameAlerts(wasAnySpoken: false);
+      }
+      return;
+    }
+
+    if (speech.speaking && a.tier != Tier.critical) {
+      rejectAllFrameAlerts(wasAnySpoken: false);
+      return;
+    }
+
+    for (final dropped in obstacles) {
+      if (!identical(dropped, a) && dropped.kind == kindAlert) {
+        engine?.onAlertRejected(dropped, wasAnySpoken: true);
+      }
+    }
+    emitAlerts([a]);
   }
 
   /// Đưa một loạt cảnh báo ra hai kênh: rung thì luôn, tiếng khi nói được.
@@ -2061,17 +2177,19 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
 
   DateTime _lastNotify = DateTime.fromMillisecondsSinceEpoch(0);
   bool _lastHadObjects = false;
+  int _lastObjectCount = 0;
   int _lastAlertCount = 0;
 
-  /// Báo UI khi có cảnh báo mới / vật mới xuất hiện, hoặc mỗi 500 ms để cập nhật
-  /// số liệu - không rebuild 15 lần mỗi giây làm nóng máy và rác trình đọc màn
-  /// hình.
+  /// Báo UI khi có cảnh báo mới / vật mới xuất hiện, hoặc mỗi 160 ms để cập nhật
+  /// hộp vật thể mượt mà mà không rebuild quá dày.
   void _maybeNotify() {
     final now = DateTime.now();
     final notable = alertsSpoken != _lastAlertCount ||
         (lastObjects.isNotEmpty) != _lastHadObjects ||
-        now.difference(_lastNotify).inMilliseconds >= 500;
+        lastObjects.length != _lastObjectCount ||
+        now.difference(_lastNotify).inMilliseconds >= 160;
     _lastHadObjects = lastObjects.isNotEmpty;
+    _lastObjectCount = lastObjects.length;
     _lastAlertCount = alertsSpoken;
     if (notable) {
       _lastNotify = now;

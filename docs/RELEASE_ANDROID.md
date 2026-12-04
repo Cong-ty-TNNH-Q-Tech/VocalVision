@@ -1,4 +1,9 @@
-# VocalVision v0.2.1 — Hướng dẫn cài APK & Release Notes
+# VocalVision v0.2.2 — Hướng dẫn cài APK & Release Notes
+
+## Nâng cấp trải nghiệm đọc & hiển thị Detect trong v0.2.2
+- **Đọc trọn câu, không ngắt ngang giữa chừng**: sửa race-condition `stop()`/`play()` trong `PlayerAudioOut`, giới hạn tối đa **1 cảnh báo mỗi khung hình** (`emitLiveAlerts`), và khi đang đọc dở cảnh báo vật cản thì cảnh báo `CRITICAL` mới sẽ rung ngay và **xếp chờ kế tiếp duy nhất** (thay thế câu chờ cũ) thay vì cắt cụt câu đang nói hoặc dồn hàng loạt câu cũ.
+- **Khung Detect gọn gàng, hết rối mắt**: lọc bỏ các vật thể `Tier.none` / `Band.ignore`, giới hạn tối đa **4 hộp quan trọng nhất**, phân cấp rõ hộp ưu tiên số 1 vs hộp phụ, thêm thuật toán chống chồng lấn nhãn pill, làm gọn lưới radar trên Camera thật (chỉ giữ lưới khoảng cách đầy đủ ở chế độ **Radar OLED**), và ẩn cụm Đèn giao thông khi không có đèn.
+- **Ổn định hộp & giảm nhiễu chớp tắt**: tinh chỉnh `DetectionStabilizer`, `crossClassIouThr = 0.55`, giãn nhịp nghỉ đọc giữa các câu và cập nhật HUD mượt hơn (`160ms`).
 
 ## Bản vá ổn định di động v0.2.1 (Hotfix Android thực tế)
 - **ONNX Runtime CPU thuần (ARM64 NEON + KleidiAI)**: gỡ `NNAPI` và `XNNPACK` để tránh treo/crash với các op `TopK`/`Mod` của YOLO26 và op `ConvInteger`/`MatMulInteger` của Depth trên nhiều chip MediaTek/Exynos/Snapdragon.
@@ -20,7 +25,7 @@ Release gồm 3 file APK tách theo kiến trúc CPU (`split-per-abi`). **Hầu 
 > - `yolo26m.onnx` (~78.2 MB, COCO 80 lớp độ chính xác cao, End-to-End NMS-free)
 > - `yolo26s_o365.onnx` (~36.9 MB, Objects365 365 lớp mở rộng)
 > - `depth_anything_v2_small.onnx` (~26.0 MB, bản đồ độ sâu phát hiện tường/cửa kính/hố sâu & đo khoảng cách)
-> - Bộ giọng đọc Tiếng Việt **VieNeu/Piper TTS** (~63 MB) + **espeak-ng-data** + **ONNX Runtime Android (XNNPACK / NNAPI)**
+> - Bộ giọng đọc Tiếng Việt **VieNeu/Piper TTS** (~63 MB) + **espeak-ng-data** + **ONNX Runtime Android (CPU ARM64 NEON + KleidiAI)**
 
 ---
 

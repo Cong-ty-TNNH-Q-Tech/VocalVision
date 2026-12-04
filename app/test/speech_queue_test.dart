@@ -765,5 +765,223 @@ void main() {
       await out.stop();
       await speech.dispose();
     });
+
+    test('emitLiveAlerts: đang đọc vật cản thì critical mới KHÔNG cắt ngang mà xếp kế tiếp', () async {
+      final out = FakeOut()..slow = true;
+      final synth = FakeSynth();
+      final speech = readyService(synth: synth, out: out);
+      final store = await openStore();
+      final controller = GuardController(speech: speech, store: store);
+
+      controller.emitLiveAlerts([alert('Dừng lại. Người phía trước.', tier: Tier.critical, preempt: true)]);
+      await waitUntil(() => out.played.length == 1);
+      final stopsBefore = out.stops;
+      haptics.clear();
+
+      controller.emitLiveAlerts([
+        const Alert(
+          key: 'moto_1',
+          kind: kindAlert,
+          text: 'Dừng lại. Xe máy phía trước.',
+          tier: Tier.critical,
+          zone: Zone.center,
+          band: Band.near,
+          meters: 1.0,
+          risk: 0.95,
+          preempt: true,
+          tMs: 100,
+        ),
+      ]);
+
+      expect(out.stops, stopsBefore, reason: 'không được cắt câu vật cản đang đọc');
+      expect(haptics, contains('HapticFeedbackType.heavyImpact'), reason: 'phải rung khẩn ngay');
+      expect(speech.backlog, 1);
+
+      out.slow = false;
+      await out.stop();
+      await waitUntil(() => speech.spokenCount == 2);
+      expect(synth.requests, [
+        'Dừng lại. Người phía trước.',
+        'Dừng lại. Xe máy phía trước.',
+      ]);
+      await speech.dispose();
+      controller.dispose();
+    });
+
+    test('emitLiveAlerts: critical thứ 3 thay thế critical thứ 2 đang chờ trong hàng đợi', () async {
+      final out = FakeOut()..slow = true;
+      final synth = FakeSynth();
+      final speech = readyService(synth: synth, out: out);
+      final store = await openStore();
+      final controller = GuardController(speech: speech, store: store);
+
+      controller.emitLiveAlerts([alert('Dừng lại. Câu một.', tier: Tier.critical, preempt: true)]);
+      await waitUntil(() => out.played.length == 1);
+
+      controller.emitLiveAlerts([
+        const Alert(
+          key: 'c2',
+          kind: kindAlert,
+          text: 'Dừng lại. Câu hai.',
+          tier: Tier.critical,
+          zone: Zone.left,
+          band: Band.near,
+          meters: 1.4,
+          risk: 0.9,
+          preempt: true,
+          tMs: 100,
+        ),
+      ]);
+      controller.emitLiveAlerts([
+        const Alert(
+          key: 'c3',
+          kind: kindAlert,
+          text: 'Dừng lại. Câu ba mới nhất.',
+          tier: Tier.critical,
+          zone: Zone.center,
+          band: Band.near,
+          meters: 0.9,
+          risk: 0.98,
+          preempt: true,
+          tMs: 200,
+        ),
+      ]);
+
+      expect(speech.backlog, 1, reason: 'chỉ giữ 1 cảnh báo khẩn mới nhất trong hàng chờ');
+
+      out.slow = false;
+      await out.stop();
+      await waitUntil(() => speech.spokenCount == 2);
+      expect(synth.requests, [
+        'Dừng lại. Câu một.',
+        'Dừng lại. Câu ba mới nhất.',
+      ]);
+      await speech.dispose();
+      controller.dispose();
+    });
+
+    test('emitLiveAlerts: warning mới khi đang đọc vật cản bị hoãn và hoàn tác cooldown', () async {
+      final out = FakeOut()..slow = true;
+      final synth = FakeSynth();
+      final speech = readyService(synth: synth, out: out);
+      final store = await openStore();
+      final controller = GuardController(speech: speech, store: store);
+      final eng = AlertEngine(GuardSettings(announceDisclaimer: false), clock: () => 0);
+      controller.engine = eng;
+
+      controller.emitLiveAlerts([alert('Cẩn thận. Xe đạp bên trái.', tier: Tier.warning)]);
+      await waitUntil(() => out.played.length == 1);
+      final stopsBefore = out.stops;
+
+      final det = RawDetection(
+        trackId: 10,
+        cocoId: 0,
+        conf: 0.9,
+        box: const Box(200, 200, 400, 450),
+      );
+      final res1 = eng.process([det], 640, 480, tMs: 100);
+      expect(res1.alerts, isNotEmpty);
+
+      controller.emitLiveAlerts(res1.alerts);
+      expect(out.stops, stopsBefore);
+      expect(speech.backlog, 0, reason: 'warning mới không dồn hàng chờ khi loa đang bận');
+
+      final res2 = eng.process([det], 640, 480, tMs: 200);
+      expect(res2.alerts, isNotEmpty, reason: 'phải hoàn tác cooldown để khung sau đọc lại ngay');
+
+      out.slow = false;
+      await out.stop();
+      await speech.dispose();
+      controller.dispose();
+    });
+
+    test('emitLiveAlerts: đang đọc summary/disclaimer dài thì critical vẫn chen ngang ngay', () async {
+      final out = FakeOut()..slow = true;
+      final synth = FakeSynth();
+      final speech = readyService(synth: synth, out: out);
+      final store = await openStore();
+      final controller = GuardController(speech: speech, store: store);
+
+      controller.emitLiveAlerts([
+        const Alert(
+          key: 'summary',
+          kind: kindSummary,
+          text: 'Phía trước có một người và một ghế băng ở xa.',
+          tier: Tier.info,
+          zone: Zone.center,
+          band: Band.far,
+          meters: 4.0,
+          risk: 0.2,
+          preempt: true,
+          tMs: 0,
+        ),
+      ]);
+      await waitUntil(() => out.played.length == 1);
+      final stopsBefore = out.stops;
+
+      controller.emitLiveAlerts([alert('Dừng lại. Ô tô phía trước.', tier: Tier.critical, preempt: true)]);
+      await waitUntil(() => out.stops > stopsBefore, why: 'critical phải cắt câu tóm tắt dài');
+      out.slow = false;
+      await out.stop();
+      await waitUntil(() => synth.requests.last == 'Dừng lại. Ô tô phía trước.');
+      await speech.dispose();
+      controller.dispose();
+    });
+
+    test('emitLiveAlerts: cùng một khung có nhiều loại cảnh báo chỉ chọn cảnh báo ưu tiên cao nhất', () async {
+      final out = FakeOut();
+      final synth = FakeSynth();
+      final speech = readyService(synth: synth, out: out);
+      final store = await openStore();
+      final controller = GuardController(speech: speech, store: store);
+      final eng = AlertEngine(GuardSettings(announceDisclaimer: false), clock: () => 0);
+      controller.engine = eng;
+
+      final det = RawDetection(
+        trackId: 2,
+        cocoId: 0,
+        conf: 0.9,
+        box: const Box(220, 220, 380, 440),
+      );
+      final res = eng.process([det], 640, 480, tMs: 100);
+      final yoloWarn = res.alerts.first;
+      const depthCrit = Alert(
+        key: 'depth_dropoff',
+        kind: kindDepth,
+        text: 'Dừng lại. Có bậc xuống sâu phía trước.',
+        tier: Tier.critical,
+        zone: Zone.center,
+        band: Band.near,
+        meters: 1.0,
+        risk: 0.96,
+        preempt: true,
+        tMs: 100,
+      );
+      const streetWarn = Alert(
+        key: 'street_light',
+        kind: kindStreet,
+        text: 'Đèn đỏ phía trước. Hãy chờ.',
+        tier: Tier.warning,
+        zone: Zone.center,
+        band: Band.ignore,
+        meters: 3.0,
+        risk: 0.0,
+        preempt: false,
+        tMs: 100,
+      );
+
+      controller.emitLiveAlerts([yoloWarn, depthCrit, streetWarn]);
+      await waitUntil(() => speech.spokenCount == 1);
+      expect(synth.requests, ['Dừng lại. Có bậc xuống sâu phía trước.']);
+      expect(controller.alertsSpoken, 1);
+
+      // YOLO warning bị nhường chỗ phải được hoàn tác cooldown riêng (sau minIntervalMs 1500ms,
+      // trước cooldown 5000ms của warning) để không mất lượt nói.
+      final resNext = eng.process([det], 640, 480, tMs: 1700);
+      expect(resNext.alerts, isNotEmpty);
+
+      await speech.dispose();
+      controller.dispose();
+    });
   });
 }

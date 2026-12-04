@@ -84,6 +84,9 @@ class PlayerAudioOut implements AudioOut {
   StreamSubscription<void>? _subComplete;
   StreamSubscription<PlayerState>? _subState;
   bool _disposed = false;
+  int _playSeq = 0;
+  int _activePlaySeq = 0;
+  Future<void>? _pendingStop;
 
   static final _audioContext = AudioContext(
     android: const AudioContextAndroid(
@@ -118,21 +121,33 @@ class PlayerAudioOut implements AudioOut {
     // qua MethodChannel JNI liên tục ở mỗi câu cảnh báo.
     _subComplete = _player.onPlayerComplete.listen((_) {
       final d = _done;
-      if (d != null && !d.isCompleted) d.complete();
+      if (d != null && !d.isCompleted && _activePlaySeq == _playSeq) {
+        d.complete();
+      }
     });
   }
 
   @override
   Future<void> play(Uint8List wav, double seconds) async {
     if (_disposed) return;
+    final pendingStop = _pendingStop;
+    if (pendingStop != null) {
+      try {
+        await pendingStop;
+      } catch (_) {}
+    }
+    if (_disposed) return;
     _ensureConfigured();
+    final seq = ++_playSeq;
+    _activePlaySeq = seq;
     final done = Completer<void>();
     _done = done;
     try {
       await _player.play(BytesSource(wav, mimeType: 'audio/wav'));
+      if (seq != _playSeq) return;
       // Tối ưu hóa độ trễ: dùng completer khi phát xong; nếu driver trễ khởi động
-      // cho phép biên độ an toàn (+1500ms) để không bị ngắt cụt câu trên thiết bị thật.
-      final maxWaitMs = math.max(500, (seconds * 1000).round() + 1500);
+      // cho phép biên độ an toàn (+2500ms) để không bị ngắt cụt câu trên thiết bị thật.
+      final maxWaitMs = math.max(800, (seconds * 1000).round() + 2500);
       await Future.any<void>([
         done.future,
         Future<void>.delayed(Duration(milliseconds: maxWaitMs)),
@@ -144,9 +159,16 @@ class PlayerAudioOut implements AudioOut {
 
   @override
   Future<void> stop() async {
+    _playSeq++;
     final d = _done;
     if (d != null && !d.isCompleted) d.complete();
-    await _player.stop();
+    final stopFuture = _player.stop();
+    _pendingStop = stopFuture;
+    try {
+      await stopFuture;
+    } finally {
+      if (identical(_pendingStop, stopFuture)) _pendingStop = null;
+    }
   }
 
   @override
@@ -290,11 +312,16 @@ class SpeechService {
   /// câu CRITICAL trùng hệt nội dung tự cắt ngang chính nó giữa chừng.
   String? _activeText;
   Tier? _activeTier;
+  String? _activeTag;
+  Utterance? _activeSynthUtterance;
 
   SpeechPhase get phase => _phase;
   String? get error => _error;
   bool get speaking => _pumping;
   int get backlog => _queue.length;
+  String? get activeTag => _activeTag;
+  Tier? get activeTier => _activeTier;
+  String? get activeText => _activeText;
 
   int get cacheHits =>
       _worker is HybridSpeechSynthesizer ? (_worker as HybridSpeechSynthesizer).cacheHits : 0;
@@ -474,6 +501,51 @@ class SpeechService {
     return true;
   }
 
+  /// Đặt một cảnh báo khẩn cấp làm câu kế tiếp duy nhất khi loa đang đọc dở
+  /// một cảnh báo khác, thay vì cắt ngang câu đang đọc hoặc dồn hàng đợi câu cũ.
+  bool enqueueOrReplacePendingAlert(Utterance u) {
+    if (_muted || u.text.trim().isEmpty) {
+      if (!_muted) droppedCount++;
+      return false;
+    }
+    if (_phase != SpeechPhase.ready) {
+      droppedCount++;
+      return false;
+    }
+    if (_pumping && _activeText == u.text) {
+      return false;
+    }
+    if (_queue.any((x) => x.text == u.text)) {
+      return false;
+    }
+    final isSynthHead =
+        _pumping && _queue.isNotEmpty && identical(_queue.first, _activeSynthUtterance);
+    final startIdx = isSynthHead ? 1 : 0;
+    for (var i = _queue.length - 1; i >= startIdx; i--) {
+      final tag = _queue[i].tag;
+      if (tag == 'alert' || tag == 'depth' || tag == 'street') {
+        _queue.removeAt(i);
+      }
+    }
+    if (_queue.length >= maxQueue) {
+      droppedCount++;
+      return false;
+    }
+    _queue.insert(
+      startIdx,
+      Utterance(
+        u.text,
+        preempt: false,
+        tag: u.tag,
+        zone: u.zone,
+        tier: u.tier,
+        meters: u.meters,
+      ),
+    );
+    unawaited(_pump());
+    return true;
+  }
+
   /// Xóa sạch hàng đợi đang chờ để câu khẩn cấp mới được phát ngay lập tức.
   void clearQueue() {
     _queue.clear();
@@ -537,6 +609,8 @@ class SpeechService {
         final u = _queue.first;
         _activeText = u.text;
         _activeTier = u.tier;
+        _activeTag = u.tag;
+        _activeSynthUtterance = u;
         final worker = _worker;
         if (worker == null) break;
         if (!worker.healthy) {
@@ -557,6 +631,7 @@ class SpeechService {
               .synthesize(u.text, speed: speed)
               .timeout(synthTimeout);
         } catch (e) {
+          if (identical(_activeSynthUtterance, u)) _activeSynthUtterance = null;
           _queue.remove(u);
           // câu bị hủy do chen ngang hoặc do bấm Im lặng: bỏ qua im lặng, chưa
           // phải lỗi hệ thống. So bằng KIỂU ngoại lệ chứ không bằng chuỗi: dựa
@@ -589,9 +664,11 @@ class SpeechService {
         }
         if (generation != _generation) {
           // có CRITICAL chen ngang lúc đang tổng hợp: câu này hết chỗ trong hàng
+          if (identical(_activeSynthUtterance, u)) _activeSynthUtterance = null;
           _queue.remove(u);
           continue;
         }
+        if (identical(_activeSynthUtterance, u)) _activeSynthUtterance = null;
         _queue.remove(u);
         _voiceFailures = 0;
         lastSynthMs = audio.synthMs;
@@ -623,6 +700,8 @@ class SpeechService {
     } finally {
       _activeText = null;
       _activeTier = null;
+      _activeTag = null;
+      _activeSynthUtterance = null;
       _pumping = false;
     }
   }

@@ -28,6 +28,26 @@ import '../vision/low_light.dart';
 import 'copy.dart';
 import 'kit.dart';
 
+/// Số hộp vật thể tối đa hiển thị cùng lúc trên khung camera để tránh rối mắt.
+const int kMaxOverlayBoxes = 4;
+
+/// Lọc bỏ vật thể ở quá xa / không đáng chú ý (`Tier.none`, `Band.ignore`) và giữ
+/// tối đa [maxCount] vật thể quan trọng nhất theo thứ tự đã xếp từ AlertEngine.
+@visibleForTesting
+List<TrackedObject> selectOverlayObjects(
+  List<TrackedObject> objects, {
+  int maxCount = kMaxOverlayBoxes,
+}) {
+  if (objects.isEmpty || maxCount <= 0) return const [];
+  final out = <TrackedObject>[];
+  for (final o in objects) {
+    if (o.tier == Tier.none || o.band == Band.ignore) continue;
+    out.add(o);
+    if (out.length >= maxCount) break;
+  }
+  return out;
+}
+
 class GuardScreen extends StatefulWidget {
   const GuardScreen({super.key, required this.controller});
 
@@ -401,7 +421,8 @@ class _GuardScreenState extends State<GuardScreen> {
             GuardPhase.failed => c.statusMessage ?? 'Không mở được camera',
             _ => guardTapHint,
           };
-    final topTier = c.lastObjects.isEmpty ? Tier.none : c.lastObjects.first.tier;
+    final visibleObjects = selectOverlayObjects(c.lastObjects);
+    final topTier = visibleObjects.isEmpty ? Tier.none : visibleObjects.first.tier;
     final borderColor = c.phase == GuardPhase.failed
         ? Tone.critical
         : (c.isListeningVoice
@@ -486,6 +507,7 @@ class _GuardScreenState extends State<GuardScreen> {
                               painter: _BoxOverlay(
                                 c.lastObjects,
                                 depthHazards: c.lastDepthAnalysis?.hazards ?? const [],
+                                isLiveCamera: true,
                               ),
                             ),
                           ),
@@ -501,6 +523,7 @@ class _GuardScreenState extends State<GuardScreen> {
                       painter: _BoxOverlay(
                         c.lastObjects,
                         depthHazards: c.lastDepthAnalysis?.hazards ?? const [],
+                        isLiveCamera: false,
                       ),
                     ),
                   ),
@@ -593,12 +616,12 @@ class _GuardScreenState extends State<GuardScreen> {
                   ),
                 ),
 
-              // 4. Các nút điều khiển camera: đặt phía trên thanh gợi ý đáy để không chồng chéo
+              // 4. Các nút điều khiển camera: gọn nhẹ phía trên thanh gợi ý đáy
               if (c.source?.cameraController != null &&
                   c.source!.cameraController!.value.isInitialized)
                 Positioned(
-                  bottom: 54,
-                  right: 12,
+                  bottom: 46,
+                  right: 10,
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -608,18 +631,18 @@ class _GuardScreenState extends State<GuardScreen> {
                           button: true,
                           label: 'Xoay camera. Đang là ${c.sourceLabel}. Bấm để chuyển giữa camera sau và camera trước',
                           child: Material(
-                            color: Tone.surfaceRaised.withValues(alpha: 0.92),
-                            borderRadius: BorderRadius.circular(16),
+                            color: Tone.surfaceRaised.withValues(alpha: 0.90),
+                            borderRadius: BorderRadius.circular(14),
                             child: InkWell(
                               onTap: c.switchCamera,
-                              borderRadius: BorderRadius.circular(16),
+                              borderRadius: BorderRadius.circular(14),
                               child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
                                 decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(16),
+                                  borderRadius: BorderRadius.circular(14),
                                   border: Border.all(
                                     color: Tone.accent,
-                                    width: 1.4,
+                                    width: 1.2,
                                   ),
                                 ),
                                 child: Row(
@@ -627,14 +650,14 @@ class _GuardScreenState extends State<GuardScreen> {
                                   children: [
                                     const Icon(
                                       Icons.flip_camera_android_rounded,
-                                      size: 18,
+                                      size: 15,
                                       color: Tone.accent,
                                     ),
-                                    const SizedBox(width: 5),
+                                    const SizedBox(width: 4),
                                     Text(
                                       c.sourceLabel.contains('trước') ? 'Cam trước' : 'Cam sau',
                                       style: const TextStyle(
-                                        fontSize: 16,
+                                        fontSize: 13,
                                         fontWeight: FontWeight.w800,
                                         color: Tone.accent,
                                       ),
@@ -645,7 +668,7 @@ class _GuardScreenState extends State<GuardScreen> {
                             ),
                           ),
                         ),
-                        const SizedBox(width: 8),
+                        const SizedBox(width: 6),
                       ],
 
                       // Nút chuyển đổi nhanh Camera thật / Radar tối OLED
@@ -654,20 +677,20 @@ class _GuardScreenState extends State<GuardScreen> {
                         label: _showCamera ? 'Chuyển sang chế độ Radar nền tối OLED' : 'Bật xem hình ảnh camera',
                         child: Material(
                           color: Tone.surfaceRaised.withValues(alpha: 0.88),
-                          borderRadius: BorderRadius.circular(16),
+                          borderRadius: BorderRadius.circular(14),
                           child: InkWell(
                             onTap: () {
                               HapticFeedback.selectionClick();
                               setState(() => _showCamera = !_showCamera);
                             },
-                            borderRadius: BorderRadius.circular(16),
+                            borderRadius: BorderRadius.circular(14),
                             child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
                               decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(16),
+                                borderRadius: BorderRadius.circular(14),
                                 border: Border.all(
                                   color: _showCamera ? Tone.accent : Tone.border,
-                                  width: 1.4,
+                                  width: 1.2,
                                 ),
                               ),
                               child: Row(
@@ -675,14 +698,14 @@ class _GuardScreenState extends State<GuardScreen> {
                                 children: [
                                   Icon(
                                     _showCamera ? Icons.videocam_rounded : Icons.radar_rounded,
-                                    size: 18,
+                                    size: 15,
                                     color: _showCamera ? Tone.accent : Tone.dim,
                                   ),
-                                  const SizedBox(width: 5),
+                                  const SizedBox(width: 4),
                                   Text(
                                     _showCamera ? 'Camera: BẬT' : 'Radar OLED',
                                     style: TextStyle(
-                                      fontSize: 16,
+                                      fontSize: 13,
                                       fontWeight: FontWeight.w800,
                                       color: _showCamera ? Tone.accent : Tone.dim,
                                     ),
@@ -697,78 +720,81 @@ class _GuardScreenState extends State<GuardScreen> {
                   ),
                 ),
 
-              // Street Scene HUD: Đèn giao thông & Vạch qua đường
-              if (!c.isSimulating)
+              // Street Scene HUD: Chỉ hiện khi thực sự thấy Đèn giao thông hoặc Vạch qua đường
+              if (!c.isSimulating &&
+                  (hasRedLight || hasYellowLight || hasGreenLight || hasCrosswalk))
                 Positioned(
-                top: 10,
-                left: 12,
-                right: 12,
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    // Mini Traffic Light HUD Widget
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: Tone.bg.withValues(alpha: 0.82),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: Tone.borderLight, width: 1.2),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          _trafficDot(Tone.critical, active: hasRedLight),
-                          const SizedBox(width: 5),
-                          _trafficDot(Tone.warning, active: hasYellowLight),
-                          const SizedBox(width: 5),
-                          _trafficDot(Tone.info, active: hasGreenLight),
-                          if (hasRedLight || hasYellowLight || hasGreenLight) ...[
-                            const SizedBox(width: 6),
-                            Text(
-                              hasRedLight ? 'ĐÈN ĐỎ' : (hasYellowLight ? 'ĐÈN VÀNG' : 'ĐÈN XANH'),
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w800,
-                                color: hasRedLight
-                                    ? Tone.critical
-                                    : (hasYellowLight ? Tone.warning : Tone.info),
+                  top: 10,
+                  left: 12,
+                  right: 12,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      if (hasRedLight || hasYellowLight || hasGreenLight)
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: Tone.bg.withValues(alpha: 0.82),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: Tone.borderLight, width: 1.2),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _trafficDot(Tone.critical, active: hasRedLight),
+                              const SizedBox(width: 5),
+                              _trafficDot(Tone.warning, active: hasYellowLight),
+                              const SizedBox(width: 5),
+                              _trafficDot(Tone.info, active: hasGreenLight),
+                              const SizedBox(width: 6),
+                              Text(
+                                hasRedLight ? 'ĐÈN ĐỎ' : (hasYellowLight ? 'ĐÈN VÀNG' : 'ĐÈN XANH'),
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w800,
+                                  color: hasRedLight
+                                      ? Tone.critical
+                                      : (hasYellowLight ? Tone.warning : Tone.info),
+                                ),
                               ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
+                            ],
+                          ),
+                        )
+                      else
+                        const SizedBox.shrink(),
 
-                    // Crosswalk HUD Badge nếu nhận diện có vạch qua đường
-                    if (hasCrosswalk)
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: Tone.cyan.withValues(alpha: 0.20),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: Tone.cyan.withValues(alpha: 0.7), width: 1.2),
-                        ),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.view_week_rounded, color: Tone.cyan, size: 14),
-                            SizedBox(width: 5),
-                            Text(
-                              'VẠCH QUA ĐƯỜNG',
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w800,
-                                color: Tone.cyan,
+                      // Crosswalk HUD Badge nếu nhận diện có vạch qua đường
+                      if (hasCrosswalk)
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: Tone.cyan.withValues(alpha: 0.20),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: Tone.cyan.withValues(alpha: 0.7), width: 1.2),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.view_week_rounded, color: Tone.cyan, size: 14),
+                              SizedBox(width: 5),
+                              Text(
+                                'VẠCH QUA ĐƯỜNG',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w800,
+                                  color: Tone.cyan,
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
 
-              if (c.phase == GuardPhase.running && c.lastObjects.isEmpty)
+              if (c.phase == GuardPhase.running &&
+                  visibleObjects.isEmpty &&
+                  (c.lastDepthAnalysis?.hazards.isEmpty ?? true))
                 Center(
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 18),
@@ -874,7 +900,7 @@ class _GuardScreenState extends State<GuardScreen> {
   /// Dynamic Alert Banner tự động co giãn, chữ to đậm, gọn tối đa để nhường diện tích cho khung nhận diện.
   Widget _alertPanel(BuildContext context, GuardController c) {
     final scale = MediaQuery.textScalerOf(context).scale(100) / 100;
-    final lines = c.log.take(3).toList();
+    final lines = c.log.take(2).toList();
     final latestTier = lines.isEmpty ? Tier.none : lines.first.tier;
     final tierColor = latestTier.rank >= 2 ? Tone.forTier(latestTier) : Tone.border;
 
@@ -1130,21 +1156,82 @@ class _GuardScreenState extends State<GuardScreen> {
 
 /// Vẽ HUD radar 3 luồng không gian (Trái - Chính diện - Phải) + hộp phát hiện lên khung nhìn.
 class _BoxOverlay extends CustomPainter {
-  _BoxOverlay(this.objects, {this.depthHazards = const []});
+  _BoxOverlay(
+    this.objects, {
+    this.depthHazards = const [],
+    this.isLiveCamera = false,
+  });
 
   final List<TrackedObject> objects;
   final List<DepthHazard> depthHazards;
+  final bool isLiveCamera;
+
+  static String _capFirst(String s) =>
+      s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';
+
+  Rect _placeLabelRect(
+    Rect boxRect,
+    double pillWidth,
+    double pillHeight,
+    Size canvasSize,
+    List<Rect> placed,
+  ) {
+    final minTop = isLiveCamera ? 34.0 : 52.0;
+    final maxTop = math.max(minTop, canvasSize.height - pillHeight - 52.0);
+    final left = boxRect.left
+        .clamp(8.0, math.max(8.0, canvasSize.width - pillWidth - 8.0))
+        .toDouble();
+
+    bool collides(Rect candidate) {
+      final padded = candidate.inflate(2.0);
+      for (final p in placed) {
+        if (padded.overlaps(p)) return true;
+      }
+      return false;
+    }
+
+    var top = boxRect.top - pillHeight - 4.0;
+    if (top < minTop) {
+      top = (boxRect.top + 6.0).clamp(minTop, maxTop).toDouble();
+    } else {
+      top = top.clamp(minTop, maxTop).toDouble();
+    }
+    var candidate = Rect.fromLTWH(left, top, pillWidth, pillHeight);
+
+    if (collides(candidate)) {
+      final insideTop = (boxRect.top + 6.0).clamp(minTop, maxTop).toDouble();
+      final alt = Rect.fromLTWH(left, insideTop, pillWidth, pillHeight);
+      if (!collides(alt)) {
+        candidate = alt;
+      } else {
+        for (var attempt = 0; attempt < 4 && collides(candidate); attempt++) {
+          final hit = placed.firstWhere(
+            (p) => candidate.inflate(2.0).overlaps(p),
+            orElse: () => candidate,
+          );
+          final nextTop = (hit.bottom + 4.0).clamp(minTop, maxTop).toDouble();
+          if ((nextTop - candidate.top).abs() < 0.5) break;
+          candidate = Rect.fromLTWH(left, nextTop, pillWidth, pillHeight);
+        }
+      }
+    }
+
+    placed.add(candidate);
+    return candidate;
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
     if (size.width <= 0 || size.height <= 0) return;
+
+    final visible = selectOverlayObjects(objects);
 
     // Phân tích mức rủi ro tối đa của từng luồng không gian (Trái - Chính diện - Phải)
     Tier maxLeftTier = Tier.none;
     Tier maxCenterTier = Tier.none;
     Tier maxRightTier = Tier.none;
 
-    for (final o in objects) {
+    for (final o in visible) {
       switch (o.zone) {
         case Zone.left:
           if (o.tier.rank > maxLeftTier.rank) maxLeftTier = o.tier;
@@ -1167,84 +1254,90 @@ class _BoxOverlay extends CustomPainter {
 
     final laneWidth = size.width / 3.0;
 
-    // Tô nhẹ từng hành lang theo mức rủi ro phản hồi
-    // 1. Luồng Trái
+    // Tô nhẹ từng hành lang theo mức rủi ro phản hồi (camera thật làm siêu nhẹ để khỏi rối mắt)
+    final warnAlpha = isLiveCamera ? 0.04 : 0.07;
+    final critAlpha = isLiveCamera ? 0.08 : 0.13;
     if (maxLeftTier.rank >= 2) {
       canvas.drawRect(
         Rect.fromLTWH(0, 0, laneWidth, size.height),
-        Paint()..color = Tone.forTier(maxLeftTier).withValues(alpha: maxLeftTier.rank >= 3 ? 0.12 : 0.06),
+        Paint()..color = Tone.forTier(maxLeftTier).withValues(alpha: maxLeftTier.rank >= 3 ? critAlpha : warnAlpha),
       );
     }
-    // 2. Luồng Chính diện (Hành lang ưu tiên di chuyển)
-    canvas.drawRect(
-      Rect.fromLTWH(laneWidth, 0, laneWidth, size.height),
-      Paint()..color = maxCenterTier.rank >= 2
-          ? Tone.forTier(maxCenterTier).withValues(alpha: maxCenterTier.rank >= 3 ? 0.14 : 0.08)
-          : Tone.accent.withValues(alpha: 0.04),
-    );
-    // 3. Luồng Phải
+    if (maxCenterTier.rank >= 2) {
+      canvas.drawRect(
+        Rect.fromLTWH(laneWidth, 0, laneWidth, size.height),
+        Paint()..color = Tone.forTier(maxCenterTier).withValues(alpha: maxCenterTier.rank >= 3 ? critAlpha : warnAlpha),
+      );
+    } else if (!isLiveCamera) {
+      canvas.drawRect(
+        Rect.fromLTWH(laneWidth, 0, laneWidth, size.height),
+        Paint()..color = Tone.accent.withValues(alpha: 0.04),
+      );
+    }
     if (maxRightTier.rank >= 2) {
       canvas.drawRect(
         Rect.fromLTWH(laneWidth * 2, 0, laneWidth, size.height),
-        Paint()..color = Tone.forTier(maxRightTier).withValues(alpha: maxRightTier.rank >= 3 ? 0.12 : 0.06),
+        Paint()..color = Tone.forTier(maxRightTier).withValues(alpha: maxRightTier.rank >= 3 ? critAlpha : warnAlpha),
       );
     }
 
-    // Vạch chia 3 luồng Trái / Chính diện / Phải kèm nhãn
+    // Vạch chia 3 luồng Trái / Chính diện / Phải
     final guide = Paint()
-      ..color = Colors.white.withValues(alpha: 0.14)
-      ..strokeWidth = 1.0;
+      ..color = Colors.white.withValues(alpha: isLiveCamera ? 0.10 : 0.14)
+      ..strokeWidth = isLiveCamera ? 0.9 : 1.0;
+    final guideTop = isLiveCamera ? 28.0 : 38.0;
     for (final fx in const [1 / 3, 2 / 3]) {
       final x = size.width * fx;
-      canvas.drawLine(Offset(x, 38), Offset(x, size.height - 46), guide);
+      canvas.drawLine(Offset(x, guideTop), Offset(x, size.height - 46), guide);
     }
 
-    // Nhãn 3 luồng đặt gọn ở phần trên Radar
-    _drawLaneLabel(canvas, 'TRÁI', Offset(laneWidth * 0.5, 48), maxLeftTier);
-    _drawLaneLabel(canvas, 'CHÍNH DIỆN', Offset(laneWidth * 1.5, 48), maxCenterTier);
-    _drawLaneLabel(canvas, 'PHẢI', Offset(laneWidth * 2.5, 48), maxRightTier);
+    // Nhãn 3 luồng đặt gọn ở mép trên Radar
+    final laneLabelY = isLiveCamera ? 12.0 : 48.0;
+    _drawLaneLabel(canvas, 'TRÁI', Offset(laneWidth * 0.5, laneLabelY), maxLeftTier, compact: isLiveCamera);
+    _drawLaneLabel(canvas, 'CHÍNH DIỆN', Offset(laneWidth * 1.5, laneLabelY), maxCenterTier, compact: isLiveCamera);
+    _drawLaneLabel(canvas, 'PHẢI', Offset(laneWidth * 2.5, laneLabelY), maxRightTier, compact: isLiveCamera);
 
-    // Vạch khoảng cách (1.5m / 3.0m / 5.0m) - căn lề phải gọn trong khung, không bị cắt chữ
-    final horizonPaint = Paint()
-      ..color = Colors.white.withValues(alpha: 0.09)
-      ..strokeWidth = 1;
-    for (final (fy, distText) in const [(0.34, '5m'), (0.56, '3m'), (0.76, '1.5m')]) {
-      final y = size.height * fy;
-      canvas.drawLine(Offset(18, y), Offset(size.width - 52, y), horizonPaint);
-      _drawDistanceTag(canvas, distText, size.width - 12, y);
+    // Lưới radar khoảng cách + 4 góc ngắm chỉ vẽ ở chế độ Radar OLED để giữ camera thật thoáng
+    if (!isLiveCamera) {
+      final horizonPaint = Paint()
+        ..color = Colors.white.withValues(alpha: 0.09)
+        ..strokeWidth = 1;
+      for (final (fy, distText) in const [(0.34, '5m'), (0.56, '3m'), (0.76, '1.5m')]) {
+        final y = size.height * fy;
+        canvas.drawLine(Offset(18, y), Offset(size.width - 52, y), horizonPaint);
+        _drawDistanceTag(canvas, distText, size.width - 12, y);
+      }
+
+      final bracketPaint = Paint()
+        ..color = Tone.accent.withValues(alpha: 0.55)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.2
+        ..strokeCap = StrokeCap.round;
+      const m = 12.0;
+      const len = 20.0;
+      canvas.drawLine(const Offset(m, m), const Offset(m + len, m), bracketPaint);
+      canvas.drawLine(const Offset(m, m), const Offset(m, m + len), bracketPaint);
+      canvas.drawLine(Offset(size.width - m, m), Offset(size.width - m - len, m), bracketPaint);
+      canvas.drawLine(Offset(size.width - m, m), Offset(size.width - m, m + len), bracketPaint);
+      canvas.drawLine(Offset(m, size.height - m), Offset(m + len, size.height - m), bracketPaint);
+      canvas.drawLine(Offset(m, size.height - m), Offset(m, size.height - m - len), bracketPaint);
+      canvas.drawLine(
+        Offset(size.width - m, size.height - m),
+        Offset(size.width - m - len, size.height - m),
+        bracketPaint,
+      );
+      canvas.drawLine(
+        Offset(size.width - m, size.height - m),
+        Offset(size.width - m, size.height - m - len),
+        bracketPaint,
+      );
     }
 
-    // 4 góc ngắm HUD (viewfinder brackets)
-    final bracketPaint = Paint()
-      ..color = Tone.accent.withValues(alpha: 0.55)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.2
-      ..strokeCap = StrokeCap.round;
-    const m = 12.0;
-    const len = 20.0;
-    // Top-left
-    canvas.drawLine(const Offset(m, m), const Offset(m + len, m), bracketPaint);
-    canvas.drawLine(const Offset(m, m), const Offset(m, m + len), bracketPaint);
-    // Top-right
-    canvas.drawLine(Offset(size.width - m, m), Offset(size.width - m - len, m), bracketPaint);
-    canvas.drawLine(Offset(size.width - m, m), Offset(size.width - m, m + len), bracketPaint);
-    // Bottom-left
-    canvas.drawLine(Offset(m, size.height - m), Offset(m + len, size.height - m), bracketPaint);
-    canvas.drawLine(Offset(m, size.height - m), Offset(m, size.height - m - len), bracketPaint);
-    // Bottom-right
-    canvas.drawLine(
-      Offset(size.width - m, size.height - m),
-      Offset(size.width - m - len, size.height - m),
-      bracketPaint,
-    );
-    canvas.drawLine(
-      Offset(size.width - m, size.height - m),
-      Offset(size.width - m, size.height - m - len),
-      bracketPaint,
-    );
+    final placedLabels = <Rect>[];
 
-    // Vẽ từng hộp vật thể đã nhận diện
-    for (final o in objects) {
+    // Vẽ tối đa 4 hộp vật thể quan trọng nhất theo phân cấp: vật #1 nổi bật, vật phụ thanh mảnh
+    for (var i = 0; i < visible.length; i++) {
+      final o = visible[i];
       if (o.boxNorm.length != 4 || o.boxNorm[2] <= 0 || o.boxNorm[3] <= 0) {
         continue;
       }
@@ -1255,74 +1348,73 @@ class _BoxOverlay extends CustomPainter {
         o.boxNorm[3] * size.height,
       );
       final color = Tone.forTier(o.tier);
+      final isPrimary = i == 0 && o.tier.rank >= Tier.warning.rank;
       final rrect = RRect.fromRectAndRadius(rect, const Radius.circular(8));
 
-      // Nền bán trong suốt bên trong hộp vật thể
       canvas.drawRRect(
         rrect,
-        Paint()..color = color.withValues(alpha: 0.15),
+        Paint()..color = color.withValues(alpha: isPrimary ? 0.10 : 0.05),
       );
 
       final stroke = Paint()
         ..color = color
         ..style = PaintingStyle.stroke
-        ..strokeWidth = o.tier.rank >= 3 ? 3.2 : 2.2;
+        ..strokeWidth = isPrimary ? (o.tier.rank >= 3 ? 2.8 : 2.2) : 1.5;
       canvas.drawRRect(rrect, stroke);
 
-      // Nhấn 4 góc bounding box tạo cảm giác ống ngắm trực quan
-      final cornerLen = math.min(16.0, math.min(rect.width, rect.height) * 0.28);
-      if (cornerLen >= 4.0) {
-        final cornerPaint = Paint()
-          ..color = color
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = o.tier.rank >= 3 ? 4.5 : 3.2
-          ..strokeCap = StrokeCap.round;
-        // Top-left
-        canvas.drawLine(rect.topLeft, rect.topLeft + Offset(cornerLen, 0), cornerPaint);
-        canvas.drawLine(rect.topLeft, rect.topLeft + Offset(0, cornerLen), cornerPaint);
-        // Top-right
-        canvas.drawLine(rect.topRight, rect.topRight + Offset(-cornerLen, 0), cornerPaint);
-        canvas.drawLine(rect.topRight, rect.topRight + Offset(0, cornerLen), cornerPaint);
-        // Bottom-left
-        canvas.drawLine(rect.bottomLeft, rect.bottomLeft + Offset(cornerLen, 0), cornerPaint);
-        canvas.drawLine(rect.bottomLeft, rect.bottomLeft + Offset(0, -cornerLen), cornerPaint);
-        // Bottom-right
-        canvas.drawLine(rect.bottomRight, rect.bottomRight + Offset(-cornerLen, 0), cornerPaint);
-        canvas.drawLine(rect.bottomRight, rect.bottomRight + Offset(0, -cornerLen), cornerPaint);
+      if (isPrimary) {
+        final cornerLen = math.min(14.0, math.min(rect.width, rect.height) * 0.25);
+        if (cornerLen >= 4.0) {
+          final cornerPaint = Paint()
+            ..color = color
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = o.tier.rank >= 3 ? 3.8 : 2.8
+            ..strokeCap = StrokeCap.round;
+          canvas.drawLine(rect.topLeft, rect.topLeft + Offset(cornerLen, 0), cornerPaint);
+          canvas.drawLine(rect.topLeft, rect.topLeft + Offset(0, cornerLen), cornerPaint);
+          canvas.drawLine(rect.topRight, rect.topRight + Offset(-cornerLen, 0), cornerPaint);
+          canvas.drawLine(rect.topRight, rect.topRight + Offset(0, cornerLen), cornerPaint);
+          canvas.drawLine(rect.bottomLeft, rect.bottomLeft + Offset(cornerLen, 0), cornerPaint);
+          canvas.drawLine(rect.bottomLeft, rect.bottomLeft + Offset(0, -cornerLen), cornerPaint);
+          canvas.drawLine(rect.bottomRight, rect.bottomRight + Offset(-cornerLen, 0), cornerPaint);
+          canvas.drawLine(rect.bottomRight, rect.bottomRight + Offset(0, -cornerLen), cornerPaint);
+        }
       }
 
-      // Nhãn vật thể + khoảng cách mét + chiều xe tới
       final isApproaching = (o.closingSpeed ?? 0) > 0.3;
       final approachText = isApproaching ? ' ▲' : '';
-      final labelText = '${o.nameVi.toUpperCase()} · ${o.meters.toStringAsFixed(1)}m$approachText';
+      final labelText = '${_capFirst(o.nameVi)} · ${o.meters.toStringAsFixed(1)}m$approachText';
 
       final label = TextPainter(
         text: TextSpan(
           text: labelText,
-          style: const TextStyle(
-            fontSize: 16,
+          style: TextStyle(
+            fontSize: isPrimary ? 13.5 : 12.0,
             fontWeight: FontWeight.w800,
-            color: Colors.black,
+            color: isPrimary ? Colors.black : color,
           ),
         ),
         textDirection: TextDirection.ltr,
       )..layout();
 
-      final pillWidth = label.width + 14;
-      final pillLeft = rect.left.clamp(8.0, math.max(8.0, size.width - pillWidth - 8.0)).toDouble();
-      final ty = (rect.top - label.height - 10 < 52.0
-              ? (rect.top + 6).clamp(52.0, math.max(52.0, size.height - label.height - 52.0))
-              : rect.top - label.height - 10)
-          .toDouble();
+      final pillWidth = label.width + 12;
+      final pillHeight = label.height + 5;
+      final pillRect = _placeLabelRect(rect, pillWidth, pillHeight, size, placedLabels);
+      final pillRRect = RRect.fromRectAndRadius(pillRect, const Radius.circular(6));
 
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTWH(pillLeft, ty, pillWidth, label.height + 6),
-          const Radius.circular(6),
-        ),
-        Paint()..color = color,
-      );
-      label.paint(canvas, Offset(pillLeft + 7, ty + 3));
+      if (isPrimary) {
+        canvas.drawRRect(pillRRect, Paint()..color = color);
+      } else {
+        canvas.drawRRect(pillRRect, Paint()..color = Tone.bg.withValues(alpha: 0.86));
+        canvas.drawRRect(
+          pillRRect,
+          Paint()
+            ..color = color
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.2,
+        );
+      }
+      label.paint(canvas, Offset(pillRect.left + 6, pillRect.top + 2.5));
     }
 
     // Vẽ thêm vùng cảnh báo vật cản lạ / bậc tụt từ Depth Anything V2 (nét đứt)
@@ -1337,17 +1429,17 @@ class _BoxOverlay extends CustomPainter {
         h.regionNorm[3] * size.height,
       );
       final color = h.tier == Tier.critical ? Tone.critical : Tone.cyan;
-      canvas.drawRect(rect, Paint()..color = color.withValues(alpha: 0.14));
-      _drawDashedRect(canvas, rect, color, strokeWidth: 2.6);
+      canvas.drawRect(rect, Paint()..color = color.withValues(alpha: 0.12));
+      _drawDashedRect(canvas, rect, color, strokeWidth: 2.2);
 
       final tag = h.type == DepthHazardType.dropOff
-          ? 'BẬC XUỐNG / HỐ · ${h.meters.toStringAsFixed(1)}m (DEPTH)'
-          : 'VẬT CẢN LẠ · ${h.meters.toStringAsFixed(1)}m (DEPTH)';
+          ? 'Bậc xuống / hố · ${h.meters.toStringAsFixed(1)}m'
+          : 'Vật cản lạ · ${h.meters.toStringAsFixed(1)}m';
       final label = TextPainter(
         text: TextSpan(
           text: tag,
           style: const TextStyle(
-            fontSize: 13.5,
+            fontSize: 12.5,
             fontWeight: FontWeight.w800,
             color: Colors.black,
           ),
@@ -1355,19 +1447,13 @@ class _BoxOverlay extends CustomPainter {
         textDirection: TextDirection.ltr,
       )..layout();
       final pillWidth = label.width + 12;
-      final pillLeft = rect.left.clamp(8.0, math.max(8.0, size.width - pillWidth - 8.0)).toDouble();
-      final ty = (rect.top - label.height - 8 < 52.0
-              ? (rect.top + 6).clamp(52.0, math.max(52.0, size.height - label.height - 52.0))
-              : rect.top - label.height - 8)
-          .toDouble();
+      final pillHeight = label.height + 5;
+      final pillRect = _placeLabelRect(rect, pillWidth, pillHeight, size, placedLabels);
       canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTWH(pillLeft, ty, pillWidth, label.height + 6),
-          const Radius.circular(6),
-        ),
+        RRect.fromRectAndRadius(pillRect, const Radius.circular(6)),
         Paint()..color = color,
       );
-      label.paint(canvas, Offset(pillLeft + 6, ty + 3));
+      label.paint(canvas, Offset(pillRect.left + 6, pillRect.top + 2.5));
     }
   }
 
@@ -1409,13 +1495,21 @@ class _BoxOverlay extends CustomPainter {
     drawSeg(rect.bottomLeft, rect.topLeft);
   }
 
-  void _drawLaneLabel(Canvas canvas, String text, Offset center, Tier tier) {
-    final color = tier.rank >= 2 ? Tone.forTier(tier) : Colors.white.withValues(alpha: 0.38);
+  void _drawLaneLabel(
+    Canvas canvas,
+    String text,
+    Offset center,
+    Tier tier, {
+    bool compact = false,
+  }) {
+    final color = tier.rank >= 2
+        ? Tone.forTier(tier)
+        : Colors.white.withValues(alpha: compact ? 0.45 : 0.38);
     final painter = TextPainter(
       text: TextSpan(
         text: text,
         style: TextStyle(
-          fontSize: 13.5,
+          fontSize: compact ? 11.5 : 13.5,
           fontWeight: FontWeight.w800,
           color: color,
           letterSpacing: 0.6,
@@ -1443,7 +1537,9 @@ class _BoxOverlay extends CustomPainter {
 
   @override
   bool shouldRepaint(_BoxOverlay old) =>
-      !identical(old.objects, objects) || !identical(old.depthHazards, depthHazards);
+      old.isLiveCamera != isLiveCamera ||
+      !identical(old.objects, objects) ||
+      !identical(old.depthHazards, depthHazards);
 }
 
 /// Màn hình đen thuần OLED (#000000) cho Chế độ Tiết Kiệm Pin / Bỏ Túi ("Pocket Mode").

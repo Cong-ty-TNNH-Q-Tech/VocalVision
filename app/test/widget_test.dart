@@ -21,6 +21,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:vocal_vision/app/guard_controller.dart';
 import 'package:vocal_vision/app/settings_store.dart';
 import 'package:vocal_vision/app/voice_command.dart';
+import 'package:vocal_vision/engine/alert_engine.dart';
+import 'package:vocal_vision/engine/geometry.dart';
+import 'package:vocal_vision/engine/risk.dart';
 import 'package:vocal_vision/tts/speech_service.dart';
 import 'package:vocal_vision/ui/copy.dart';
 import 'package:vocal_vision/ui/guard_screen.dart';
@@ -529,4 +532,34 @@ void main() {
     tester.takeException();
   });
 
+  test('selectOverlayObjects: lọc bỏ Tier.none / Band.ignore và giới hạn tối đa 4 hộp', () {
+    TrackedObject obj(String key, Tier tier, Band band, double meters) => TrackedObject(
+      key: key,
+      cocoId: 0,
+      specKey: 'person',
+      nameVi: 'người',
+      zone: Zone.center,
+      band: band,
+      tier: tier,
+      meters: meters,
+      risk: 0.5,
+      conf: 0.8,
+      closingSpeed: null,
+      overhead: false,
+      boxNorm: const [0.2, 0.2, 0.2, 0.4],
+      ageS: 1.0,
+    );
+
+    final filtered = selectOverlayObjects([
+      obj('c1', Tier.critical, Band.near, 1.0),
+      obj('ign', Tier.warning, Band.ignore, 8.0),
+      obj('none', Tier.none, Band.far, 4.5),
+      obj('w1', Tier.warning, Band.mid, 2.0),
+      obj('w2', Tier.warning, Band.mid, 2.5),
+      obj('i1', Tier.info, Band.far, 3.2),
+      obj('i2', Tier.info, Band.far, 3.8),
+    ]);
+
+    expect(filtered.map((e) => e.key).toList(), ['c1', 'w1', 'w2', 'i1']);
+  });
 }
