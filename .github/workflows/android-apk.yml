@@ -79,10 +79,20 @@ jobs:
       - name: Build APK release, tách theo ABI
         working-directory: app
         env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PATH: ${{ runner.temp }}/vocalvision-release.p12
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
+          trap 'rm -f "$KEYSTORE_PATH"' EXIT
+          if [ -n "${KEYSTORE_BASE64:-}" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_PATH"
+            chmod 600 "$KEYSTORE_PATH"
+          elif [[ "${GITHUB_REF:-}" == refs/tags/v* ]]; then
+            echo "ERROR: KEYSTORE_BASE64 secret is missing for release tag $GITHUB_REF" >&2
+            exit 1
+          fi
           flutter build apk --release --split-per-abi
           echo "--- APK đã build ---"
           # Flutter đặt APK ở build/app/outputs/flutter-apk/, KHÔNG phải
@@ -214,6 +224,24 @@ jobs:
             | grep -cE 'assets/(models|tts)/' || true)
           say "tai san models/tts trong APK arm64-v8a: $n"
           [ "$n" -ge 18 ] || bad "arm64-v8a: chi co $n tai san models/tts -> thieu model hoac giong Piper"
+          apksigner_bin="$(ls -1d "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n1 || true)"
+          if [ -z "$apksigner_bin" ] && [ -n "${ANDROID_SDK_ROOT:-}" ]; then
+            apksigner_bin="$(ls -1d "$ANDROID_SDK_ROOT"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n1 || true)"
+          fi
+          if [ -z "$apksigner_bin" ]; then
+            bad "khong tim thay apksigner trong Android SDK build-tools"
+          else
+            sig_out="$("$apksigner_bin" verify --verbose --print-certs build/app/outputs/flutter-apk/app-arm64-v8a-release.apk 2>&1)"
+            rc=$?
+            say "=== apksigner verify (arm64-v8a, exit=$rc) ==="
+            echo "$sig_out" | grep -E 'Verifies|Verified using|Signer #1 certificate DN|certificate SHA-256' | tee -a "$report"
+            if [ "$rc" -ne 0 ]; then
+              bad "apksigner verify that bai (exit=$rc)"
+            fi
+            if echo "$sig_out" | grep -q 'CN=Android Debug'; then
+              bad "APK van dang ky bang Android Debug keystore"
+            fi
+          fi
           if [ "$fail" = 0 ]; then
             say "KET LUAN KIEM CHUNG: DAT - APK du dieu kien ly thuyet de chay"
           else

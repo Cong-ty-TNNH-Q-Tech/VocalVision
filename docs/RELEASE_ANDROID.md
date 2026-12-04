@@ -1,4 +1,8 @@
-# VocalVision v0.2.2 — Hướng dẫn cài APK & Release Notes
+# VocalVision v0.2.3 — Hướng dẫn cài APK & Release Notes
+
+## Khắc phục cài đặt Android & Ký Release chính thức (v0.2.3)
+- **Ký APK bằng Release Keystore cố định (`CN=VocalVision`)**: khắc phục tình trạng các bản `v0.2.0`–`v0.2.2` trước đây bị lùi về chứng chỉ `Android Debug` ngẫu nhiên mỗi lần build CI, đồng thời bật đủ cả **3 chuẩn chữ ký v1 + v2 + v3** và xác thực tự động bằng `apksigner verify` để tương thích mọi dòng máy Android 7–16.
+- **Lưu ý cài lần đầu lên v0.2.3**: vui lòng **gỡ hoàn toàn** bản cũ (`v0.2.0`–`v0.2.2` nếu có) trước khi cài `v0.2.3` vì chứng chỉ cũ là debug ngẫu nhiên; từ `v0.2.3` trở đi mọi bản mới đều giữ cùng chữ ký cố định để cài đè cập nhật thẳng.
 
 ## Nâng cấp trải nghiệm đọc & hiển thị Detect trong v0.2.2
 - **Đọc trọn câu, không ngắt ngang giữa chừng**: sửa race-condition `stop()`/`play()` trong `PlayerAudioOut`, giới hạn tối đa **1 cảnh báo mỗi khung hình** (`emitLiveAlerts`), và khi đang đọc dở cảnh báo vật cản thì cảnh báo `CRITICAL` mới sẽ rung ngay và **xếp chờ kế tiếp duy nhất** (thay thế câu chờ cũ) thay vì cắt cụt câu đang nói hoặc dồn hàng loạt câu cũ.

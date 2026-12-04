@@ -56,6 +56,9 @@ android {
             val propPath = project.findProperty("KEYSTORE_PATH") as? String
             val storeFilePath = envPath ?: propPath ?: "vocalvision-release.p12"
             val kFile = file(storeFilePath)
+            if (envPath != null && envPath.isNotBlank() && !kFile.exists()) {
+                throw GradleException("KEYSTORE_PATH='$envPath' nhung khong tim thay file keystore")
+            }
             if (kFile.exists()) {
                 storeFile = kFile
                 storePassword = System.getenv("KEYSTORE_PASSWORD")
@@ -68,6 +71,9 @@ android {
                     ?: (project.findProperty("KEY_PASSWORD") as? String)
                     ?: storePassword
                 storeType = "PKCS12"
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
             }
         }
     }
