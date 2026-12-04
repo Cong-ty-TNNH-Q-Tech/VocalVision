@@ -34,6 +34,9 @@ enum VoiceIntent {
   torchOn,
   torchOff,
   torchAuto,
+  themeLight,
+  themeDark,
+  themeSystem,
 }
 
 /// Khử dấu tiếng Việt về bảng chữ cái ASCII thường để so khớp bền vững trước
@@ -126,6 +129,37 @@ class VoiceCommandMatcher {
       'flash off',
     ])) {
       return VoiceIntent.torchOff;
+    }
+
+    // 0c. Giao diện Sáng / Tối / Theo hệ thống
+    if (_hasAny(norm, const [
+      'giao dien tu dong',
+      'che do giao dien tu dong',
+      'giao dien theo may',
+      'giao dien he thong',
+      'system theme',
+    ])) {
+      return VoiceIntent.themeSystem;
+    }
+    if (_hasAny(norm, const [
+      'che do sang',
+      'giao dien sang',
+      'nen sang',
+      'bat giao dien sang',
+      'light mode',
+      'light theme',
+    ])) {
+      return VoiceIntent.themeLight;
+    }
+    if (_hasAny(norm, const [
+      'che do toi',
+      'giao dien toi',
+      'nen toi',
+      'bat giao dien toi',
+      'dark mode',
+      'dark theme',
+    ])) {
+      return VoiceIntent.themeDark;
     }
 
     // 1. Mô tả cảnh phía trước ("trước mặt có gì", "có gì phía trước", "mô tả")

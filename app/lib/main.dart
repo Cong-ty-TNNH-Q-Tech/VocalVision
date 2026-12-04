@@ -70,30 +70,55 @@ class _VocalVisionAppState extends State<VocalVisionApp> {
   }
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
-    title: 'VocalVision',
-    debugShowCheckedModeBanner: false,
-    theme: buildTheme(),
-    localizationsDelegates: const [
-      GlobalMaterialLocalizations.delegate,
-      GlobalWidgetsLocalizations.delegate,
-      GlobalCupertinoLocalizations.delegate,
-    ],
-    supportedLocales: const [
-      Locale('vi', 'VN'),
-      Locale('vi'),
-      Locale('en'),
-    ],
-    locale: const Locale('vi', 'VN'),
-    builder: (context, child) {
-      final controller = _controller;
-      if (child == null) return const SizedBox.shrink();
-      final wrapped = controller == null ? child : GuardScope(controller: controller, child: child);
-      if (!kIsWeb) return wrapped;
-      return _WebMobilePreviewFrame(child: wrapped);
-    },
-    home: _shell,
-  );
+  Widget build(BuildContext context) {
+    Widget buildMaterial(ThemeMode themeMode) => MaterialApp(
+      title: 'VocalVision',
+      debugShowCheckedModeBanner: false,
+      theme: buildLightTheme(),
+      darkTheme: buildDarkTheme(),
+      themeMode: themeMode,
+      localizationsDelegates: const [
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
+      supportedLocales: const [
+        Locale('vi', 'VN'),
+        Locale('vi'),
+        Locale('en'),
+      ],
+      locale: const Locale('vi', 'VN'),
+      builder: (context, child) {
+        final controller = _controller;
+        if (child == null) return const SizedBox.shrink();
+        final p = Tone.of(context);
+        final overlayStyle =
+            (p.isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
+                .copyWith(
+                  statusBarColor: Colors.transparent,
+                  systemNavigationBarColor: p.bg,
+                  systemNavigationBarIconBrightness:
+                      p.isDark ? Brightness.light : Brightness.dark,
+                );
+        final wrapped = AnnotatedRegion<SystemUiOverlayStyle>(
+          value: overlayStyle,
+          child: controller == null
+              ? child
+              : GuardScope(controller: controller, child: child),
+        );
+        if (!kIsWeb) return wrapped;
+        return _WebMobilePreviewFrame(child: wrapped);
+      },
+      home: _shell,
+    );
+
+    final controller = _controller;
+    if (controller == null) return buildMaterial(ThemeMode.system);
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) => buildMaterial(controller.themeMode),
+    );
+  }
 }
 
 /// Khung mô phỏng điện thoại cho bản Flutter Web trên màn hình máy tính rộng,
@@ -110,7 +135,7 @@ class _WebMobilePreviewFrame extends StatefulWidget {
 class _WebMobilePreviewFrameState extends State<_WebMobilePreviewFrame> {
   bool _fullWidth = false;
 
-  Widget _toggleChip() => Positioned(
+  Widget _toggleChip(TonePalette p) => Positioned(
     top: 14,
     right: 16,
     child: Material(
@@ -121,9 +146,9 @@ class _WebMobilePreviewFrameState extends State<_WebMobilePreviewFrame> {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           decoration: BoxDecoration(
-            color: Tone.surfaceRaised.withValues(alpha: 0.92),
+            color: p.surfaceRaised.withValues(alpha: 0.94),
             borderRadius: BorderRadius.circular(999),
-            border: Border.all(color: Tone.border),
+            border: Border.all(color: p.border),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -131,15 +156,15 @@ class _WebMobilePreviewFrameState extends State<_WebMobilePreviewFrame> {
               Icon(
                 _fullWidth ? Icons.smartphone_rounded : Icons.fullscreen_rounded,
                 size: 16,
-                color: Tone.accent,
+                color: p.accent,
               ),
               const SizedBox(width: 6),
               Text(
                 _fullWidth ? 'Khung điện thoại' : 'Toàn màn hình',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
-                  color: Tone.fg,
+                  color: p.fg,
                 ),
               ),
             ],
@@ -152,6 +177,7 @@ class _WebMobilePreviewFrameState extends State<_WebMobilePreviewFrame> {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
+      final p = Tone.of(context);
       if (constraints.maxWidth <= 500) {
         return widget.child;
       }
@@ -159,7 +185,7 @@ class _WebMobilePreviewFrameState extends State<_WebMobilePreviewFrame> {
         return Stack(
           children: [
             Positioned.fill(child: widget.child),
-            _toggleChip(),
+            _toggleChip(p),
           ],
         );
       }
@@ -167,7 +193,7 @@ class _WebMobilePreviewFrameState extends State<_WebMobilePreviewFrame> {
       final double frameHeight = (constraints.maxHeight - 44).clamp(620.0, 860.0);
       final baseMedia = MediaQuery.of(context);
       return ColoredBox(
-        color: const Color(0xFF03060C),
+        color: p.isDark ? const Color(0xFF03060C) : const Color(0xFFDCE4F0),
         child: Stack(
           children: [
             Center(
@@ -175,17 +201,20 @@ class _WebMobilePreviewFrameState extends State<_WebMobilePreviewFrame> {
                 width: frameWidth,
                 height: frameHeight,
                 decoration: BoxDecoration(
-                  color: Tone.bg,
+                  color: p.bg,
                   borderRadius: BorderRadius.circular(36),
-                  border: Border.all(color: const Color(0xFF1E2E4A), width: 3),
+                  border: Border.all(
+                    color: p.isDark ? const Color(0xFF1E2E4A) : const Color(0xFF94A3B8),
+                    width: 3,
+                  ),
                   boxShadow: [
                     BoxShadow(
-                      color: Tone.accent.withValues(alpha: 0.10),
+                      color: p.accent.withValues(alpha: p.isDark ? 0.10 : 0.08),
                       blurRadius: 40,
                       spreadRadius: 2,
                     ),
                     BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.72),
+                      color: Colors.black.withValues(alpha: p.isDark ? 0.72 : 0.18),
                       blurRadius: 36,
                       spreadRadius: 4,
                       offset: const Offset(0, 14),
@@ -201,7 +230,7 @@ class _WebMobilePreviewFrameState extends State<_WebMobilePreviewFrame> {
                 ),
               ),
             ),
-            _toggleChip(),
+            _toggleChip(p),
           ],
         ),
       );
@@ -325,84 +354,87 @@ class _SplashScreen extends StatelessWidget {
   final String text;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    body: SafeArea(
-      child: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 20),
-          child: Semantics(
-            liveRegion: true,
-            label: 'Đang tải: $text',
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 34),
-              decoration: BoxDecoration(
-                color: Tone.surface,
-                borderRadius: BorderRadius.circular(26),
-                border: Border.all(color: Tone.border, width: 1.8),
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 76,
-                    height: 76,
-                    decoration: BoxDecoration(
-                      color: Tone.accent.withValues(alpha: 0.16),
-                      borderRadius: BorderRadius.circular(22),
-                      border: Border.all(color: Tone.accent.withValues(alpha: 0.5), width: 1.5),
+  Widget build(BuildContext context) {
+    final p = Tone.of(context);
+    return Scaffold(
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 20),
+            child: Semantics(
+              liveRegion: true,
+              label: 'Đang tải: $text',
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 34),
+                decoration: BoxDecoration(
+                  color: p.surface,
+                  borderRadius: BorderRadius.circular(26),
+                  border: Border.all(color: p.border, width: 1.8),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 76,
+                      height: 76,
+                      decoration: BoxDecoration(
+                        color: p.accent.withValues(alpha: p.isDark ? 0.16 : 0.10),
+                        borderRadius: BorderRadius.circular(22),
+                        border: Border.all(color: p.accent.withValues(alpha: 0.5), width: 1.5),
+                      ),
+                      child: Icon(Icons.radar_rounded, size: 44, color: p.accent),
                     ),
-                    child: const Icon(Icons.radar_rounded, size: 44, color: Tone.accent),
-                  ),
-                  const SizedBox(height: 18),
-                  Text('VocalVision', style: Theme.of(context).textTheme.displaySmall),
-                  const SizedBox(height: 22),
-                  const SizedBox(
-                    width: 32,
-                    height: 32,
-                    child: CircularProgressIndicator(strokeWidth: 4, color: Tone.accent),
-                  ),
-                  const SizedBox(height: 16),
-                  BodyText(text, color: Tone.dim),
-                  const SizedBox(height: 16),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                    decoration: BoxDecoration(
-                      color: Tone.surfaceRaised,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: Tone.cyan.withValues(alpha: 0.35)),
+                    const SizedBox(height: 18),
+                    Text('VocalVision', style: Theme.of(context).textTheme.displaySmall),
+                    const SizedBox(height: 22),
+                    SizedBox(
+                      width: 32,
+                      height: 32,
+                      child: CircularProgressIndicator(strokeWidth: 4, color: p.accent),
                     ),
-                    child: const Column(
-                      children: [
-                        Text(
-                          'Tác giả: Nguyễn Cảnh Thắng • Nguyễn Duy Quang',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w800,
-                            color: Tone.accent,
+                    const SizedBox(height: 16),
+                    BodyText(text, color: p.dim),
+                    const SizedBox(height: 16),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: p.surfaceRaised,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: p.cyan.withValues(alpha: 0.35)),
+                      ),
+                      child: Column(
+                        children: [
+                          Text(
+                            'Tác giả: Nguyễn Cảnh Thắng • Nguyễn Duy Quang',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                              color: p.accent,
+                            ),
+                            textAlign: TextAlign.center,
                           ),
-                          textAlign: TextAlign.center,
-                        ),
-                        SizedBox(height: 4),
-                        Text(
-                          'Lớp 12A1 • THPT Chu Văn An - Thái Nguyên',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w600,
-                            color: Tone.dim,
+                          const SizedBox(height: 4),
+                          Text(
+                            'Lớp 12A1 • THPT Chu Văn An - Thái Nguyên',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
+                              color: p.dim,
+                            ),
+                            textAlign: TextAlign.center,
                           ),
-                          textAlign: TextAlign.center,
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// Màn hình lỗi khởi động. Im lặng ở đây là nguy hiểm nhất: người dùng không nhìn
@@ -437,35 +469,38 @@ class _FatalScreenState extends State<_FatalScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    body: SafeArea(
-      child: Semantics(
-        liveRegion: true,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(24, 40, 24, 24),
-          children: [
-            Text('Ứng dụng chưa chạy được', style: Theme.of(context).textTheme.displaySmall),
-            const SizedBox(height: 16),
-            BodyText(
-              'App không mở được cài đặt, mô hình hoặc giọng nói. '
-              'Khi app không nói gì thì chưa chắc đường đã thoáng.',
-              color: Tone.dim,
-            ),
-            const SizedBox(height: 12),
-            BodyText(widget.message, color: Tone.critical),
-            const SizedBox(height: 32),
-            BigButton(label: 'Thử lại', icon: Icons.refresh_rounded, onTap: widget.onRetry),
-            const SizedBox(height: 12),
-            BigButton(
-              label: 'Đọc hướng dẫn',
-              icon: Icons.help_rounded,
-              color: Tone.surface,
-              filled: false,
-              onTap: () => pushScreen(context, const HelpScreen()),
-            ),
-          ],
+  Widget build(BuildContext context) {
+    final p = Tone.of(context);
+    return Scaffold(
+      body: SafeArea(
+        child: Semantics(
+          liveRegion: true,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(24, 40, 24, 24),
+            children: [
+              Text('Ứng dụng chưa chạy được', style: Theme.of(context).textTheme.displaySmall),
+              const SizedBox(height: 16),
+              BodyText(
+                'App không mở được cài đặt, mô hình hoặc giọng nói. '
+                'Khi app không nói gì thì chưa chắc đường đã thoáng.',
+                color: p.dim,
+              ),
+              const SizedBox(height: 12),
+              BodyText(widget.message, color: p.critical),
+              const SizedBox(height: 32),
+              BigButton(label: 'Thử lại', icon: Icons.refresh_rounded, onTap: widget.onRetry),
+              const SizedBox(height: 12),
+              BigButton(
+                label: 'Đọc hướng dẫn',
+                icon: Icons.help_rounded,
+                color: p.surface,
+                filled: false,
+                onTap: () => pushScreen(context, const HelpScreen()),
+              ),
+            ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }

@@ -114,152 +114,155 @@ class _ConsentScreenState extends State<ConsentScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: const TopBar(title: 'Trước khi dùng'),
-    body: SafeArea(
-      child: Column(
-        children: [
-          Expanded(
-            child: Listener(
-              behavior: HitTestBehavior.translucent,
-              onPointerDown: _onPointerDown,
-              onPointerUp: _onPointerUp,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                excludeFromSemantics: true,
-                onTap: _handleBlindTap,
-                onLongPress: _handleLongPress,
-                child: ListView(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(18),
-                    decoration: BoxDecoration(
-                      color: Tone.surface,
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: Tone.warning.withValues(alpha: 0.45), width: 1.5),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(9),
-                              decoration: BoxDecoration(
-                                color: Tone.warning.withValues(alpha: 0.14),
-                                shape: BoxShape.circle,
-                              ),
-                              child: const Icon(
-                                Icons.shield_outlined,
-                                color: Tone.warning,
-                                size: 24,
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            const Expanded(
-                              child: Text(
-                                'Lưu ý an toàn trước khi dùng',
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w700,
-                                  color: Tone.warning,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        Text(consentTitle, style: Theme.of(context).textTheme.headlineMedium),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                    decoration: BoxDecoration(
-                      color: Tone.surface,
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: Tone.border, width: 1.2),
-                    ),
-                    child: Column(
-                      children: [
-                        for (var i = 0; i < consentBody.length; i++) ...[
+  Widget build(BuildContext context) {
+    final p = Tone.of(context);
+    return Scaffold(
+      appBar: const TopBar(title: 'Trước khi dùng'),
+      body: SafeArea(
+        child: Column(
+          children: [
+            Expanded(
+              child: Listener(
+                behavior: HitTestBehavior.translucent,
+                onPointerDown: _onPointerDown,
+                onPointerUp: _onPointerUp,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  excludeFromSemantics: true,
+                  onTap: _handleBlindTap,
+                  onLongPress: _handleLongPress,
+                  child: ListView(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(18),
+                      decoration: BoxDecoration(
+                        color: p.surface,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: p.warning.withValues(alpha: 0.45), width: 1.5),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
                           Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Container(
-                                width: 26,
-                                height: 26,
-                                margin: const EdgeInsets.only(top: 2, right: 12),
-                                alignment: Alignment.center,
+                                padding: const EdgeInsets.all(9),
                                 decoration: BoxDecoration(
-                                  color: Tone.surfaceRaised,
+                                  color: p.warning.withValues(alpha: p.isDark ? 0.14 : 0.10),
                                   shape: BoxShape.circle,
-                                  border: Border.all(color: Tone.accent.withValues(alpha: 0.45)),
                                 ),
-                                child: Text(
-                                  '${i + 1}',
-                                  style: const TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w800,
-                                    color: Tone.accent,
-                                  ),
+                                child: Icon(
+                                  Icons.shield_outlined,
+                                  color: p.warning,
+                                  size: 24,
                                 ),
                               ),
+                              const SizedBox(width: 12),
                               Expanded(
                                 child: Text(
-                                  consentBody[i],
-                                  style: Theme.of(context).textTheme.bodyLarge,
+                                  'Lưu ý an toàn trước khi dùng',
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w700,
+                                    color: p.warning,
+                                  ),
                                 ),
                               ),
                             ],
                           ),
-                          if (i < consentBody.length - 1)
-                            const Padding(
-                              padding: EdgeInsets.symmetric(vertical: 12),
-                              child: Divider(color: Tone.border, height: 1),
-                            ),
+                          const SizedBox(height: 12),
+                          Text(consentTitle, style: Theme.of(context).textTheme.headlineMedium),
                         ],
-                      ],
+                      ),
                     ),
+                    const SizedBox(height: 14),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                      decoration: BoxDecoration(
+                        color: p.surface,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: p.border, width: 1.2),
+                      ),
+                      child: Column(
+                        children: [
+                          for (var i = 0; i < consentBody.length; i++) ...[
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Container(
+                                  width: 26,
+                                  height: 26,
+                                  margin: const EdgeInsets.only(top: 2, right: 12),
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    color: p.surfaceRaised,
+                                    shape: BoxShape.circle,
+                                    border: Border.all(color: p.accent.withValues(alpha: 0.45)),
+                                  ),
+                                  child: Text(
+                                    '${i + 1}',
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w800,
+                                      color: p.accent,
+                                    ),
+                                  ),
+                                ),
+                                Expanded(
+                                  child: Text(
+                                    consentBody[i],
+                                    style: Theme.of(context).textTheme.bodyLarge,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            if (i < consentBody.length - 1)
+                              Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 12),
+                                child: Divider(color: p.border, height: 1),
+                              ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
                   ),
-                ],
                 ),
               ),
             ),
-          ),
-          Container(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 18),
-            decoration: const BoxDecoration(
-              color: Tone.bg,
-              border: Border(top: BorderSide(color: Tone.border, width: 1)),
+            Container(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 18),
+              decoration: BoxDecoration(
+                color: p.bg,
+                border: Border(top: BorderSide(color: p.border, width: 1)),
+              ),
+              child: Column(
+                children: [
+                  BigButton(
+                    label: 'Nghe lại cảnh báo',
+                    icon: Icons.volume_up_rounded,
+                    iconAccent: p.cyan,
+                    color: p.surface,
+                    filled: false,
+                    onTap: _read,
+                  ),
+                  const SizedBox(height: 10),
+                  BigButton(
+                    label: 'Tôi hiểu, cho tôi dùng',
+                    hint: 'Hoặc nhấn giữ màn hình để xác nhận',
+                    icon: Icons.check_circle_rounded,
+                    isGlowing: true,
+                    onTap: _accept,
+                  ),
+                ],
+              ),
             ),
-            child: Column(
-              children: [
-                BigButton(
-                  label: 'Nghe lại cảnh báo',
-                  icon: Icons.volume_up_rounded,
-                  iconAccent: Tone.cyan,
-                  color: Tone.surface,
-                  filled: false,
-                  onTap: _read,
-                ),
-                const SizedBox(height: 10),
-                BigButton(
-                  label: 'Tôi hiểu, cho tôi dùng',
-                  hint: 'Hoặc nhấn giữ màn hình để xác nhận',
-                  icon: Icons.check_circle_rounded,
-                  isGlowing: true,
-                  onTap: _accept,
-                ),
-              ],
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class HomeScreen extends StatefulWidget {
@@ -328,6 +331,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _selfTest() {
     final s = controller.speech;
+    final p = Tone.of(context);
     HapticFeedback.mediumImpact();
     final health = controller.healthLine();
     controller.statusMessage = health;
@@ -349,9 +353,9 @@ class _HomeScreenState extends State<HomeScreen> {
               s.muted
                   ? 'Đang tắt tiếng. Hãy bật tiếng trong Cài đặt.'
                   : 'Giọng nói chưa sẵn sàng (${s.error ?? 'chưa nạp'}).\n$health',
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: p.fg),
             ),
-            backgroundColor: Tone.surfaceRaised,
+            backgroundColor: p.surfaceRaised,
             duration: const Duration(seconds: 3),
           ),
         );
@@ -359,16 +363,17 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Widget _telemetryTile({
+  Widget _telemetryTile(
+    TonePalette p, {
     required String text,
     required Color color,
     required IconData icon,
   }) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
     decoration: BoxDecoration(
-      color: Tone.bg.withValues(alpha: 0.52),
+      color: p.isDark ? p.bg.withValues(alpha: 0.52) : p.surface,
       borderRadius: BorderRadius.circular(12),
-      border: Border.all(color: color.withValues(alpha: 0.25), width: 1),
+      border: Border.all(color: color.withValues(alpha: 0.28), width: 1),
     ),
     child: Row(
       children: [
@@ -380,7 +385,7 @@ class _HomeScreenState extends State<HomeScreen> {
             color: color,
             boxShadow: [
               BoxShadow(
-                color: color.withValues(alpha: 0.65),
+                color: color.withValues(alpha: 0.55),
                 blurRadius: 6,
               ),
             ],
@@ -394,10 +399,10 @@ class _HomeScreenState extends State<HomeScreen> {
             text,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 13.5,
               fontWeight: FontWeight.w700,
-              color: Tone.fg,
+              color: p.fg,
             ),
           ),
         ),
@@ -407,6 +412,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final p = Tone.of(context);
     final speechReady = controller.speech.phase == SpeechPhase.ready;
     final yoloReady = controller.detector != null;
     final modelText = yoloReady ? 'Model YOLO: sẵn sàng' : 'Model: chưa nạp';
@@ -416,28 +422,30 @@ class _HomeScreenState extends State<HomeScreen> {
     final sonarText = controller.speech.spatialAudio ? '3D Sonar: bật' : '3D Sonar: tắt';
     final sourceText = 'Nguồn: ${controller.source?.label ?? 'tự động'}';
     final scale = MediaQuery.textScalerOf(context).scale(100) / 100;
+    final currentBrightness = Theme.of(context).brightness;
+    final modeLabel = themeModeShortLabel(controller.themeMode);
 
     return Scaffold(
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.fromLTRB(18, 14, 18, 28),
           children: [
-            // 1. Sleek Arctic Midnight Hero Header + 2x2 Telemetry Grid
+            // 1. Sleek Hero Header + Nút chuyển nhanh Sáng/Tối + 2x2 Telemetry Grid
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                gradient: const LinearGradient(
+                gradient: LinearGradient(
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
-                  colors: [Color(0xFF131E34), Color(0xFF0B111E)],
+                  colors: p.heroGradient,
                 ),
                 borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: Tone.accent.withValues(alpha: 0.28), width: 1.2),
+                border: Border.all(color: p.accent.withValues(alpha: 0.28), width: 1.2),
                 boxShadow: [
                   BoxShadow(
-                    color: Tone.accent.withValues(alpha: 0.08),
-                    blurRadius: 24,
-                    offset: const Offset(0, 8),
+                    color: p.isDark ? p.accent.withValues(alpha: 0.08) : p.cardShadow,
+                    blurRadius: 20,
+                    offset: const Offset(0, 6),
                   ),
                 ],
               ),
@@ -454,16 +462,16 @@ class _HomeScreenState extends State<HomeScreen> {
                             begin: Alignment.topLeft,
                             end: Alignment.bottomRight,
                             colors: [
-                              Tone.accent.withValues(alpha: 0.24),
-                              Tone.cyan.withValues(alpha: 0.10),
+                              p.accent.withValues(alpha: p.isDark ? 0.24 : 0.14),
+                              p.cyan.withValues(alpha: 0.08),
                             ],
                           ),
                           borderRadius: BorderRadius.circular(15),
-                          border: Border.all(color: Tone.accent.withValues(alpha: 0.45)),
+                          border: Border.all(color: p.accent.withValues(alpha: 0.45)),
                         ),
-                        child: const Icon(
+                        child: Icon(
                           Icons.radar_rounded,
-                          color: Tone.accent,
+                          color: p.accent,
                           size: 26,
                         ),
                       ),
@@ -476,7 +484,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               'VocalVision',
                               style: Theme.of(context).textTheme.headlineMedium?.copyWith(
                                 fontSize: 25,
-                                color: Tone.fg,
+                                color: p.fg,
                                 letterSpacing: -0.4,
                               ),
                             ),
@@ -484,12 +492,67 @@ class _HomeScreenState extends State<HomeScreen> {
                             Text(
                               'Trợ lý thị giác AI trên thiết bị',
                               style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                                color: Tone.accent,
+                                color: p.accent,
                                 fontWeight: FontWeight.w700,
                                 fontSize: 14.5,
                               ),
                             ),
                           ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Semantics(
+                        button: true,
+                        label: 'Giao diện $modeLabel. Chạm để chuyển Sáng, Tối hoặc Tự động',
+                        child: Material(
+                          color: p.surfaceRaised,
+                          borderRadius: BorderRadius.circular(999),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(999),
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              unawaited(
+                                controller.cycleThemeMode(
+                                  currentBrightness: currentBrightness,
+                                ),
+                              );
+                            },
+                            child: ExcludeSemantics(
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 7,
+                                ),
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(999),
+                                  border: Border.all(
+                                    color: p.accent.withValues(alpha: 0.45),
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      themeModeIcon(controller.themeMode),
+                                      size: 16,
+                                      color: p.accent,
+                                    ),
+                                    if (scale < 1.8) ...[
+                                      const SizedBox(width: 5),
+                                      Text(
+                                        modeLabel,
+                                        style: TextStyle(
+                                          fontSize: 13.5,
+                                          fontWeight: FontWeight.w800,
+                                          color: p.fg,
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                     ],
@@ -500,16 +563,18 @@ class _HomeScreenState extends State<HomeScreen> {
                       children: [
                         Expanded(
                           child: _telemetryTile(
+                            p,
                             text: modelText,
-                            color: yoloReady ? Tone.info : Tone.critical,
+                            color: yoloReady ? p.info : p.critical,
                             icon: Icons.visibility_rounded,
                           ),
                         ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: _telemetryTile(
+                            p,
                             text: speechText,
-                            color: speechReady ? Tone.info : Tone.warning,
+                            color: speechReady ? p.info : p.warning,
                             icon: Icons.record_voice_over_rounded,
                           ),
                         ),
@@ -520,16 +585,18 @@ class _HomeScreenState extends State<HomeScreen> {
                       children: [
                         Expanded(
                           child: _telemetryTile(
+                            p,
                             text: sonarText,
-                            color: controller.speech.spatialAudio ? Tone.cyan : Tone.dim,
+                            color: controller.speech.spatialAudio ? p.cyan : p.dim,
                             icon: Icons.surround_sound_rounded,
                           ),
                         ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: _telemetryTile(
+                            p,
                             text: sourceText,
-                            color: Tone.accent,
+                            color: p.accent,
                             icon: Icons.camera_rounded,
                           ),
                         ),
@@ -540,22 +607,22 @@ class _HomeScreenState extends State<HomeScreen> {
                       children: [
                         StatusChip(
                           text: modelText,
-                          color: yoloReady ? Tone.info : Tone.critical,
+                          color: yoloReady ? p.info : p.critical,
                           icon: Icons.visibility_rounded,
                         ),
                         StatusChip(
                           text: speechText,
-                          color: speechReady ? Tone.info : Tone.warning,
+                          color: speechReady ? p.info : p.warning,
                           icon: Icons.record_voice_over_rounded,
                         ),
                         StatusChip(
                           text: sonarText,
-                          color: controller.speech.spatialAudio ? Tone.cyan : Tone.dim,
+                          color: controller.speech.spatialAudio ? p.cyan : p.dim,
                           icon: Icons.surround_sound_rounded,
                         ),
                         StatusChip(
                           text: sourceText,
-                          color: Tone.accent,
+                          color: p.accent,
                           icon: Icons.camera_rounded,
                         ),
                       ],
@@ -566,24 +633,24 @@ class _HomeScreenState extends State<HomeScreen> {
                       width: double.infinity,
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                       decoration: BoxDecoration(
-                        color: Tone.bg.withValues(alpha: 0.45),
+                        color: p.isDark ? p.bg.withValues(alpha: 0.45) : p.surface,
                         borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: Tone.border.withValues(alpha: 0.7)),
+                        border: Border.all(color: p.border.withValues(alpha: 0.85)),
                       ),
                       child: Row(
                         children: [
                           Icon(
                             Icons.info_outline_rounded,
                             size: 16,
-                            color: Tone.accent.withValues(alpha: 0.85),
+                            color: p.accent.withValues(alpha: 0.9),
                           ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
                               controller.statusMessage!,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 14.5,
-                                color: Tone.dim,
+                                color: p.dim,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
@@ -613,8 +680,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   : 'Ra lệnh giọng nói',
               hint: 'Bấm đúp Giảm âm lượng hoặc nói: "Bắt đầu", "Trước mặt có gì"',
               icon: controller.isListeningVoice ? Icons.mic_rounded : Icons.mic_none_rounded,
-              iconAccent: Tone.cyan,
-              color: controller.isListeningVoice ? Tone.accent : Tone.surface,
+              iconAccent: p.cyan,
+              color: controller.isListeningVoice ? p.accent : p.surface,
               filled: controller.isListeningVoice,
               onTap: controller.toggleVoiceCommand,
             ),
@@ -623,10 +690,10 @@ class _HomeScreenState extends State<HomeScreen> {
             const SectionTitle('Tiện ích & Cài đặt', icon: Icons.dashboard_customize_rounded),
             BigButton(
               label: 'Cài đặt',
-              hint: 'Giọng nói, Âm thanh 3D Sonar, Phím cứng, Tốc độ đọc',
+              hint: 'Giao diện Sáng/Tối, Giọng nói, Âm thanh 3D, Tốc độ đọc',
               icon: Icons.tune_rounded,
-              iconAccent: Tone.accent,
-              color: Tone.surface,
+              iconAccent: p.accent,
+              color: p.surface,
               filled: false,
               onTap: () => pushScreen(context, SettingsScreen(controller: controller)),
             ),
@@ -635,8 +702,8 @@ class _HomeScreenState extends State<HomeScreen> {
               label: 'Hướng dẫn sử dụng',
               hint: 'Cầm máy, nghe phản ứng, sự cố',
               icon: Icons.help_rounded,
-              iconAccent: Tone.info,
-              color: Tone.surface,
+              iconAccent: p.info,
+              color: p.surface,
               filled: false,
               onTap: () => pushScreen(context, const HelpScreen()),
             ),
@@ -645,8 +712,8 @@ class _HomeScreenState extends State<HomeScreen> {
               label: 'Kiểm tra máy',
               hint: 'Đọc thử giọng và báo nhịp khung hình',
               icon: Icons.build_circle_rounded,
-              iconAccent: Tone.warning,
-              color: Tone.surface,
+              iconAccent: p.warning,
+              color: p.surface,
               filled: false,
               onTap: _selfTest,
             ),
@@ -656,20 +723,20 @@ class _HomeScreenState extends State<HomeScreen> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               decoration: BoxDecoration(
-                color: Tone.surface,
+                color: p.surface,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: Tone.border, width: 1.2),
+                border: Border.all(color: p.border, width: 1.2),
               ),
-              child: const Row(
+              child: Row(
                 children: [
-                  Icon(Icons.touch_app_rounded, color: Tone.cyan, size: 22),
-                  SizedBox(width: 12),
+                  Icon(Icons.touch_app_rounded, color: p.cyan, size: 22),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: Text(
                       'Mẹo phím cứng: Chạm đúp Tăng âm lượng để Quét • Chạm đúp Giảm âm lượng để Ra lệnh.',
                       style: TextStyle(
                         fontSize: 16,
-                        color: Tone.dim,
+                        color: p.dim,
                         fontWeight: FontWeight.w600,
                         height: 1.35,
                       ),
@@ -691,63 +758,66 @@ class HelpScreen extends StatelessWidget {
   const HelpScreen({super.key});
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: const TopBar(title: 'Hướng dẫn'),
-    body: SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-        children: [
-          for (final section in helpSections)
-            Container(
-              margin: const EdgeInsets.only(bottom: 14),
-              padding: const EdgeInsets.fromLTRB(18, 4, 18, 16),
-              decoration: BoxDecoration(
-                color: Tone.surface,
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: Tone.border, width: 1.2),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SectionTitle(section.title),
-                  for (final p in section.points)
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Container(
-                          width: 7,
-                          height: 7,
-                          margin: const EdgeInsets.only(top: 11, right: 10),
-                          decoration: const BoxDecoration(
-                            color: Tone.accent,
-                            shape: BoxShape.circle,
+  Widget build(BuildContext context) {
+    final p = Tone.of(context);
+    return Scaffold(
+      appBar: const TopBar(title: 'Hướng dẫn'),
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+          children: [
+            for (final section in helpSections)
+              Container(
+                margin: const EdgeInsets.only(bottom: 14),
+                padding: const EdgeInsets.fromLTRB(18, 4, 18, 16),
+                decoration: BoxDecoration(
+                  color: p.surface,
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: p.border, width: 1.2),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SectionTitle(section.title),
+                    for (final point in section.points)
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            width: 7,
+                            height: 7,
+                            margin: const EdgeInsets.only(top: 11, right: 10),
+                            decoration: BoxDecoration(
+                              color: p.accent,
+                              shape: BoxShape.circle,
+                            ),
                           ),
-                        ),
-                        Expanded(child: BodyText(p)),
-                      ],
+                          Expanded(child: BodyText(point)),
+                        ],
+                      ),
+                    const SizedBox(height: 4),
+                    BigButton(
+                      label: 'Nghe mục này',
+                      icon: Icons.volume_up_rounded,
+                      color: p.surface,
+                      filled: false,
+                      onTap: () {
+                        // nói theo thứ tự, hàng đợi tự xếp lượt
+                        for (final line in section.spoken) {
+                          _speak(context, line);
+                        }
+                      },
                     ),
-                  const SizedBox(height: 4),
-                  BigButton(
-                    label: 'Nghe mục này',
-                    icon: Icons.volume_up_rounded,
-                    color: Tone.surface,
-                    filled: false,
-                    onTap: () {
-                      // nói theo thứ tự, hàng đợi tự xếp lượt
-                      for (final line in section.spoken) {
-                        _speak(context, line);
-                      }
-                    },
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-          const SizedBox(height: 8),
-          const AuthorsCard(),
-        ],
+            const SizedBox(height: 8),
+            const AuthorsCard(),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 
   /// HelpScreen không tự giữ controller; GuardScope đặt quanh Navigator trong
   /// main.dart nên mọi màn hình push từ trang chủ đều tìm thấy controller.

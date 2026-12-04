@@ -94,21 +94,25 @@ class _GuardScreenState extends State<GuardScreen> {
 
   Future<void> _showStopConfirmation() async {
     if (_stopping) return;
+    final p = Tone.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: Tone.surface,
-        title: const Text('Dừng canh đường?'),
-        content: const Text('Ứng dụng sẽ ngừng phát hiện vật cản và tắt camera.'),
+        backgroundColor: p.surfaceRaised,
+        title: Text('Dừng canh đường?', style: TextStyle(color: p.fg, fontWeight: FontWeight.w800)),
+        content: Text(
+          'Ứng dụng sẽ ngừng phát hiện vật cản và tắt camera.',
+          style: TextStyle(color: p.dim),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Tiếp tục canh'),
+            child: Text('Tiếp tục canh', style: TextStyle(color: p.accent)),
           ),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Tone.critical),
+            style: FilledButton.styleFrom(backgroundColor: p.critical),
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Dừng ngay'),
+            child: Text('Dừng ngay', style: TextStyle(color: p.onCritical)),
           ),
         ],
       ),
@@ -164,6 +168,7 @@ class _GuardScreenState extends State<GuardScreen> {
     listenable: widget.controller,
     builder: (context, _) {
       final c = widget.controller;
+      final p = Tone.of(context);
       final textScale = MediaQuery.textScalerOf(context).scale(100) / 100;
       final gap = textScale >= 2.5 ? 4.0 : 6.0;
       return PopScope(
@@ -179,7 +184,7 @@ class _GuardScreenState extends State<GuardScreen> {
           }
         },
         child: Scaffold(
-          backgroundColor: c.isPocketMode ? Colors.black : null,
+          backgroundColor: c.isPocketMode ? Colors.black : p.bg,
           body: Stack(
             fit: StackFit.expand,
             children: [
@@ -193,7 +198,7 @@ class _GuardScreenState extends State<GuardScreen> {
                   ),
                   child: Column(
                     children: [
-                      _statusRow(c),
+                      _statusRow(context, c, p),
                       SizedBox(height: gap),
                       Expanded(child: _frameView(context, c)),
                       SizedBox(height: gap),
@@ -208,10 +213,10 @@ class _GuardScreenState extends State<GuardScreen> {
                         onVerticalDragStart: _onVerticalDragStart,
                         onVerticalDragUpdate: _onVerticalDragUpdate,
                         onVerticalDragEnd: _onVerticalDragEnd,
-                        child: _alertPanel(context, c),
+                        child: _alertPanel(context, c, p),
                       ),
                       SizedBox(height: gap),
-                      _controls(context, c),
+                      _controls(context, c, p),
                     ],
                   ),
                 ),
@@ -245,16 +250,20 @@ class _GuardScreenState extends State<GuardScreen> {
     return 'Độ sâu: BẬT';
   }
 
-  Widget _hudPill({
+  Widget _hudPill(
+    TonePalette p, {
     required String text,
     required Color color,
     required IconData icon,
   }) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
     decoration: BoxDecoration(
-      color: color.withValues(alpha: 0.11),
+      color: p.isDark ? color.withValues(alpha: 0.11) : p.surface,
       borderRadius: BorderRadius.circular(999),
-      border: Border.all(color: color.withValues(alpha: 0.32), width: 1.0),
+      border: Border.all(
+        color: color.withValues(alpha: p.isDark ? 0.32 : 0.45),
+        width: 1.0,
+      ),
     ),
     child: Row(
       mainAxisSize: MainAxisSize.min,
@@ -275,7 +284,7 @@ class _GuardScreenState extends State<GuardScreen> {
     ),
   );
 
-  Widget _statusRow(GuardController c) {
+  Widget _statusRow(BuildContext context, GuardController c, TonePalette p) {
     final source =
         c.source?.label ??
         switch (c.phase) {
@@ -286,6 +295,8 @@ class _GuardScreenState extends State<GuardScreen> {
           GuardPhase.stopped => 'đã dừng',
           GuardPhase.idle => '...',
         };
+    final currentBrightness = Theme.of(context).brightness;
+    final themeText = 'Giao diện: ${themeModeShortLabel(c.themeMode)}';
     return SizedBox(
       width: double.infinity,
       child: SingleChildScrollView(
@@ -302,12 +313,13 @@ class _GuardScreenState extends State<GuardScreen> {
                 onTap: c.source?.canSwitchCamera == true ? c.switchCamera : null,
                 excludeFromSemantics: true,
                 child: _hudPill(
+                  p,
                   text: c.phase == GuardPhase.failed
                       ? 'Nguồn: $source (Lỗi)'
                       : (c.phase == GuardPhase.running ? '$source • Quét' : source),
                   color: c.phase == GuardPhase.failed
-                      ? Tone.critical
-                      : (c.phase == GuardPhase.running ? Tone.info : Tone.warning),
+                      ? p.critical
+                      : (c.phase == GuardPhase.running ? p.info : p.warning),
                   icon: c.phase == GuardPhase.failed
                       ? Icons.error_outline_rounded
                       : (c.source?.canSwitchCamera == true
@@ -318,18 +330,20 @@ class _GuardScreenState extends State<GuardScreen> {
             ),
             const SizedBox(width: 6),
             _hudPill(
+              p,
               text: '${c.fps.toStringAsFixed(1)} fps',
-              color: c.fps >= 3 ? Tone.info : Tone.accent,
+              color: c.fps >= 3 ? p.info : p.accent,
               icon: Icons.speed_rounded,
             ),
             const SizedBox(width: 6),
             _hudPill(
+              p,
               text: c.isListeningVoice
                   ? 'Đang nghe lệnh'
                   : (c.speech.muted ? 'Đang im lặng' : '3D Sonar: Bật'),
               color: c.isListeningVoice
-                  ? Tone.accent
-                  : (c.speech.muted ? Tone.critical : Tone.info),
+                  ? p.accent
+                  : (c.speech.muted ? p.critical : p.info),
               icon: c.isListeningVoice
                   ? Icons.mic_rounded
                   : (c.speech.muted ? Icons.volume_off_rounded : Icons.surround_sound_rounded),
@@ -343,9 +357,30 @@ class _GuardScreenState extends State<GuardScreen> {
                 onTap: () => unawaited(c.setPocketMode(true)),
                 excludeFromSemantics: true,
                 child: _hudPill(
+                  p,
                   text: 'Tắt màn hình',
-                  color: Tone.cyan,
+                  color: p.cyan,
                   icon: Icons.dark_mode_rounded,
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Semantics(
+              button: true,
+              label: '$themeText. Bấm để đổi giao diện Sáng, Tối hoặc Tự động.',
+              onTap: () => unawaited(
+                c.cycleThemeMode(currentBrightness: currentBrightness),
+              ),
+              child: GestureDetector(
+                onTap: () => unawaited(
+                  c.cycleThemeMode(currentBrightness: currentBrightness),
+                ),
+                excludeFromSemantics: true,
+                child: _hudPill(
+                  p,
+                  text: themeText,
+                  color: p.accent,
+                  icon: themeModeIcon(c.themeMode),
                 ),
               ),
             ),
@@ -358,10 +393,11 @@ class _GuardScreenState extends State<GuardScreen> {
                 onTap: () => unawaited(c.cycleTorchMode()),
                 excludeFromSemantics: true,
                 child: _hudPill(
+                  p,
                   text: _torchHudLabel(c),
                   color: c.isTorchOn
-                      ? Tone.warning
-                      : (c.torchMode == TorchMode.auto ? Tone.accent : Tone.dim),
+                      ? p.warning
+                      : (c.torchMode == TorchMode.auto ? p.accent : p.dim),
                   icon: c.isTorchOn
                       ? Icons.flashlight_on_rounded
                       : (c.torchMode == TorchMode.auto
@@ -372,8 +408,9 @@ class _GuardScreenState extends State<GuardScreen> {
             ),
             const SizedBox(width: 6),
             _hudPill(
+              p,
               text: _depthHudLabel(c),
-              color: c.store.depthAssist ? Tone.cyan : Tone.dim,
+              color: c.store.depthAssist ? p.cyan : p.dim,
               icon: Icons.layers_rounded,
             ),
             if (kDebugMode || c.isReplayMode) ...[
@@ -388,8 +425,9 @@ class _GuardScreenState extends State<GuardScreen> {
                   onTap: c.isSimulating ? c.exitSimulation : c.triggerEmulatorSimulation,
                   excludeFromSemantics: true,
                   child: _hudPill(
+                    p,
                     text: c.isSimulating ? 'Thoát giả lập' : 'Demo giả lập',
-                    color: c.isSimulating ? Tone.critical : Tone.warning,
+                    color: c.isSimulating ? p.critical : p.warning,
                     icon: c.isSimulating ? Icons.close_rounded : Icons.smart_toy_rounded,
                   ),
                 ),
@@ -898,11 +936,11 @@ class _GuardScreenState extends State<GuardScreen> {
   }
 
   /// Dynamic Alert Banner tự động co giãn, chữ to đậm, gọn tối đa để nhường diện tích cho khung nhận diện.
-  Widget _alertPanel(BuildContext context, GuardController c) {
+  Widget _alertPanel(BuildContext context, GuardController c, TonePalette p) {
     final scale = MediaQuery.textScalerOf(context).scale(100) / 100;
     final lines = c.log.take(2).toList();
     final latestTier = lines.isEmpty ? Tier.none : lines.first.tier;
-    final tierColor = latestTier.rank >= 2 ? Tone.forTier(latestTier) : Tone.border;
+    final tierColor = latestTier.rank >= 2 ? p.forTier(latestTier) : p.border;
 
     return Semantics(
       liveRegion: true,
@@ -919,13 +957,13 @@ class _GuardScreenState extends State<GuardScreen> {
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           decoration: BoxDecoration(
             color: lines.isEmpty
-                ? Tone.surface.withValues(alpha: 0.72)
-                : Tone.surface,
+                ? p.surface.withValues(alpha: p.isDark ? 0.72 : 0.92)
+                : p.surface,
             borderRadius: BorderRadius.circular(16),
             border: Border.all(
               color: latestTier.rank >= 2
                   ? tierColor.withValues(alpha: 0.75)
-                  : Tone.border,
+                  : p.border,
               width: latestTier.rank >= 3 ? 2.0 : 1.2,
             ),
           ),
@@ -936,7 +974,10 @@ class _GuardScreenState extends State<GuardScreen> {
                     textAlign: TextAlign.center,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(fontSize: 14.5),
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      fontSize: 14.5,
+                      color: p.dim,
+                    ),
                   ),
                 )
               : SingleChildScrollView(
@@ -959,8 +1000,8 @@ class _GuardScreenState extends State<GuardScreen> {
                                     Tier.info => Icons.info_outline_rounded,
                                     _ => Icons.circle,
                                   },
-                                  color: Tone.forTier(lines[idx].tier).withValues(
-                                    alpha: idx == 0 ? 1.0 : 0.78,
+                                  color: p.forTier(lines[idx].tier).withValues(
+                                    alpha: idx == 0 ? 1.0 : 0.85,
                                   ),
                                   size: lines[idx].tier.rank >= 3 ? 20 : 17,
                                 ),
@@ -975,8 +1016,8 @@ class _GuardScreenState extends State<GuardScreen> {
                                     fontWeight: idx == 0 && lines[idx].tier.rank >= 3
                                         ? FontWeight.w800
                                         : FontWeight.w600,
-                                    color: Tone.forTier(lines[idx].tier).withValues(
-                                      alpha: idx == 0 ? 1.0 : 0.80,
+                                    color: p.forTier(lines[idx].tier).withValues(
+                                      alpha: idx == 0 ? 1.0 : 0.85,
                                     ),
                                   ),
                                 ),
@@ -992,7 +1033,8 @@ class _GuardScreenState extends State<GuardScreen> {
     );
   }
 
-  Widget _dockAction({
+  Widget _dockAction(
+    TonePalette p, {
     required String label,
     String? subLabel,
     String? semanticHint,
@@ -1003,19 +1045,25 @@ class _GuardScreenState extends State<GuardScreen> {
     VoidCallback? onLongPress,
     bool compactHeight = false,
   }) {
-    final isSurface = color == Tone.surface;
+    final resolved = p.adapt(color);
+    final isSurface = resolved.toARGB32() == p.surface.toARGB32();
+    final isCritical = resolved.toARGB32() == p.critical.toARGB32();
     final useFilled = filled && !isSurface;
-    final fg = useFilled ? Colors.black : Tone.fg;
-    final edge = useFilled ? color.withValues(alpha: 0.9) : Tone.borderLight;
-    final gradient = useFilled && color == Tone.critical
-        ? [color, const Color(0xFFFFA3B1)]
-        : (useFilled && color == Tone.accent ? [color, Tone.cyan] : null);
+    final fg = useFilled ? (isCritical ? p.onCritical : p.onAccent) : p.fg;
+    final edge = useFilled ? resolved.withValues(alpha: 0.9) : p.borderLight;
+    final gradient = useFilled && isCritical
+        ? p.criticalGradient
+        : (useFilled && resolved.toARGB32() == p.accent.toARGB32()
+              ? p.accentGradient
+              : null);
 
     return Semantics(
       button: true,
       label: semanticHint == null ? label : '$label. $semanticHint',
       child: Material(
-        color: useFilled && gradient == null ? color : (useFilled ? Colors.transparent : Tone.surface),
+        color: useFilled && gradient == null
+            ? resolved
+            : (useFilled ? Colors.transparent : p.surface),
         borderRadius: BorderRadius.circular(18),
         child: InkWell(
           onTap: () {
@@ -1075,7 +1123,7 @@ class _GuardScreenState extends State<GuardScreen> {
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
-                              color: fg.withValues(alpha: 0.78),
+                              color: fg.withValues(alpha: p.isDark ? 0.78 : 0.88),
                             ),
                           ),
                       ],
@@ -1090,7 +1138,7 @@ class _GuardScreenState extends State<GuardScreen> {
     );
   }
 
-  Widget _controls(BuildContext context, GuardController c) {
+  Widget _controls(BuildContext context, GuardController c, TonePalette p) {
     final scale = MediaQuery.textScalerOf(context).scale(100) / 100;
     final width = MediaQuery.sizeOf(context).width;
     final muteLabel = c.speech.muted ? 'Bật tiếng' : 'Im lặng';
@@ -1102,9 +1150,10 @@ class _GuardScreenState extends State<GuardScreen> {
           Expanded(
             flex: 4,
             child: _dockAction(
+              p,
               label: muteLabel,
               icon: muteIcon,
-              color: c.speech.muted ? Tone.accent : Tone.surface,
+              color: c.speech.muted ? p.accent : p.surface,
               filled: c.speech.muted,
               onTap: c.toggleMute,
             ),
@@ -1113,11 +1162,12 @@ class _GuardScreenState extends State<GuardScreen> {
           Expanded(
             flex: 6,
             child: _dockAction(
+              p,
               label: 'Dừng',
               subLabel: (width >= 360 && scale < 1.2) ? 'Giữ để dừng ngay' : null,
               semanticHint: 'Nhấn giữ để dừng ngay hoặc chạm để xác nhận',
               icon: Icons.stop_rounded,
-              color: Tone.critical,
+              color: p.critical,
               filled: true,
               onTap: _showStopConfirmation,
               onLongPress: _stop,
@@ -1131,19 +1181,21 @@ class _GuardScreenState extends State<GuardScreen> {
       mainAxisSize: MainAxisSize.min,
       children: [
         _dockAction(
+          p,
           label: muteLabel,
           icon: muteIcon,
-          color: c.speech.muted ? Tone.accent : Tone.surface,
+          color: c.speech.muted ? p.accent : p.surface,
           filled: c.speech.muted,
           compactHeight: true,
           onTap: c.toggleMute,
         ),
         const SizedBox(height: 6),
         _dockAction(
+          p,
           label: 'Dừng',
           semanticHint: 'Nhấn giữ để dừng ngay hoặc chạm để xác nhận',
           icon: Icons.stop_rounded,
-          color: Tone.critical,
+          color: p.critical,
           filled: true,
           compactHeight: true,
           onTap: _showStopConfirmation,

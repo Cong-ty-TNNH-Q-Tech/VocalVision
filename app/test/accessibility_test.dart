@@ -275,6 +275,105 @@ void main() {
 
       await drainBootTimer(tester);
     });
+  });
 
+  group('chế độ Sáng (Light Mode) đạt chuẩn WCAG AAA', () {
+    test('toàn bộ cặp màu TonePalette.light đạt >= 7.0:1', () {
+      const p = TonePalette.light;
+      final pairs = <(String, Color, Color)>[
+        ('fg trên bg', p.fg, p.bg),
+        ('dim trên bg', p.dim, p.bg),
+        ('fg trên surface', p.fg, p.surface),
+        ('dim trên surface', p.dim, p.surface),
+        ('fg trên surfaceRaised', p.fg, p.surfaceRaised),
+        ('dim trên surfaceRaised', p.dim, p.surfaceRaised),
+        ('accent trên surface', p.accent, p.surface),
+        ('accent trên bg', p.accent, p.bg),
+        ('accent trên surfaceRaised', p.accent, p.surfaceRaised),
+        ('onAccent trên accent', p.onAccent, p.accent),
+        ('cyan trên surface', p.cyan, p.surface),
+        ('info trên surface', p.info, p.surface),
+        ('info trên surfaceRaised', p.info, p.surfaceRaised),
+        ('warning trên surface', p.warning, p.surface),
+        ('warning trên surfaceRaised', p.warning, p.surfaceRaised),
+        ('critical trên surface', p.critical, p.surface),
+        ('critical trên surfaceRaised', p.critical, p.surfaceRaised),
+        ('onCritical trên critical', p.onCritical, p.critical),
+      ];
+      for (final (name, fg, bg) in pairs) {
+        final ratio = Tone.contrastRatio(fg, bg);
+        expect(
+          ratio,
+          greaterThanOrEqualTo(7.0),
+          reason: '$name: $ratio:1 < 7.0:1',
+        );
+      }
+    });
+
+    testWidgets('BigButton ở Light Mode giữ chữ trắng trên accent và chữ tối trên surface', (
+      tester,
+    ) async {
+      useSmallPhoneLargeText(tester, scale: 1.0);
+      const p = TonePalette.light;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildLightTheme(),
+          home: Scaffold(
+            body: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                BigButton(label: 'Bắt đầu', onTap: () {}),
+                const SizedBox(height: 12),
+                BigButton(
+                  label: 'Im lặng',
+                  color: Tone.surface,
+                  filled: false,
+                  onTap: () {},
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      final startFg = textColorOf(tester, find.text('Bắt đầu'));
+      expect(startFg, equals(Colors.white));
+      expect(Tone.contrastRatio(startFg, p.accent), greaterThanOrEqualTo(7.0));
+
+      final muteFg = textColorOf(tester, find.text('Im lặng'));
+      expect(muteFg, equals(p.fg));
+      expect(Tone.contrastRatio(muteFg, p.surface), greaterThanOrEqualTo(7.0));
+    });
+
+    for (final scale in const [1.0, 2.0]) {
+      testWidgets('GuardScreen ở Light Mode không tràn hộp tại textScale ${scale}x', (
+        tester,
+      ) async {
+        useSmallPhoneLargeText(tester, scale: scale);
+        final controller = await makeController();
+        await controller.setThemeMode(ThemeMode.light, announce: false);
+        controller.log.add(
+          AlertLine(
+            text: 'Cẩn thận. Xe máy bên trái, cách hai bước.',
+            tier: Tier.warning,
+            kind: 'alert',
+            at: DateTime(2026),
+          ),
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildLightTheme(),
+            darkTheme: buildDarkTheme(),
+            themeMode: controller.themeMode,
+            builder: (context, child) =>
+                GuardScope(controller: controller, child: child!),
+            home: GuardScreen(controller: controller),
+          ),
+        );
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        await drainBootTimer(tester);
+      });
+    }
   });
 }

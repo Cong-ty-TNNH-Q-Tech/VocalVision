@@ -45,18 +45,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   void _notify(String message) {
     if (!mounted) return;
+    final p = Tone.of(context);
     ScaffoldMessenger.of(context).clearSnackBars();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Row(
           children: [
-            const Icon(Icons.check_circle_rounded, color: Tone.accent, size: 22),
+            Icon(Icons.check_circle_rounded, color: p.accent, size: 22),
             const SizedBox(width: 10),
             Expanded(
               child: Text(
                 message,
-                style: const TextStyle(
-                  color: Tone.fg,
+                style: TextStyle(
+                  color: p.fg,
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
                 ),
@@ -64,11 +65,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ],
         ),
-        backgroundColor: Tone.surfaceRaised,
+        backgroundColor: p.surfaceRaised,
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
-          side: const BorderSide(color: Tone.accent, width: 1.5),
+          side: BorderSide(color: p.accent, width: 1.5),
         ),
         duration: const Duration(milliseconds: 1800),
       ),
@@ -112,6 +113,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: c,
     builder: (context, _) {
+      final p = Tone.of(context);
       if (!_isDraggingSlider) {
         _speed = c.speech.speed.clamp(0.5, 1.4);
       }
@@ -163,13 +165,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
               },
             ),
             const SizedBox(height: 6),
-            _speedSlider(),
+            _speedSlider(p),
             const SizedBox(height: 10),
             BigButton(
               label: 'Nghe thử giọng đọc',
               hint: 'Đọc câu cảnh báo mẫu ở tốc độ hiện tại',
               icon: Icons.volume_up_rounded,
-              color: Tone.surface,
+              color: p.surface,
               filled: false,
               onTap: () {
                 _say('Cẩn thận. Người phía trước, cách hai bước. Dừng lại. Xe máy đang tới rất nhanh.');
@@ -196,7 +198,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               label: 'Nghe thử Radar 3D (Trái - Giữa - Phải)',
               hint: 'Phát 3 cảnh báo mẫu từ tai trái, chính diện và tai phải',
               icon: Icons.headphones_rounded,
-              color: Tone.surface,
+              color: p.surface,
               filled: false,
               onTap: () {
                 c.speech.announceSpatialPreview();
@@ -368,7 +370,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               BigButton(
                 label: 'Trở về mặc định khuyến nghị',
                 icon: Icons.restore_rounded,
-                color: Tone.surface,
+                color: p.surface,
                 filled: false,
                 onTap: () => _update(
                   (s) => s.copyWith(enabledKeys: defaultEnabledKeysSnapshot()),
@@ -396,6 +398,39 @@ class _SettingsScreenState extends State<SettingsScreen> {
             // ==========================================
             // NHÓM 3: PHÍM CỨNG & TIỆN ÍCH
             // ==========================================
+            const SectionTitle('Giao diện Sáng / Tối', icon: Icons.contrast_rounded),
+            for (final (mode, label, hint) in const [
+              (
+                ThemeMode.system,
+                'Theo hệ thống (Tự động)',
+                'Tự đổi Sáng / Tối theo cài đặt của điện thoại',
+              ),
+              (
+                ThemeMode.light,
+                'Chế độ sáng (Nền sáng chữ đậm)',
+                'Tương phản cao dễ nhìn ngoài trời nắng',
+              ),
+              (
+                ThemeMode.dark,
+                'Chế độ tối (Bảo vệ mắt, tiết kiệm pin OLED)',
+                'Nền tối dịu mắt vào ban đêm và tiết kiệm pin',
+              ),
+            ])
+              ChoiceRow(
+                label: label,
+                hint: hint,
+                selected: c.themeMode == mode,
+                onTap: () async {
+                  await c.setThemeMode(mode, announce: false);
+                  final spoken = switch (mode) {
+                    ThemeMode.light => 'Đã chuyển sang giao diện sáng.',
+                    ThemeMode.dark => 'Đã chuyển sang giao diện tối.',
+                    ThemeMode.system => 'Đã đặt giao diện theo hệ thống.',
+                  };
+                  _say(spoken);
+                  _notify(spoken);
+                },
+              ),
             const SectionTitle('Phím cứng & Tiện ích', icon: Icons.touch_app_rounded),
             BigSwitchRow(
               label: 'Tự động vào thẳng Canh đường khi mở app',
@@ -438,7 +473,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               label: c.isListeningVoice ? 'Đang nghe lệnh... (bấm để dừng)' : 'Thử ra lệnh giọng nói',
               hint: 'Nói: "Bắt đầu", "Dừng lại", "Trước mặt có gì", "Đọc chậm", "Đọc nhanh"',
               icon: c.isListeningVoice ? Icons.mic_rounded : Icons.mic_none_rounded,
-              color: c.isListeningVoice ? Tone.accent : Tone.surface,
+              color: c.isListeningVoice ? p.accent : p.surface,
               filled: c.isListeningVoice,
               onTap: () {
                 c.toggleVoiceCommand();
@@ -470,17 +505,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
             ),
             const SectionTitle('Gỡ sự cố & Đặt lại', icon: Icons.build_rounded),
-            const BodyText(
+            BodyText(
               'Nếu app không nói gì dù camera mở, kiểm tra nút Im lặng và âm lượng. '
               'Nếu mất giọng nói, tắt máy bật lại; app không tự tải giọng từ mạng.',
-              color: Tone.dim,
+              color: p.dim,
             ),
             const SizedBox(height: 8),
             BigButton(
               label: 'Đặt lại mọi cài đặt',
               hint: 'Giữ phần đã đồng ý lời giới hạn',
               icon: Icons.delete_sweep_rounded,
-              color: Tone.critical,
+              color: p.critical,
               onTap: _reset,
             ),
             const SizedBox(height: 16),
@@ -495,7 +530,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     },
   );
 
-  Widget _speedSlider() {
+  Widget _speedSlider(TonePalette p) {
     final shown = _speed.toStringAsFixed(2);
     final tag = _speedTag(_speed);
     const presets = <(String, double)>[
@@ -507,9 +542,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: Tone.surface,
+        color: p.surface,
         borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: Tone.border, width: 1.6),
+        border: Border.all(color: p.border, width: 1.6),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -519,18 +554,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
               Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: Tone.accent.withValues(alpha: 0.16),
+                  color: p.accent.withValues(alpha: p.isDark ? 0.16 : 0.10),
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: const Icon(Icons.speed_rounded, color: Tone.accent, size: 24),
+                child: Icon(Icons.speed_rounded, color: p.accent, size: 24),
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
                   'Tốc độ đọc: ${shown}x ($tag)',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 19,
-                    color: Tone.fg,
+                    color: p.fg,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -558,7 +593,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             divisions: 18,
             label: '${shown}x',
             semanticFormatterCallback: (double v) => 'Tốc độ đọc ${v.toStringAsFixed(2)} lần, mức $tag',
-            activeColor: Tone.accent,
+            activeColor: p.accent,
             onChangeStart: (_) {
               _isDraggingSlider = true;
             },
@@ -576,32 +611,33 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _reset() async {
+    final p = Tone.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
       barrierDismissible: true,
       builder: (ctx) => AlertDialog(
-        backgroundColor: Tone.surfaceRaised,
+        backgroundColor: p.surfaceRaised,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(24),
-          side: const BorderSide(color: Tone.border, width: 2),
+          side: BorderSide(color: p.border, width: 2),
         ),
-        title: const Text(
+        title: Text(
           'Đặt lại mọi cài đặt?',
-          style: TextStyle(color: Tone.fg, fontWeight: FontWeight.w800, fontSize: 22),
+          style: TextStyle(color: p.fg, fontWeight: FontWeight.w800, fontSize: 22),
         ),
-        content: const Text(
+        content: Text(
           'Mọi tùy chọn về giọng nói, âm thanh 3D, độ nhạy và danh sách vật thể sẽ được khôi phục về mặc định.',
-          style: TextStyle(color: Tone.dim, fontSize: 16, height: 1.4),
+          style: TextStyle(color: p.dim, fontSize: 16, height: 1.4),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Hủy bỏ', style: TextStyle(fontSize: 16, color: Tone.dim)),
+            child: Text('Hủy bỏ', style: TextStyle(fontSize: 16, color: p.dim)),
           ),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Tone.critical),
+            style: FilledButton.styleFrom(backgroundColor: p.critical),
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Đặt lại', style: TextStyle(fontSize: 16, color: Colors.black, fontWeight: FontWeight.bold)),
+            child: Text('Đặt lại', style: TextStyle(fontSize: 16, color: p.onCritical, fontWeight: FontWeight.bold)),
           ),
         ],
       ),
@@ -617,6 +653,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     await c.setAutoPocketMode(c.store.autoPocketMode);
     await c.setStreetScene(c.store.streetScene);
     await c.setTorchMode(c.store.torchMode, announce: false);
+    await c.setThemeMode(c.store.themeMode, announce: false);
     final defSpeed = c.store.speechSpeed;
     await c.setSpeechSpeed(defSpeed);
     c.speech.setMuted(c.store.muted);
@@ -679,12 +716,13 @@ class _FilterTabChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = Tone.of(context);
     return Semantics(
       button: true,
       selected: selected,
       label: 'Nhóm cài đặt $label',
       child: Material(
-        color: selected ? Tone.accent : Tone.surface,
+        color: selected ? p.accent : p.surface,
         borderRadius: BorderRadius.circular(14),
         child: InkWell(
           onTap: () {
@@ -699,7 +737,7 @@ class _FilterTabChip extends StatelessWidget {
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(
-                  color: selected ? Tone.accent : Tone.border,
+                  color: selected ? p.accent : p.border,
                   width: 1.2,
                 ),
               ),
@@ -709,7 +747,7 @@ class _FilterTabChip extends StatelessWidget {
                   Icon(
                     icon,
                     size: 18,
-                    color: selected ? Colors.black : Tone.dim,
+                    color: selected ? p.onAccent : p.dim,
                   ),
                   const SizedBox(width: 6),
                   Text(
@@ -717,7 +755,7 @@ class _FilterTabChip extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w700,
-                      color: selected ? Colors.black : Tone.fg,
+                      color: selected ? p.onAccent : p.fg,
                     ),
                   ),
                 ],
@@ -742,62 +780,65 @@ class _SpeedPresetButton extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    selected: selected,
-    label: 'Mức tốc độ $label',
-    child: Material(
-      color: selected ? Tone.accent : Tone.surfaceRaised,
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        onTap: () {
-          HapticFeedback.selectionClick();
-          onTap();
-        },
+  Widget build(BuildContext context) {
+    final p = Tone.of(context);
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: 'Mức tốc độ $label',
+      child: Material(
+        color: selected ? p.accent : p.surfaceRaised,
         borderRadius: BorderRadius.circular(14),
-        child: ExcludeSemantics(
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 64, minWidth: 64),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: selected ? Tone.accent : Tone.border,
-                width: selected ? 2.0 : 1.5,
+        child: InkWell(
+          onTap: () {
+            HapticFeedback.selectionClick();
+            onTap();
+          },
+          borderRadius: BorderRadius.circular(14),
+          child: ExcludeSemantics(
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 64, minWidth: 64),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: selected ? p.accent : p.border,
+                  width: selected ? 2.0 : 1.5,
+                ),
+                boxShadow: selected
+                    ? [
+                        BoxShadow(
+                          color: p.accent.withValues(alpha: 0.25),
+                          blurRadius: 10,
+                          offset: const Offset(0, 2),
+                        ),
+                      ]
+                    : null,
               ),
-              boxShadow: selected
-                  ? [
-                      BoxShadow(
-                        color: Tone.accent.withValues(alpha: 0.25),
-                        blurRadius: 10,
-                        offset: const Offset(0, 2),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (selected) ...[
+                    Icon(Icons.check_circle_rounded, size: 18, color: p.onAccent),
+                    const SizedBox(width: 4),
+                  ],
+                  Flexible(
+                    child: Text(
+                      label,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: selected ? p.onAccent : p.fg,
                       ),
-                    ]
-                  : null,
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (selected) ...[
-                  const Icon(Icons.check_circle_rounded, size: 18, color: Colors.black),
-                  const SizedBox(width: 4),
-                ],
-                Flexible(
-                  child: Text(
-                    label,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                      color: selected ? Colors.black : Tone.fg,
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }

@@ -64,64 +64,285 @@ class Tone {
     Tier.info => info,
     Tier.none => dim,
   };
+
+  /// Lấy bảng màu Sáng hoặc Tối đang hoạt động theo [BuildContext].
+  static TonePalette of(BuildContext context) {
+    final ext = Theme.of(context).extension<TonePalette>();
+    if (ext != null) return ext;
+    return Theme.of(context).brightness == Brightness.light
+        ? TonePalette.light
+        : TonePalette.dark;
+  }
 }
 
-ThemeData buildTheme() {
-  const base = TextTheme(
-    displaySmall: TextStyle(
+/// Bộ token màu thích ứng Sáng / Tối, mọi cặp chữ–nền đều đạt WCAG AAA >= 7.0:1.
+@immutable
+class TonePalette extends ThemeExtension<TonePalette> {
+  const TonePalette({
+    required this.isDark,
+    required this.bg,
+    required this.surface,
+    required this.surfaceRaised,
+    required this.border,
+    required this.borderLight,
+    required this.fg,
+    required this.dim,
+    required this.accent,
+    required this.onAccent,
+    required this.cyan,
+    required this.info,
+    required this.warning,
+    required this.critical,
+    required this.onCritical,
+    required this.heroGradient,
+    required this.accentGradient,
+    required this.criticalGradient,
+    required this.cardShadow,
+  });
+
+  final bool isDark;
+  final Color bg;
+  final Color surface;
+  final Color surfaceRaised;
+  final Color border;
+  final Color borderLight;
+  final Color fg;
+  final Color dim;
+  final Color accent;
+  final Color onAccent;
+  final Color cyan;
+  final Color info;
+  final Color warning;
+  final Color critical;
+  final Color onCritical;
+  final List<Color> heroGradient;
+  final List<Color> accentGradient;
+  final List<Color> criticalGradient;
+  final Color cardShadow;
+
+  /// Bảng màu Tối (Obsidian Midnight — mặc định cho môi trường thiếu sáng & OLED).
+  static const TonePalette dark = TonePalette(
+    isDark: true,
+    bg: Tone.bg,
+    surface: Tone.surface,
+    surfaceRaised: Tone.surfaceRaised,
+    border: Tone.border,
+    borderLight: Tone.borderLight,
+    fg: Tone.fg,
+    dim: Tone.dim,
+    accent: Tone.accent,
+    onAccent: Colors.black,
+    cyan: Tone.cyan,
+    info: Tone.info,
+    warning: Tone.warning,
+    critical: Tone.critical,
+    onCritical: Colors.black,
+    heroGradient: [Color(0xFF131E34), Color(0xFF0B111E)],
+    accentGradient: [Tone.accent, Tone.cyan],
+    criticalGradient: [Tone.critical, Color(0xFFFFA3B1)],
+    cardShadow: Colors.transparent,
+  );
+
+  /// Bảng màu Sáng (Arctic Porcelain — >= 7.29:1 trên mọi cặp bg/surface/raised).
+  static const TonePalette light = TonePalette(
+    isDark: false,
+    bg: Color(0xFFF3F6FB),
+    surface: Color(0xFFFFFFFF),
+    surfaceRaised: Color(0xFFEBF1F9),
+    border: Color(0xFFCBD5E1),
+    borderLight: Color(0xFF94A3B8),
+    fg: Color(0xFF0B1324),
+    dim: Color(0xFF334155),
+    accent: Color(0xFF024C7D),
+    onAccent: Colors.white,
+    cyan: Color(0xFF0A5568),
+    info: Color(0xFF03573E),
+    warning: Color(0xFF733D00),
+    critical: Color(0xFF9C1130),
+    onCritical: Colors.white,
+    heroGradient: [Color(0xFFFFFFFF), Color(0xFFEAF2FC)],
+    accentGradient: [Color(0xFF024C7D), Color(0xFF06649B)],
+    criticalGradient: [Color(0xFF9C1130), Color(0xFFB91C3C)],
+    cardShadow: Color(0x120F172A),
+  );
+
+  Color forTier(Tier tier) => switch (tier) {
+    Tier.critical => critical,
+    Tier.warning => warning,
+    Tier.info => info,
+    Tier.none => dim,
+  };
+
+  /// Tự động ánh xạ các hằng số `Tone.*` truyền thống sang màu tương ứng của nền Sáng.
+  Color adapt(Color c) {
+    if (isDark) return c;
+    final argb = c.toARGB32();
+    if (argb == Tone.bg.toARGB32()) return bg;
+    if (argb == Tone.surface.toARGB32()) return surface;
+    if (argb == Tone.surfaceRaised.toARGB32()) return surfaceRaised;
+    if (argb == Tone.border.toARGB32()) return border;
+    if (argb == Tone.borderLight.toARGB32()) return borderLight;
+    if (argb == Tone.fg.toARGB32()) return fg;
+    if (argb == Tone.dim.toARGB32()) return dim;
+    if (argb == Tone.accent.toARGB32()) return accent;
+    if (argb == Tone.cyan.toARGB32()) return cyan;
+    if (argb == Tone.info.toARGB32()) return info;
+    if (argb == Tone.warning.toARGB32()) return warning;
+    if (argb == Tone.critical.toARGB32()) return critical;
+    return c;
+  }
+
+  @override
+  TonePalette copyWith({
+    bool? isDark,
+    Color? bg,
+    Color? surface,
+    Color? surfaceRaised,
+    Color? border,
+    Color? borderLight,
+    Color? fg,
+    Color? dim,
+    Color? accent,
+    Color? onAccent,
+    Color? cyan,
+    Color? info,
+    Color? warning,
+    Color? critical,
+    Color? onCritical,
+    List<Color>? heroGradient,
+    List<Color>? accentGradient,
+    List<Color>? criticalGradient,
+    Color? cardShadow,
+  }) => TonePalette(
+    isDark: isDark ?? this.isDark,
+    bg: bg ?? this.bg,
+    surface: surface ?? this.surface,
+    surfaceRaised: surfaceRaised ?? this.surfaceRaised,
+    border: border ?? this.border,
+    borderLight: borderLight ?? this.borderLight,
+    fg: fg ?? this.fg,
+    dim: dim ?? this.dim,
+    accent: accent ?? this.accent,
+    onAccent: onAccent ?? this.onAccent,
+    cyan: cyan ?? this.cyan,
+    info: info ?? this.info,
+    warning: warning ?? this.warning,
+    critical: critical ?? this.critical,
+    onCritical: onCritical ?? this.onCritical,
+    heroGradient: heroGradient ?? this.heroGradient,
+    accentGradient: accentGradient ?? this.accentGradient,
+    criticalGradient: criticalGradient ?? this.criticalGradient,
+    cardShadow: cardShadow ?? this.cardShadow,
+  );
+
+  @override
+  TonePalette lerp(covariant ThemeExtension<TonePalette>? other, double t) {
+    if (other is! TonePalette) return this;
+    return t < 0.5 ? this : other;
+  }
+}
+
+ThemeData buildDarkTheme() => buildTheme(brightness: Brightness.dark);
+ThemeData buildLightTheme() => buildTheme(brightness: Brightness.light);
+
+String themeModeShortLabel(ThemeMode mode) => switch (mode) {
+  ThemeMode.light => 'Sáng',
+  ThemeMode.dark => 'Tối',
+  ThemeMode.system => 'Tự động',
+};
+
+IconData themeModeIcon(ThemeMode mode) => switch (mode) {
+  ThemeMode.light => Icons.light_mode_rounded,
+  ThemeMode.dark => Icons.dark_mode_rounded,
+  ThemeMode.system => Icons.brightness_auto_rounded,
+};
+
+ThemeData buildTheme({Brightness brightness = Brightness.dark}) {
+  final isDark = brightness == Brightness.dark;
+  final p = isDark ? TonePalette.dark : TonePalette.light;
+  final base = TextTheme(
+    displaySmall: const TextStyle(
       fontSize: 32,
       fontWeight: FontWeight.w800,
       height: 1.15,
       letterSpacing: -0.5,
     ),
-    headlineMedium: TextStyle(
+    headlineMedium: const TextStyle(
       fontSize: 24,
       fontWeight: FontWeight.w800,
       height: 1.2,
       letterSpacing: -0.3,
     ),
-    titleLarge: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
-    bodyLarge: TextStyle(fontSize: 20, height: 1.45),
-    bodyMedium: TextStyle(fontSize: 18, height: 1.45),
-    bodySmall: TextStyle(fontSize: 16, color: Tone.dim, height: 1.4),
+    titleLarge: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
+    bodyLarge: const TextStyle(fontSize: 20, height: 1.45),
+    bodyMedium: const TextStyle(fontSize: 18, height: 1.45),
+    bodySmall: TextStyle(fontSize: 16, color: p.dim, height: 1.4),
   );
+  final scheme = isDark
+      ? ColorScheme.dark(
+          primary: p.accent,
+          onPrimary: p.onAccent,
+          secondary: p.cyan,
+          surface: p.surface,
+          onSurface: p.fg,
+          error: p.critical,
+          onError: p.onCritical,
+        )
+      : ColorScheme.light(
+          primary: p.accent,
+          onPrimary: p.onAccent,
+          secondary: p.cyan,
+          surface: p.surface,
+          onSurface: p.fg,
+          error: p.critical,
+          onError: p.onCritical,
+        );
   return ThemeData(
     useMaterial3: true,
-    brightness: Brightness.dark,
-    scaffoldBackgroundColor: Tone.bg,
-    dividerColor: Tone.border,
-    cardColor: Tone.surface,
-    colorScheme: const ColorScheme.dark(
-      primary: Tone.accent,
-      onPrimary: Colors.black,
-      secondary: Tone.cyan,
-      surface: Tone.surface,
-      onSurface: Tone.fg,
-      error: Tone.critical,
+    brightness: brightness,
+    scaffoldBackgroundColor: p.bg,
+    dividerColor: p.border,
+    cardColor: p.surface,
+    colorScheme: scheme,
+    dialogTheme: DialogThemeData(
+      backgroundColor: p.surfaceRaised,
+      titleTextStyle: TextStyle(
+        fontSize: 22,
+        fontWeight: FontWeight.w800,
+        color: p.fg,
+      ),
+      contentTextStyle: TextStyle(
+        fontSize: 16,
+        color: p.dim,
+        height: 1.4,
+      ),
     ),
-    appBarTheme: const AppBarTheme(
-      backgroundColor: Tone.bg,
-      foregroundColor: Tone.fg,
+    appBarTheme: AppBarTheme(
+      backgroundColor: p.bg,
+      foregroundColor: p.fg,
       elevation: 0,
       scrolledUnderElevation: 0,
       centerTitle: false,
+      systemOverlayStyle:
+          isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
       titleTextStyle: TextStyle(
         fontSize: 24,
         fontWeight: FontWeight.w800,
-        color: Tone.fg,
+        color: p.fg,
         letterSpacing: -0.3,
       ),
     ),
     sliderTheme: SliderThemeData(
       trackHeight: 10,
-      activeTrackColor: Tone.accent,
-      inactiveTrackColor: Tone.border,
-      thumbColor: Tone.accent,
-      overlayColor: Tone.accent.withValues(alpha: 0.2),
+      activeTrackColor: p.accent,
+      inactiveTrackColor: p.border,
+      thumbColor: p.accent,
+      overlayColor: p.accent.withValues(alpha: 0.2),
       thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 14),
       trackShape: const RoundedRectSliderTrackShape(),
     ),
-    textTheme: base.apply(bodyColor: Tone.fg, displayColor: Tone.fg),
+    textTheme: base.apply(bodyColor: p.fg, displayColor: p.fg),
+    extensions: <ThemeExtension<dynamic>>[p],
     // không cho hiệu ứng điều hướng làm lệch nhịp chạm của người khiếm thị
     pageTransitionsTheme: const PageTransitionsTheme(
       builders: {
@@ -143,7 +364,7 @@ class BigButton extends StatelessWidget {
     this.icon,
     this.iconAccent,
     this.hint,
-    this.color = Tone.accent,
+    this.color,
     this.filled = true,
     this.enabled = true,
     this.isGlowing = false,
@@ -155,21 +376,25 @@ class BigButton extends StatelessWidget {
   final IconData? icon;
   final Color? iconAccent;
   final String? hint;
-  final Color color;
+  final Color? color;
   final bool filled;
   final bool enabled;
   final bool isGlowing;
 
   @override
   Widget build(BuildContext context) {
-    // Lưới an toàn tương phản: nền surface luôn dùng chữ Tone.fg bất kể filled.
-    final isSurfaceCard = color == Tone.surface;
+    final p = Tone.of(context);
+    final c = p.adapt(color ?? p.accent);
+    // Lưới an toàn tương phản: nền surface luôn dùng chữ p.fg bất kể filled.
+    final isSurfaceCard = c.toARGB32() == p.surface.toARGB32();
+    final isCriticalBtn = c.toARGB32() == p.critical.toARGB32();
     final useFilledStyle = filled && !isSurfaceCard;
-    final fg = useFilledStyle ? Colors.black : (isSurfaceCard ? Tone.fg : color);
+    final onFilled = isCriticalBtn ? p.onCritical : p.onAccent;
+    final fg = useFilledStyle ? onFilled : (isSurfaceCard ? p.fg : c);
     final edge = useFilledStyle
-        ? color.withValues(alpha: 0.9)
-        : (isSurfaceCard ? Tone.borderLight.withValues(alpha: 0.75) : color.withValues(alpha: 0.65));
-    final badgeTint = iconAccent ?? fg;
+        ? c.withValues(alpha: 0.9)
+        : (isSurfaceCard ? p.borderLight.withValues(alpha: 0.75) : c.withValues(alpha: 0.65));
+    final badgeTint = iconAccent != null ? p.adapt(iconAccent!) : fg;
 
     final scale = MediaQuery.textScalerOf(context).scale(100) / 100;
     final screenH = MediaQuery.sizeOf(context).height;
@@ -178,9 +403,7 @@ class BigButton extends StatelessWidget {
     final labelMaxLines = scale >= 2.5 ? 1 : 2;
     final showBadgeBox = icon != null && scale < 1.35;
     final gradientColors = useFilledStyle && isGlowing && enabled
-        ? (color == Tone.critical
-            ? [color, const Color(0xFFFFA3B1)]
-            : [color, Tone.cyan])
+        ? (isCriticalBtn ? p.criticalGradient : p.accentGradient)
         : null;
 
     return Semantics(
@@ -191,8 +414,8 @@ class BigButton extends StatelessWidget {
         color: useFilledStyle
             ? (gradientColors != null
                 ? Colors.transparent
-                : (enabled ? color : color.withValues(alpha: 0.55)))
-            : Tone.surface,
+                : (enabled ? c : c.withValues(alpha: 0.55)))
+            : p.surface,
         borderRadius: BorderRadius.circular(20),
         child: InkWell(
           onTap: enabled && onTap != null
@@ -234,12 +457,20 @@ class BigButton extends StatelessWidget {
                 boxShadow: useFilledStyle && enabled && isGlowing
                     ? [
                         BoxShadow(
-                          color: color.withValues(alpha: 0.22),
+                          color: c.withValues(alpha: p.isDark ? 0.22 : 0.18),
                           blurRadius: 20,
                           offset: const Offset(0, 6),
                         ),
                       ]
-                    : null,
+                    : (!p.isDark && !useFilledStyle
+                        ? [
+                            BoxShadow(
+                              color: p.cardShadow,
+                              blurRadius: 10,
+                              offset: const Offset(0, 3),
+                            ),
+                          ]
+                        : null),
               ),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -252,10 +483,10 @@ class BigButton extends StatelessWidget {
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(14),
                           color: useFilledStyle
-                              ? Colors.black.withValues(alpha: 0.14)
+                              ? onFilled.withValues(alpha: p.isDark ? 0.14 : 0.18)
                               : (isSurfaceCard
-                                  ? badgeTint.withValues(alpha: 0.14)
-                                  : color.withValues(alpha: 0.14)),
+                                  ? badgeTint.withValues(alpha: p.isDark ? 0.14 : 0.10)
+                                  : c.withValues(alpha: 0.12)),
                           border: useFilledStyle
                               ? null
                               : Border.all(
@@ -267,7 +498,7 @@ class BigButton extends StatelessWidget {
                           icon,
                           size: 23,
                           color: enabled
-                              ? (useFilledStyle ? Colors.black : badgeTint)
+                              ? (useFilledStyle ? onFilled : badgeTint)
                               : fg.withValues(alpha: 0.4),
                         ),
                       )
@@ -313,7 +544,7 @@ class BigButton extends StatelessWidget {
                               fontSize: 16,
                               height: 1.25,
                               color: (enabled ? fg : fg.withValues(alpha: 0.4))
-                                  .withValues(alpha: 0.80),
+                                  .withValues(alpha: p.isDark ? 0.80 : 0.88),
                             ),
                           ),
                         ],
@@ -325,7 +556,7 @@ class BigButton extends StatelessWidget {
                     Icon(
                       Icons.chevron_right_rounded,
                       size: 22,
-                      color: Tone.dim.withValues(alpha: 0.72),
+                      color: p.dim.withValues(alpha: 0.72),
                     ),
                   ],
                 ],
@@ -345,53 +576,62 @@ class SectionTitle extends StatelessWidget {
   final IconData? icon;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    header: true,
-    child: Padding(
-      padding: const EdgeInsets.only(top: 20, bottom: 10),
-      child: Row(
-        children: [
-          Container(
-            width: 4,
-            height: 20,
-            decoration: BoxDecoration(
-              color: Tone.accent,
-              borderRadius: BorderRadius.circular(3),
-            ),
-          ),
-          const SizedBox(width: 10),
-          if (icon != null) ...[
-            Icon(icon, size: 20, color: Tone.accent),
-            const SizedBox(width: 8),
-          ],
-          Expanded(
-            child: Text(
-              text,
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.w800,
+  Widget build(BuildContext context) {
+    final p = Tone.of(context);
+    return Semantics(
+      header: true,
+      child: Padding(
+        padding: const EdgeInsets.only(top: 20, bottom: 10),
+        child: Row(
+          children: [
+            Container(
+              width: 4,
+              height: 20,
+              decoration: BoxDecoration(
+                color: p.accent,
+                borderRadius: BorderRadius.circular(3),
               ),
             ),
-          ),
-        ],
+            const SizedBox(width: 10),
+            if (icon != null) ...[
+              Icon(icon, size: 20, color: p.accent),
+              const SizedBox(width: 8),
+            ],
+            Expanded(
+              child: Text(
+                text,
+                style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                  fontWeight: FontWeight.w800,
+                  color: p.fg,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// Đoạn chữ dài cho người đọc chậm: giãn dòng rộng, tương phản cao.
 class BodyText extends StatelessWidget {
-  const BodyText(this.text, {super.key, this.color = Tone.fg});
+  const BodyText(this.text, {super.key, this.color});
   final String text;
-  final Color color;
+  final Color? color;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 12),
-    child: Text(
-      text,
-      style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: color),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final p = Tone.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Text(
+        text,
+        style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+          color: p.adapt(color ?? p.fg),
+        ),
+      ),
+    );
+  }
 }
 
 /// Một lựa chọn trong nhóm radio (độ nhạy, ngôn ngữ...). Cả hàng là vùng chạm.
@@ -410,73 +650,76 @@ class ChoiceRow extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 8),
-    child: Semantics(
-      button: true,
-      selected: selected,
-      label: hint == null ? label : '$label. $hint',
-      child: Material(
-        color: selected ? Tone.surfaceRaised : Tone.surface,
-        borderRadius: BorderRadius.circular(18),
-        child: InkWell(
-          onTap: () {
-            HapticFeedback.selectionClick();
-            onTap();
-          },
+  Widget build(BuildContext context) {
+    final p = Tone.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Semantics(
+        button: true,
+        selected: selected,
+        label: hint == null ? label : '$label. $hint',
+        child: Material(
+          color: selected ? p.surfaceRaised : p.surface,
           borderRadius: BorderRadius.circular(18),
-          child: ExcludeSemantics(
-            child: Container(
-              constraints: const BoxConstraints(minHeight: 84),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(
-                  color: selected ? Tone.accent : Tone.border,
-                  width: selected ? 1.8 : 1.2,
+          child: InkWell(
+            onTap: () {
+              HapticFeedback.selectionClick();
+              onTap();
+            },
+            borderRadius: BorderRadius.circular(18),
+            child: ExcludeSemantics(
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 84),
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(
+                    color: selected ? p.accent : p.border,
+                    width: selected ? 1.8 : 1.2,
+                  ),
                 ),
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    selected
-                        ? Icons.radio_button_checked_rounded
-                        : Icons.radio_button_off_rounded,
-                    size: 24,
-                    color: selected ? Tone.accent : Tone.dim,
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          label,
-                          style: TextStyle(
-                            fontSize: 19,
-                            fontWeight: FontWeight.w700,
-                            color: selected ? Tone.accent : Tone.fg,
-                          ),
-                        ),
-                        if (hint != null) ...[
-                          const SizedBox(height: 3),
-                          Text(
-                            hint!,
-                            style: const TextStyle(fontSize: 16, color: Tone.dim, height: 1.3),
-                          ),
-                        ],
-                      ],
+                child: Row(
+                  children: [
+                    Icon(
+                      selected
+                          ? Icons.radio_button_checked_rounded
+                          : Icons.radio_button_off_rounded,
+                      size: 24,
+                      color: selected ? p.accent : p.dim,
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            label,
+                            style: TextStyle(
+                              fontSize: 19,
+                              fontWeight: FontWeight.w700,
+                              color: selected ? p.accent : p.fg,
+                            ),
+                          ),
+                          if (hint != null) ...[
+                            const SizedBox(height: 3),
+                            Text(
+                              hint!,
+                              style: TextStyle(fontSize: 16, color: p.dim, height: 1.3),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// Công tắc lớn kèm nhãn trạng thái rõ ràng, dùng cho bật/tắt tiếng và bật/tắt các tính năng.
@@ -496,6 +739,7 @@ class BigSwitchRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = Tone.of(context);
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Semantics(
@@ -503,7 +747,7 @@ class BigSwitchRow extends StatelessWidget {
         checked: value,
         label: hint == null ? label : '$label. $hint',
         child: Material(
-          color: value ? Tone.surfaceRaised : Tone.surface,
+          color: value ? p.surfaceRaised : p.surface,
           borderRadius: BorderRadius.circular(18),
           child: InkWell(
             onTap: () {
@@ -518,7 +762,7 @@ class BigSwitchRow extends StatelessWidget {
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(18),
                   border: Border.all(
-                    color: value ? Tone.accent.withValues(alpha: 0.7) : Tone.border,
+                    color: value ? p.accent.withValues(alpha: 0.7) : p.border,
                     width: value ? 1.8 : 1.2,
                   ),
                 ),
@@ -531,17 +775,17 @@ class BigSwitchRow extends StatelessWidget {
                         children: [
                           Text(
                             label,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 19,
                               fontWeight: FontWeight.w700,
-                              color: Tone.fg,
+                              color: p.fg,
                             ),
                           ),
                           if (hint != null) ...[
                             const SizedBox(height: 3),
                             Text(
                               hint!,
-                              style: const TextStyle(fontSize: 16, color: Tone.dim, height: 1.3),
+                              style: TextStyle(fontSize: 16, color: p.dim, height: 1.3),
                             ),
                           ],
                         ],
@@ -551,10 +795,10 @@ class BigSwitchRow extends StatelessWidget {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                       decoration: BoxDecoration(
-                        color: value ? Tone.accent.withValues(alpha: 0.18) : Tone.bg,
+                        color: value ? p.accent.withValues(alpha: p.isDark ? 0.18 : 0.12) : p.bg,
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(
-                          color: value ? Tone.accent.withValues(alpha: 0.55) : Tone.border,
+                          color: value ? p.accent.withValues(alpha: 0.55) : p.border,
                         ),
                       ),
                       child: Text(
@@ -562,7 +806,7 @@ class BigSwitchRow extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w800,
-                          color: value ? Tone.accent : Tone.dim,
+                          color: value ? p.accent : p.dim,
                         ),
                       ),
                     ),
@@ -573,8 +817,11 @@ class BigSwitchRow extends StatelessWidget {
                         child: Switch(
                           value: value,
                           onChanged: null,
-                          activeThumbColor: Tone.accent,
-                          activeTrackColor: Tone.accent.withValues(alpha: 0.35),
+                          activeThumbColor: p.accent,
+                          activeTrackColor: p.accent.withValues(alpha: 0.35),
+                          inactiveThumbColor: p.dim,
+                          inactiveTrackColor: p.surfaceRaised,
+                          trackOutlineColor: WidgetStateProperty.all(p.borderLight),
                         ),
                       ),
                     ),
@@ -594,37 +841,39 @@ class StatusChip extends StatelessWidget {
   const StatusChip({
     super.key,
     required this.text,
-    this.color = Tone.dim,
+    this.color,
     this.icon,
     this.showDot = true,
   });
 
   final String text;
-  final Color color;
+  final Color? color;
   final IconData? icon;
   final bool showDot;
 
   @override
   Widget build(BuildContext context) {
+    final p = Tone.of(context);
+    final c = p.adapt(color ?? p.dim);
     return Container(
       margin: const EdgeInsets.only(right: 6, bottom: 6),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.10),
+        color: c.withValues(alpha: p.isDark ? 0.10 : 0.08),
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: color.withValues(alpha: 0.28), width: 1.0),
+        border: Border.all(color: c.withValues(alpha: 0.30), width: 1.0),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (icon != null) ...[
-            Icon(icon, size: 16, color: color),
+            Icon(icon, size: 16, color: c),
             const SizedBox(width: 6),
           ] else if (showDot) ...[
             Container(
               width: 7,
               height: 7,
-              decoration: BoxDecoration(shape: BoxShape.circle, color: color),
+              decoration: BoxDecoration(shape: BoxShape.circle, color: c),
             ),
             const SizedBox(width: 6),
           ],
@@ -635,7 +884,7 @@ class StatusChip extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: 16,
-                color: color,
+                color: c,
                 fontWeight: FontWeight.w700,
               ),
             ),
@@ -651,22 +900,24 @@ class StatusBadge extends StatelessWidget {
   const StatusBadge({
     super.key,
     required this.label,
-    this.color = Tone.info,
+    this.color,
     this.icon,
   });
 
   final String label;
-  final Color color;
+  final Color? color;
   final IconData? icon;
 
   @override
   Widget build(BuildContext context) {
+    final p = Tone.of(context);
+    final c = p.adapt(color ?? p.info);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.16),
+        color: c.withValues(alpha: p.isDark ? 0.16 : 0.10),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: color.withValues(alpha: 0.5), width: 1.2),
+        border: Border.all(color: c.withValues(alpha: 0.5), width: 1.2),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -676,10 +927,10 @@ class StatusBadge extends StatelessWidget {
             height: 7,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: color,
+              color: c,
               boxShadow: [
                 BoxShadow(
-                  color: color.withValues(alpha: 0.9),
+                  color: c.withValues(alpha: 0.75),
                   blurRadius: 5,
                   spreadRadius: 1,
                 ),
@@ -688,7 +939,7 @@ class StatusBadge extends StatelessWidget {
           ),
           const SizedBox(width: 6),
           if (icon != null) ...[
-            Icon(icon, size: 14, color: color),
+            Icon(icon, size: 14, color: c),
             const SizedBox(width: 4),
           ],
           Text(
@@ -696,7 +947,7 @@ class StatusBadge extends StatelessWidget {
             style: TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.w800,
-              color: color,
+              color: c,
               letterSpacing: 0.3,
             ),
           ),
@@ -726,14 +977,15 @@ class TopBar extends StatelessWidget implements PreferredSizeWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = Tone.of(context);
     final canPop = Navigator.of(context).canPop();
     return SafeArea(
       bottom: false,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        decoration: const BoxDecoration(
-          color: Tone.bg,
-          border: Border(bottom: BorderSide(color: Tone.border, width: 1.2)),
+        decoration: BoxDecoration(
+          color: p.bg,
+          border: Border(bottom: BorderSide(color: p.border, width: 1.2)),
         ),
         child: Row(
           children: [
@@ -744,16 +996,16 @@ class TopBar extends StatelessWidget implements PreferredSizeWidget {
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(minWidth: 56, minHeight: 56),
                   child: IconButton(
-                    icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Tone.fg, size: 24),
+                    icon: Icon(Icons.arrow_back_ios_new_rounded, color: p.fg, size: 24),
                     onPressed: () {
-                    HapticFeedback.lightImpact();
-                    if (onBack != null) {
-                      onBack!();
-                    } else {
-                      Navigator.of(context).maybePop();
-                    }
-                  },
-                ),
+                      HapticFeedback.lightImpact();
+                      if (onBack != null) {
+                        onBack!();
+                      } else {
+                        Navigator.of(context).maybePop();
+                      }
+                    },
+                  ),
                 ),
               )
             else
@@ -767,10 +1019,10 @@ class TopBar extends StatelessWidget implements PreferredSizeWidget {
                     title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 22,
                       fontWeight: FontWeight.w800,
-                      color: Tone.fg,
+                      color: p.fg,
                       letterSpacing: -0.3,
                     ),
                   ),
@@ -780,10 +1032,10 @@ class TopBar extends StatelessWidget implements PreferredSizeWidget {
                       subtitle!,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w600,
-                        color: Tone.dim,
+                        color: p.dim,
                       ),
                     ),
                   ],
@@ -806,13 +1058,14 @@ class AuthorsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = Tone.of(context);
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 6),
       padding: EdgeInsets.all(compact ? 14 : 16),
       decoration: BoxDecoration(
-        color: Tone.surface,
+        color: p.surface,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: Tone.border, width: 1.2),
+        border: Border.all(color: p.border, width: 1.2),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -822,17 +1075,17 @@ class AuthorsCard extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: Tone.cyan.withValues(alpha: 0.14),
+                  color: p.cyan.withValues(alpha: p.isDark ? 0.14 : 0.10),
                   shape: BoxShape.circle,
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.school_rounded,
-                  color: Tone.cyan,
+                  color: p.cyan,
                   size: 20,
                 ),
               ),
               const SizedBox(width: 12),
-              const Expanded(
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -841,16 +1094,16 @@ class AuthorsCard extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w800,
-                        color: Tone.cyan,
+                        color: p.cyan,
                       ),
                     ),
-                    SizedBox(height: 2),
+                    const SizedBox(height: 2),
                     Text(
                       'Lớp 12A1 • THPT Chu Văn An - Thái Nguyên',
                       style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w600,
-                        color: Tone.dim,
+                        color: p.dim,
                       ),
                     ),
                   ],
@@ -862,22 +1115,22 @@ class AuthorsCard extends StatelessWidget {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(
-              color: Tone.bg.withValues(alpha: 0.5),
+              color: p.bg.withValues(alpha: p.isDark ? 0.5 : 0.85),
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: Tone.border),
+              border: Border.all(color: p.border),
             ),
-            child: const Column(
+            child: Column(
               children: [
-                _AuthorRow(
+                const _AuthorRow(
                   name: 'Nguyễn Cảnh Thắng',
                   birth: '28/09/2009',
                   role: 'Đồng tác giả',
                 ),
                 Padding(
-                  padding: EdgeInsets.symmetric(vertical: 8),
-                  child: Divider(color: Tone.border, height: 1),
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Divider(color: p.border, height: 1),
                 ),
-                _AuthorRow(
+                const _AuthorRow(
                   name: 'Nguyễn Duy Quang',
                   birth: '30/08/2009',
                   role: 'Đồng tác giả',
@@ -904,6 +1157,7 @@ class _AuthorRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = Tone.of(context);
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -911,13 +1165,13 @@ class _AuthorRow extends StatelessWidget {
           width: 36,
           height: 36,
           decoration: BoxDecoration(
-            color: Tone.accent.withValues(alpha: 0.15),
+            color: p.accent.withValues(alpha: p.isDark ? 0.15 : 0.10),
             shape: BoxShape.circle,
-            border: Border.all(color: Tone.accent.withValues(alpha: 0.5)),
+            border: Border.all(color: p.accent.withValues(alpha: 0.45)),
           ),
-          child: const Icon(
+          child: Icon(
             Icons.person_rounded,
-            color: Tone.accent,
+            color: p.accent,
             size: 20,
           ),
         ),
@@ -933,25 +1187,25 @@ class _AuthorRow extends StatelessWidget {
                 children: [
                   Text(
                     name,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w800,
-                      color: Tone.fg,
+                      color: p.fg,
                     ),
                   ),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                     decoration: BoxDecoration(
-                      color: Tone.surfaceRaised,
+                      color: p.surfaceRaised,
                       borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: Tone.border),
+                      border: Border.all(color: p.border),
                     ),
                     child: Text(
                       role,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w700,
-                        color: Tone.accent,
+                        color: p.accent,
                       ),
                     ),
                   ),
@@ -960,10 +1214,10 @@ class _AuthorRow extends StatelessWidget {
               const SizedBox(height: 2),
               Text(
                 'Sinh ngày: $birth',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
-                  color: Tone.dim,
+                  color: p.dim,
                 ),
               ),
             ],

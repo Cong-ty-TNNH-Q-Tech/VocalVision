@@ -5,6 +5,7 @@
 /// thì app vẫn chạy đúng như cấu hình gốc đã kiểm chứng bằng fixture.
 library;
 
+import 'package:flutter/material.dart' show ThemeMode;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../engine/settings.dart';
@@ -41,6 +42,7 @@ class SettingsStore {
   static const _kConfThreshold = 'vv.confThreshold';
   static const _kAutoPocketMode = 'vv.autoPocketMode';
   static const _kTorchMode = 'vv.torchMode';
+  static const _kThemeMode = 'vv.themeMode';
 
   /// Bản 1 của lời từ chối: đổi nội dung là đổi key, người dùng phải nghe lại.
   static const consentVersion = 1;
@@ -119,6 +121,14 @@ class SettingsStore {
   TorchMode get torchMode => TorchMode.parse(_prefs.getString(_kTorchMode));
   Future<void> setTorchMode(TorchMode m) => _prefs.setString(_kTorchMode, m.name);
 
+  /// Giao diện hiển thị: Theo hệ thống (`system`), Sáng (`light`), hoặc Tối (`dark`).
+  ThemeMode get themeMode => switch (_prefs.getString(_kThemeMode)) {
+    'light' => ThemeMode.light,
+    'dark' => ThemeMode.dark,
+    _ => ThemeMode.system,
+  };
+  Future<void> setThemeMode(ThemeMode mode) => _prefs.setString(_kThemeMode, mode.name);
+
   /// Báo đèn giao thông và vạch qua đường. Mặc định bật; tắt được nếu hay báo nhầm.
   bool get streetScene => _prefs.getBool(_kStreetScene) ?? true;
   Future<void> setStreetScene(bool v) => _prefs.setBool(_kStreetScene, v);
@@ -165,6 +175,7 @@ class SettingsStore {
       _kConfThreshold,
       _kAutoPocketMode,
       _kTorchMode,
+      _kThemeMode,
     ]) {
       await _prefs.remove(k);
     }

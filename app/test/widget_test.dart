@@ -562,4 +562,82 @@ void main() {
 
     expect(filtered.map((e) => e.key).toList(), ['c1', 'w1', 'w2', 'i1']);
   });
+
+  test('SettingsStore & VoiceCommandMatcher: lưu và nhận diện lệnh Sáng / Tối / Tự động', () async {
+    expect(VoiceCommandMatcher.match('bật chế độ sáng'), VoiceIntent.themeLight);
+    expect(VoiceCommandMatcher.match('giao dien toi'), VoiceIntent.themeDark);
+    expect(VoiceCommandMatcher.match('giao diện tự động'), VoiceIntent.themeSystem);
+
+    SharedPreferences.setMockInitialValues({'vv.consentV1': true});
+    final store = await SettingsStore.open();
+    expect(store.themeMode, ThemeMode.system);
+    await store.setThemeMode(ThemeMode.light);
+    expect(store.themeMode, ThemeMode.light);
+    await store.setThemeMode(ThemeMode.dark);
+    expect(store.themeMode, ThemeMode.dark);
+    await store.resetKeepingConsent();
+    expect(store.themeMode, ThemeMode.system);
+  });
+
+  testWidgets('Chuyển đổi Sáng / Tối từ HomeScreen và SettingsScreen cập nhật Theme ngay lập tức', (
+    tester,
+  ) async {
+    usePhoneSurface(tester);
+    SharedPreferences.setMockInitialValues({'vv.consentV1': true});
+    final store = await SettingsStore.open();
+    final synth = _TestSynth();
+    final speech = SpeechService(out: _TestAudioOut());
+    speech.attachSynthesizer(synth);
+    await speech.boot();
+    final controller = GuardController(speech: speech, store: store);
+
+    Widget buildApp(Widget home) => ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) => MaterialApp(
+        theme: buildLightTheme(),
+        darkTheme: buildDarkTheme(),
+        themeMode: controller.themeMode,
+        builder: (context, child) =>
+            GuardScope(controller: controller, child: child!),
+        home: home,
+      ),
+    );
+
+    // 1. Trên HomeScreen: bấm nút pill Tự động -> Tối -> Sáng
+    await tester.pumpWidget(buildApp(HomeScreen(controller: controller)));
+    await tester.pumpAndSettle();
+    expect(controller.themeMode, ThemeMode.system);
+    expect(find.text('Tự động'), findsOneWidget);
+
+    await tester.tap(find.text('Tự động'));
+    await tester.pumpAndSettle();
+    expect(controller.themeMode, ThemeMode.dark);
+    expect(find.text('Tối'), findsOneWidget);
+    expect(Theme.of(tester.element(find.text('VocalVision'))).brightness, Brightness.dark);
+
+    await tester.tap(find.text('Tối'));
+    await tester.pumpAndSettle();
+    expect(controller.themeMode, ThemeMode.system);
+    expect(find.text('Tự động'), findsOneWidget);
+
+    // 2. Trên SettingsScreen: chọn Chế độ sáng và Chế độ tối
+    await tester.pumpWidget(buildApp(SettingsScreen(controller: controller)));
+    await tester.pumpAndSettle();
+
+    final lightOption = find.text('Chế độ sáng (Nền sáng chữ đậm)');
+    await reveal(tester, lightOption);
+    await tester.tap(lightOption);
+    await tester.pumpAndSettle();
+    expect(controller.themeMode, ThemeMode.light);
+    expect(Theme.of(tester.element(find.text('Cài đặt'))).brightness, Brightness.light);
+    expect(synth.spoken.last, 'Đã chuyển sang giao diện sáng.');
+
+    final darkOption = find.text('Chế độ tối (Bảo vệ mắt, tiết kiệm pin OLED)');
+    await reveal(tester, darkOption);
+    await tester.tap(darkOption);
+    await tester.pumpAndSettle();
+    expect(controller.themeMode, ThemeMode.dark);
+    expect(Theme.of(tester.element(find.text('Cài đặt'))).brightness, Brightness.dark);
+    expect(synth.spoken.last, 'Đã chuyển sang giao diện tối.');
+  });
 }

@@ -1,4 +1,9 @@
-# VocalVision v0.2.3 — Hướng dẫn cài APK & Release Notes
+# VocalVision v0.2.4 — Hướng dẫn cài APK & Release Notes
+
+## Chế độ giao diện Sáng / Tối / Tự động theo máy (v0.2.4)
+- **Hệ thống bảng màu kép WCAG AAA (>= 7.29:1)**: bổ sung giao diện Sáng (*Daylight Arctic Porcelain*) bên cạnh giao diện Tối (*Obsidian Midnight*), bảo đảm mọi cặp chữ–nền và nút đều đạt độ tương phản >= 7.0:1 cho người giảm thị lực lẫn sử dụng ngoài trời nắng.
+- **Đổi giao diện linh hoạt**: nút pill chuyển nhanh 1 chạm ngay trên góc phải màn hình Chính và thanh HUD màn hình Canh đường (`Tự động` / `Sáng` / `Tối`), mục chọn trong *Cài đặt → Tiện ích*, và hỗ trợ ra lệnh giọng nói (*"Chế độ sáng"*, *"Chế độ tối"*, *"Giao diện tự động"*).
+- **Ký APK cố định (`CN=VocalVision`)**: cài đè cập nhật trực tiếp từ `v0.2.3` mà không cần gỡ app (chỉ cần gỡ nếu máy vẫn đang cài các bản cũ `v0.2.0`–`v0.2.2`).
 
 ## Khắc phục cài đặt Android & Ký Release chính thức (v0.2.3)
 - **Ký APK bằng Release Keystore cố định (`CN=VocalVision`)**: khắc phục tình trạng các bản `v0.2.0`–`v0.2.2` trước đây bị lùi về chứng chỉ `Android Debug` ngẫu nhiên mỗi lần build CI, đồng thời bật đủ cả **3 chuẩn chữ ký v1 + v2 + v3** và xác thực tự động bằng `apksigner verify` để tương thích mọi dòng máy Android 7–16.

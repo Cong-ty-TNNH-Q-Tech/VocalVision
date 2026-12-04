@@ -13,6 +13,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
@@ -118,6 +119,8 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
   bool _torchBusy = false;
 
   TorchMode get torchMode => store.torchMode;
+
+  ThemeMode get themeMode => store.themeMode;
 
   YoloDetector? detector;
   DepthEstimator? depthEstimator;
@@ -1372,6 +1375,12 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
         unawaited(setTorchMode(TorchMode.off));
       case VoiceIntent.torchAuto:
         unawaited(setTorchMode(TorchMode.auto));
+      case VoiceIntent.themeLight:
+        unawaited(setThemeMode(ThemeMode.light));
+      case VoiceIntent.themeDark:
+        unawaited(setThemeMode(ThemeMode.dark));
+      case VoiceIntent.themeSystem:
+        unawaited(setThemeMode(ThemeMode.system));
     }
     notifyListeners();
   }
@@ -1579,6 +1588,29 @@ class GuardController extends ChangeNotifier with WidgetsBindingObserver {
       TorchMode.off => TorchMode.auto,
     };
     return setTorchMode(next);
+  }
+
+  /// Đổi chế độ giao diện Sáng / Tối / Theo hệ thống và thông báo bằng lời.
+  Future<void> setThemeMode(ThemeMode mode, {bool announce = true}) async {
+    await store.setThemeMode(mode);
+    if (announce) {
+      speech.announce(switch (mode) {
+        ThemeMode.light => 'Đã chuyển sang giao diện sáng.',
+        ThemeMode.dark => 'Đã chuyển sang giao diện tối.',
+        ThemeMode.system => 'Đã đặt giao diện theo hệ thống.',
+      });
+    }
+    notifyListeners();
+  }
+
+  Future<void> cycleThemeMode({Brightness? currentBrightness}) {
+    final next = switch (store.themeMode) {
+      ThemeMode.system =>
+        currentBrightness == Brightness.dark ? ThemeMode.light : ThemeMode.dark,
+      ThemeMode.light => ThemeMode.dark,
+      ThemeMode.dark => ThemeMode.system,
+    };
+    return setThemeMode(next);
   }
 
   void _onAmbientLux(double lux) {
