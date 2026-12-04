@@ -13,6 +13,7 @@ import 'package:flutter_onnxruntime/flutter_onnxruntime.dart';
 
 import '../engine/detection.dart';
 import 'low_light.dart';
+import 'onnx_asset_staging.dart';
 import 'postprocess.dart';
 import 'preprocess.dart';
 
@@ -104,7 +105,8 @@ class YoloDetector {
     OrtSession session;
     String activeProv;
     try {
-      session = await ort.createSessionFromAsset(
+      session = await createOrtSessionFromStagedAsset(
+        ort,
         assetKey,
         options: OrtSessionOptions(
           intraOpNumThreads: threads,
@@ -119,7 +121,8 @@ class YoloDetector {
         rethrow;
       }
       debugPrint('YoloDetector: fallback to CPU provider ($e)');
-      session = await ort.createSessionFromAsset(
+      session = await createOrtSessionFromStagedAsset(
+        ort,
         assetKey,
         options: OrtSessionOptions(
           intraOpNumThreads: threads,

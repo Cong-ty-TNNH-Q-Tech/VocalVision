@@ -640,4 +640,34 @@ void main() {
     expect(Theme.of(tester.element(find.text('Cài đặt'))).brightness, Brightness.dark);
     expect(synth.spoken.last, 'Đã chuyển sang giao diện tối.');
   });
+
+  testWidgets('VocalVisionApp giữ nguyên _AppShell khi controller ready và khi đổi Sáng/Tối', (
+    tester,
+  ) async {
+    usePhoneSurface(tester);
+    SharedPreferences.setMockInitialValues({
+      'vv.consentV1': true,
+      'vv.autoStart': false,
+    });
+    await tester.pumpWidget(const VocalVisionApp());
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.byType(HomeScreen), findsOneWidget);
+    final homeStateBefore = tester.state(find.byType(HomeScreen));
+
+    await tester.tap(find.text('Tự động'));
+    await tester.pump();
+    expect(find.text('Tối'), findsOneWidget);
+
+    await tester.tap(find.text('Tối'));
+    await tester.pump();
+    expect(find.text('Tự động'), findsOneWidget);
+
+    expect(tester.state(find.byType(HomeScreen)), same(homeStateBefore));
+    expect(tester.takeException(), isNull);
+
+    await tester.pump(const Duration(seconds: 61));
+    tester.takeException();
+  });
 }

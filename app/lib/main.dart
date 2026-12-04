@@ -38,11 +38,26 @@ class VocalVisionApp extends StatefulWidget {
 
 class _VocalVisionAppState extends State<VocalVisionApp> {
   GuardController? _controller;
+  final ValueNotifier<ThemeMode> _themeMode = ValueNotifier<ThemeMode>(ThemeMode.system);
 
   /// Instance cố định để `home` của MaterialApp không đổi identity khi rebuild.
-  late final Widget _shell = _AppShell(
-    onReady: (controller) => setState(() => _controller = controller),
-  );
+  late final Widget _shell = _AppShell(onReady: _onControllerReady);
+
+  void _syncThemeMode() {
+    final c = _controller;
+    if (c != null && _themeMode.value != c.themeMode) {
+      _themeMode.value = c.themeMode;
+    }
+  }
+
+  void _onControllerReady(GuardController controller) {
+    if (!mounted) return;
+    _controller?.removeListener(_syncThemeMode);
+    _controller = controller;
+    _themeMode.value = controller.themeMode;
+    controller.addListener(_syncThemeMode);
+    setState(() {});
+  }
 
   @override
   void initState() {
@@ -64,14 +79,17 @@ class _VocalVisionAppState extends State<VocalVisionApp> {
 
   @override
   void dispose() {
+    _controller?.removeListener(_syncThemeMode);
     _controller?.dispose();
     _controller = null;
+    _themeMode.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) {
-    Widget buildMaterial(ThemeMode themeMode) => MaterialApp(
+  Widget build(BuildContext context) => ValueListenableBuilder<ThemeMode>(
+    valueListenable: _themeMode,
+    builder: (context, themeMode, _) => MaterialApp(
       title: 'VocalVision',
       debugShowCheckedModeBanner: false,
       theme: buildLightTheme(),
@@ -110,15 +128,8 @@ class _VocalVisionAppState extends State<VocalVisionApp> {
         return _WebMobilePreviewFrame(child: wrapped);
       },
       home: _shell,
-    );
-
-    final controller = _controller;
-    if (controller == null) return buildMaterial(ThemeMode.system);
-    return ListenableBuilder(
-      listenable: controller,
-      builder: (context, _) => buildMaterial(controller.themeMode),
-    );
-  }
+    ),
+  );
 }
 
 /// Khung mô phỏng điện thoại cho bản Flutter Web trên màn hình máy tính rộng,

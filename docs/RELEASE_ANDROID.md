@@ -1,4 +1,7 @@
-# VocalVision v0.2.4 — Hướng dẫn cài APK & Release Notes
+# VocalVision v0.2.5 — Hướng dẫn cài APK & Release Notes
+
+## Bản vá khẩn cấp nạp model ONNX khi mở app (v0.2.5)
+- **Khắc phục lỗi `PathNotFoundException: yolo26m.onnx.tmp` trên Android**: cố định cây widget gốc trong `VocalVisionApp` (chấm dứt tình trạng `_AppShell` chạy `boot()` 2 lần song song khi gắn `ThemeMode`) và tự giải nén model ONNX có khóa an toàn vào bộ nhớ bền vững `app_flutter/onnx_models/` thay cho thư mục `cache/` dùng chung tệp tạm của plugin.
 
 ## Chế độ giao diện Sáng / Tối / Tự động theo máy (v0.2.4)
 - **Hệ thống bảng màu kép WCAG AAA (>= 7.29:1)**: bổ sung giao diện Sáng (*Daylight Arctic Porcelain*) bên cạnh giao diện Tối (*Obsidian Midnight*), bảo đảm mọi cặp chữ–nền và nút đều đạt độ tương phản >= 7.0:1 cho người giảm thị lực lẫn sử dụng ngoài trời nắng.

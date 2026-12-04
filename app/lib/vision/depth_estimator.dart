@@ -20,6 +20,7 @@ import '../engine/detection.dart';
 import '../engine/geometry.dart';
 import '../engine/risk.dart';
 import '../engine/round.dart';
+import 'onnx_asset_staging.dart';
 import 'preprocess.dart';
 
 /// Asset model Depth Anything V2 Small ONNX (INT8 quantized, ~26 MB).
@@ -694,7 +695,8 @@ class DepthEstimator {
       OrtSession session;
       String activeProv;
       try {
-        session = await ort.createSessionFromAsset(
+        session = await createOrtSessionFromStagedAsset(
+          ort,
           assetKey,
           options: OrtSessionOptions(
             intraOpNumThreads: threads,
@@ -709,7 +711,8 @@ class DepthEstimator {
           rethrow;
         }
         debugPrint('DepthEstimator: fallback CPU ($e)');
-        session = await ort.createSessionFromAsset(
+        session = await createOrtSessionFromStagedAsset(
+          ort,
           assetKey,
           options: OrtSessionOptions(
             intraOpNumThreads: threads,
